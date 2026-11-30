@@ -1,6 +1,7 @@
 package com.Plumbiller.publicaddon.modules;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.util.ChatMessageUtil;
 import com.Plumbiller.publicaddon.util.FileManager;
 import meteordevelopment.meteorclient.events.game.ReceiveMessageEvent;
 import meteordevelopment.meteorclient.settings.Setting;
@@ -36,7 +37,10 @@ public class Ignore extends Module {
 
     @EventHandler
     private void onMessage(ReceiveMessageEvent event) {
-        String message = event.getMessage().getString();
+        String message = ChatMessageUtil.normalizeChatMessage(event.getMessage().getString());
+        if (message == null) {
+            return;
+        }
 
         if (processMessage(message, messageFormat.get())) {
             event.cancel();
@@ -67,10 +71,8 @@ public class Ignore extends Module {
             Matcher matcher = pattern.matcher(message);
 
             if (matcher.find()) {
-                String player = matcher.group("player");
-
-                if (player != null) {
-                    player = player.trim();
+                String player = ChatMessageUtil.cleanPlayerName(matcher.group("player"));
+                if (!player.isEmpty()) {
                     return isIgnored(player);
                 }
             }

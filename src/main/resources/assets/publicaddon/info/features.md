@@ -133,12 +133,3 @@ This command removes a player or a pattern from the ignore list. It requires 1 a
 &3.ignore list
 This command lists all the players and patterns currently in your ignore list.
 
-# &6IGN (Ignore Gray Names)
-[[IGN]]
-- Simple module that hides messages from players with gray names which sometimes are inferior and don't deserve to be read.
-- Useful for filtering out spam on servers where gray names are common limiters.
-- Keep in mind that even tho chat may look like a ranked chat, they can still read you and send you whispers.
-
-
-
-

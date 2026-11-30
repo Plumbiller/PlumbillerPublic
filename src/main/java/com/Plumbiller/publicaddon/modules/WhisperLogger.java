@@ -1,6 +1,7 @@
 package com.Plumbiller.publicaddon.modules;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.util.ChatMessageUtil;
 import com.Plumbiller.publicaddon.util.FileManager;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import meteordevelopment.meteorclient.events.game.ReceiveMessageEvent;
@@ -70,7 +71,11 @@ public class WhisperLogger extends Module {
 
     @EventHandler
     private void onMessage(ReceiveMessageEvent event) {
-        String message = event.getMessage().getString();
+        String message = ChatMessageUtil.normalizeChatMessage(event.getMessage().getString());
+        if (message == null) {
+            return;
+        }
+
         if (checkAndLog(message, receiveFormat.get(), true)) {
             return;
         }
@@ -87,7 +92,10 @@ public class WhisperLogger extends Module {
             Matcher matcher = pattern.matcher(content);
 
             if (matcher.find()) {
-                String otherPlayer = matcher.group("player");
+                String otherPlayer = ChatMessageUtil.cleanPlayerName(matcher.group("player"));
+                if (otherPlayer.isEmpty()) {
+                    return false;
+                }
                 String messageContent = matcher.group("message");
 
                 String myName = "Unknown";

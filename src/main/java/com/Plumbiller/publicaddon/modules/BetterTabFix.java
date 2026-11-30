@@ -137,10 +137,10 @@ public class BetterTabFix extends Module {
 
     private final Setting<List<String>> rankHierarchy = sgGeneral.add(new StringListSetting.Builder()
             .name("rank-hierarchy")
-            .description("Order of ranks from highest to lowest.")
+            .description("Order of ranks from highest to lowest. Use # for custom icon prefixes.")
             .defaultValue(new ArrayList<>(Arrays.asList(
-                    "Friends", "OWNER", "Legend", "APEX", "Elite Ultra", "Elite", "Prime Ultra", "Prime", "YouTuber",
-                    "TikTok", "Bot")))
+                    "Friends", "#", "LEGEND", "LGND", "LEG", "APX", "APEX", "APE",
+                    "Elite Ultra", "Elite", "Prime Ultra", "Prime", "YouTuber", "TikTok", "Bot")))
             .visible(() -> sortMode.get() == SortMode.ByRank)
             .onChanged(this::updatePriorities)
             .build());
@@ -163,7 +163,7 @@ public class BetterTabFix extends Module {
     private final Map<String, Integer> rankPriority = new HashMap<>();
     private final Map<UUID, Text> originalDisplayNames = new HashMap<>();
     private List<Pattern> botPatterns = new ArrayList<>();
-    private final Pattern rankPattern = Pattern.compile("^\\[(.*?)\\]");
+    private final Pattern rankPattern = Pattern.compile("\\[(.*?)\\]");
     private static final String TEAM_PREFIX = "TF_";
 
     public int scrollOffset = 0;
@@ -254,6 +254,15 @@ public class BetterTabFix extends Module {
         }
     }
 
+    private boolean containsNonAscii(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) > 127) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void updateBotPatterns(List<String> patterns) {
         List<Pattern> newPatterns = new ArrayList<>();
         for (String p : patterns) {
@@ -324,15 +333,35 @@ public class BetterTabFix extends Module {
             int priority = 999;
 
             if (displayName != null && sortMode.get() == SortMode.ByRank) {
-                String cleanName = displayName.trim();
-                Matcher matcher = rankPattern.matcher(cleanName);
-                if (matcher.find()) {
-                    String capturedRank = matcher.group(1).trim();
-                    for (Map.Entry<String, Integer> rankEntry : rankPriority.entrySet()) {
-                        String key = rankEntry.getKey();
-                        if (capturedRank.startsWith(key)) {
-                            priority = Math.min(priority, rankEntry.getValue());
+                String stripped = Formatting.strip(displayName);
+                String cleanName = (stripped != null ? stripped : displayName).replaceAll("§.", "").trim();
+                int nameIdx = cleanName.lastIndexOf(name);
+                if (nameIdx > 0) {
+                    String prefixPart = cleanName.substring(0, nameIdx).trim();
+                    Matcher matcher = rankPattern.matcher(prefixPart);
+
+                    boolean matchedNamedRank = false;
+                    boolean hasBracket = false;
+                    boolean hasIcon = !matcher.replaceAll("").trim().isEmpty();
+
+                    matcher.reset();
+                    while (matcher.find()) {
+                        hasBracket = true;
+                        String capturedRank = matcher.group(1).trim();
+                        if (capturedRank.contains("@") || containsNonAscii(capturedRank)) {
+                            hasIcon = true;
                         }
+                        for (Map.Entry<String, Integer> rankEntry : rankPriority.entrySet()) {
+                            String key = rankEntry.getKey();
+                            if (!"#".equals(key) && capturedRank.startsWith(key)) {
+                                priority = Math.min(priority, rankEntry.getValue());
+                                matchedNamedRank = true;
+                            }
+                        }
+                    }
+
+                    if (!matchedNamedRank && hasBracket && hasIcon && rankPriority.containsKey("#")) {
+                        priority = Math.min(priority, rankPriority.get("#"));
                     }
                 }
             }
