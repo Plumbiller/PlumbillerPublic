@@ -19,13 +19,15 @@ import java.util.List;
 
 public class SkinFlicker extends Module {
     private final SettingGroup sgMode = settings.getDefaultGroup();
-    private final SettingGroup sgDelay = settings.createGroup("Delay");
     private final SettingGroup sgMultipleParts = settings.createGroup("Multiple Parts");
+    private final SettingGroup sgDelay = settings.createGroup("Delay");
     private final SettingGroup sgParts = settings.createGroup("Parts");
 
     enum FlickerMode {
         HORIZONTAL("Horizontal"),
         VERTICAL("Vertical"),
+        TYPHOON("Typhoon"),
+        ALL_SIMULTANEOUSLY("All Simultaneously"),
         RANDOM("Random");
 
         private final String title;
@@ -72,10 +74,25 @@ public class SkinFlicker extends Module {
         }
     }
 
+    enum TyphoonDirection {
+        CLOCKWISE("Clockwise"),
+        COUNTERCLOCKWISE("Counterclockwise");
+
+        private final String title;
+
+        TyphoonDirection(String title) {
+            this.title = title;
+        }
+
+        @Override
+        public String toString() {
+            return title;
+        }
+    }
+
     enum PartsMode {
         ONE_BY_ONE("One by One"),
-        MULTIPLE_PARTS("Multiple Parts"),
-        ALL_SIMULTANEOUSLY("All Simultaneously");
+        MULTIPLE_PARTS("Multiple Parts");
 
         private final String title;
 
@@ -110,6 +127,22 @@ public class SkinFlicker extends Module {
             .description("Direction of the vertical flicker.")
             .defaultValue(VerticalDirection.TOP_TO_BOTTOM)
             .visible(() -> mode.get() == FlickerMode.VERTICAL)
+            .onChanged(v -> resetFlickerState())
+            .build());
+
+    private final Setting<TyphoonDirection> typhoonDirection = sgMode.add(new EnumSetting.Builder<TyphoonDirection>()
+            .name("typhoon-direction")
+            .description("Direction of the typhoon flicker.")
+            .defaultValue(TyphoonDirection.CLOCKWISE)
+            .visible(() -> mode.get() == FlickerMode.TYPHOON)
+            .onChanged(v -> resetFlickerState())
+            .build());
+
+    private final Setting<PartsMode> partsMode = sgMultipleParts.add(new EnumSetting.Builder<PartsMode>()
+            .name("parts-mode")
+            .description("How many parts to toggle at once.")
+            .defaultValue(PartsMode.ONE_BY_ONE)
+            .visible(() -> mode.get() != FlickerMode.TYPHOON && mode.get() != FlickerMode.ALL_SIMULTANEOUSLY)
             .onChanged(v -> resetFlickerState())
             .build());
 
@@ -149,53 +182,109 @@ public class SkinFlicker extends Module {
             .visible(() -> randomizeDelay.get())
             .build());
 
-    private final Setting<PartsMode> partsMode = sgMultipleParts.add(new EnumSetting.Builder<PartsMode>()
-            .name("parts-mode")
-            .description("How many parts to toggle at once.")
-            .defaultValue(PartsMode.ONE_BY_ONE)
-            .onChanged(v -> resetFlickerState())
-            .build());
-
     private final Setting<Boolean> hatEnabled = sgParts.add(new BoolSetting.Builder()
             .name("hat")
             .description("Include hat in flicker.")
             .defaultValue(true)
+            .onChanged(v -> onPartConfigChanged())
+            .build());
+
+    private final Setting<Boolean> keepHatAlwaysOn = sgParts.add(new BoolSetting.Builder()
+            .name("       -hat-always-ON")
+            .description("Keep hat always ON when not flickering.")
+            .defaultValue(false)
+            .visible(() -> !hatEnabled.get())
+            .onChanged(v -> onPartConfigChanged())
             .build());
 
     private final Setting<Boolean> jacketEnabled = sgParts.add(new BoolSetting.Builder()
             .name("jacket")
             .description("Include jacket in flicker.")
             .defaultValue(true)
+            .onChanged(v -> onPartConfigChanged())
+            .build());
+
+    private final Setting<Boolean> keepJacketAlwaysOn = sgParts.add(new BoolSetting.Builder()
+            .name("       -jacket-always-ON")
+            .description("Keep jacket always ON when not flickering.")
+            .defaultValue(false)
+            .visible(() -> !jacketEnabled.get())
+            .onChanged(v -> onPartConfigChanged())
             .build());
 
     private final Setting<Boolean> leftSleeveEnabled = sgParts.add(new BoolSetting.Builder()
             .name("left-sleeve")
             .description("Include left sleeve in flicker.")
             .defaultValue(true)
+            .onChanged(v -> onPartConfigChanged())
+            .build());
+
+    private final Setting<Boolean> keepLeftSleeveAlwaysOn = sgParts.add(new BoolSetting.Builder()
+            .name("       -left-sleeve-always-ON")
+            .description("Keep left sleeve always ON when not flickering.")
+            .defaultValue(false)
+            .visible(() -> !leftSleeveEnabled.get())
+            .onChanged(v -> onPartConfigChanged())
             .build());
 
     private final Setting<Boolean> rightSleeveEnabled = sgParts.add(new BoolSetting.Builder()
             .name("right-sleeve")
             .description("Include right sleeve in flicker.")
             .defaultValue(true)
+            .onChanged(v -> onPartConfigChanged())
+            .build());
+
+    private final Setting<Boolean> keepRightSleeveAlwaysOn = sgParts.add(new BoolSetting.Builder()
+            .name("       -right-sleeve-always-ON")
+            .description("Keep right sleeve always ON when not flickering.")
+            .defaultValue(false)
+            .visible(() -> !rightSleeveEnabled.get())
+            .onChanged(v -> onPartConfigChanged())
             .build());
 
     private final Setting<Boolean> leftPantsEnabled = sgParts.add(new BoolSetting.Builder()
             .name("left-pants")
             .description("Include left pants leg in flicker.")
             .defaultValue(true)
+            .onChanged(v -> onPartConfigChanged())
+            .build());
+
+    private final Setting<Boolean> keepLeftPantsAlwaysOn = sgParts.add(new BoolSetting.Builder()
+            .name("       -left-pants-always-ON")
+            .description("Keep left pants leg always ON when not flickering.")
+            .defaultValue(false)
+            .visible(() -> !leftPantsEnabled.get())
+            .onChanged(v -> onPartConfigChanged())
             .build());
 
     private final Setting<Boolean> rightPantsEnabled = sgParts.add(new BoolSetting.Builder()
             .name("right-pants")
             .description("Include right pants leg in flicker.")
             .defaultValue(true)
+            .onChanged(v -> onPartConfigChanged())
+            .build());
+
+    private final Setting<Boolean> keepRightPantsAlwaysOn = sgParts.add(new BoolSetting.Builder()
+            .name("       -right-pants-always-ON")
+            .description("Keep right pants leg always ON when not flickering.")
+            .defaultValue(false)
+            .visible(() -> !rightPantsEnabled.get())
+            .onChanged(v -> onPartConfigChanged())
             .build());
 
     private final Setting<Boolean> capeEnabled = sgParts.add(new BoolSetting.Builder()
             .name("cape")
             .description("Include cape in flicker.")
             .defaultValue(true)
+            .onChanged(v -> onPartConfigChanged())
+            .build());
+
+    private final Setting<Boolean> keepCapeAlwaysOn = sgParts.add(new BoolSetting.Builder()
+            .name("       -cape-always-ON")
+            .description("Keep cape always ON when not flickering.")
+            .defaultValue(false)
+            .visible(() -> !capeEnabled.get())
+            .onChanged(v -> onPartConfigChanged())
             .build());
 
     private static final PlayerModelPart[] HORIZONTAL_PARTS = {
@@ -218,6 +307,16 @@ public class SkinFlicker extends Module {
             PlayerModelPart.RIGHT_PANTS_LEG
     };
 
+    private static final PlayerModelPart[] TYPHOON_PARTS = {
+            PlayerModelPart.LEFT_SLEEVE,
+            PlayerModelPart.HAT,
+            PlayerModelPart.RIGHT_SLEEVE,
+            PlayerModelPart.RIGHT_PANTS_LEG,
+            PlayerModelPart.LEFT_PANTS_LEG,
+            PlayerModelPart.JACKET,
+            PlayerModelPart.CAPE
+    };
+
     private static final PlayerModelPart[] HORIZONTAL_LEFT = { PlayerModelPart.LEFT_SLEEVE };
     private static final PlayerModelPart[] HORIZONTAL_RIGHT = { PlayerModelPart.RIGHT_SLEEVE };
     private static final PlayerModelPart[] HORIZONTAL_CENTER = {
@@ -226,6 +325,11 @@ public class SkinFlicker extends Module {
             PlayerModelPart.JACKET,
             PlayerModelPart.HAT,
             PlayerModelPart.CAPE
+    };
+    private static final PlayerModelPart[][] HORIZONTAL_GROUPS = {
+            HORIZONTAL_LEFT,
+            HORIZONTAL_CENTER,
+            HORIZONTAL_RIGHT
     };
 
     private static final PlayerModelPart[] VERTICAL_TOP = { PlayerModelPart.HAT };
@@ -237,13 +341,31 @@ public class SkinFlicker extends Module {
             PlayerModelPart.RIGHT_SLEEVE,
             PlayerModelPart.CAPE
     };
+    private static final PlayerModelPart[][] VERTICAL_GROUPS = {
+            VERTICAL_TOP,
+            VERTICAL_MIDDLE,
+            VERTICAL_BOTTOM
+    };
 
     private long lastToggleTime = 0;
     private int lastIndex = 0;
-    private boolean allPartsEnabled = true;
+    private boolean allPartsEnabled = false;
 
     public SkinFlicker() {
         super(Main.CATEGORY, "skin-flicker", "Toggle your skin layers rapidly for a cool skin effect.");
+    }
+
+    @Override
+    public void onActivate() {
+        lastToggleTime = 0;
+        lastIndex = 0;
+        allPartsEnabled = false;
+        if (mc.options == null)
+            return;
+
+        if (applyFixedPartStates() && mc.player != null && mc.player.networkHandler != null) {
+            sendClientSettingsPacket();
+        }
     }
 
     @Override
@@ -256,6 +378,9 @@ public class SkinFlicker extends Module {
                 mc.options.setPlayerModelPart(part, true);
             }
         }
+        if (mc.player.networkHandler != null) {
+            sendClientSettingsPacket();
+        }
     }
 
     private void resetFlickerState() {
@@ -264,132 +389,139 @@ public class SkinFlicker extends Module {
             for (PlayerModelPart part : availableParts) {
                 mc.options.setPlayerModelPart(part, false);
             }
+            applyFixedPartStates();
             lastIndex = 0;
+            allPartsEnabled = false;
         }
     }
 
-    @EventHandler
+    private void onPartConfigChanged() {
+        if (!isActive() || mc.options == null)
+            return;
 
+        if (applyFixedPartStates() && mc.player != null && mc.player.networkHandler != null) {
+            sendClientSettingsPacket();
+        }
+    }
+
+    private boolean applyFixedPartStates() {
+        boolean changed = false;
+        for (PlayerModelPart part : PlayerModelPart.values()) {
+            if (!isPartAvailable(part)) {
+                boolean desiredState = shouldKeepPartOn(part);
+                if (mc.options.isPlayerModelPartEnabled(part) != desiredState) {
+                    mc.options.setPlayerModelPart(part, desiredState);
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    @EventHandler
     private void onTick(TickEvent.Post event) {
         if (mc.player == null || mc.options == null)
             return;
+
+        boolean fixedChanged = applyFixedPartStates();
 
         long currentTime = System.currentTimeMillis();
         int currentDelay = delay.get();
 
         if (randomizeDelay.get()) {
-            currentDelay = minRandomDelay.get() + (int) (Math.random() * (maxRandomDelay.get() - minRandomDelay.get()));
+            int min = Math.min(minRandomDelay.get(), maxRandomDelay.get());
+            int max = Math.max(minRandomDelay.get(), maxRandomDelay.get());
+            currentDelay = min + (int) (Math.random() * (max - min + 1));
         }
 
-        if (currentTime - lastToggleTime < currentDelay)
-            return;
-
-        lastToggleTime = currentTime;
-
-        if (partsMode.get() == PartsMode.ALL_SIMULTANEOUSLY) {
-            toggleAllSkinParts();
-        } else {
+        boolean flickered = false;
+        if (currentTime - lastToggleTime >= currentDelay) {
+            lastToggleTime = currentTime;
             List<PlayerModelPart> availableParts = getAvailableParts();
 
-            if (availableParts.isEmpty())
-                return;
-
-            switch (mode.get()) {
-                case RANDOM -> {
-                    if (partsMode.get() == PartsMode.MULTIPLE_PARTS) {
-                        int partsToToggle = 1 + (int) (Math.random() * availableParts.size());
-                        Collections.shuffle(availableParts);
-                        for (int i = 0; i < Math.min(partsToToggle, availableParts.size()); i++) {
-                            togglePart(availableParts.get(i));
+            if (!availableParts.isEmpty()) {
+                flickered = true;
+                switch (mode.get()) {
+                    case ALL_SIMULTANEOUSLY -> toggleAllSkinParts(availableParts);
+                    case RANDOM -> toggleRandomParts(availableParts);
+                    case VERTICAL -> {
+                        boolean forward = verticalDirection.get() == VerticalDirection.TOP_TO_BOTTOM;
+                        if (partsMode.get() == PartsMode.MULTIPLE_PARTS) {
+                            toggleNextSequentialGroup(VERTICAL_GROUPS, forward);
+                        } else {
+                            toggleNextSequentialPart(VERTICAL_PARTS, forward);
                         }
-                    } else {
-                        PlayerModelPart part = availableParts.get((int) (Math.random() * availableParts.size()));
-                        togglePart(part);
                     }
-                }
-                case VERTICAL -> {
-                    if (partsMode.get() == PartsMode.MULTIPLE_PARTS) {
-                        int maxSteps = 3;
-                        if (lastIndex >= maxSteps)
-                            lastIndex = 0;
-
-                        int step = (verticalDirection.get() == VerticalDirection.TOP_TO_BOTTOM)
-                                ? lastIndex
-                                : (maxSteps - 1 - lastIndex);
-
-                        PlayerModelPart[] partsToToggle = switch (step) {
-                            case 0 -> VERTICAL_TOP;
-                            case 1 -> VERTICAL_MIDDLE;
-                            case 2 -> VERTICAL_BOTTOM;
-                            default -> new PlayerModelPart[0];
-                        };
-
-                        for (PlayerModelPart part : partsToToggle) {
-                            if (isPartAvailable(part)) {
-                                togglePart(part);
-                            }
+                    case HORIZONTAL -> {
+                        boolean forward = horizontalDirection.get() == HorizontalDirection.LEFT_TO_RIGHT;
+                        if (partsMode.get() == PartsMode.MULTIPLE_PARTS) {
+                            toggleNextSequentialGroup(HORIZONTAL_GROUPS, forward);
+                        } else {
+                            toggleNextSequentialPart(HORIZONTAL_PARTS, forward);
                         }
-                        lastIndex = (lastIndex + 1) % maxSteps;
-                    } else {
-                        if (lastIndex >= VERTICAL_PARTS.length)
-                            lastIndex = 0;
-
-                        int len = VERTICAL_PARTS.length;
-                        int index = (verticalDirection.get() == VerticalDirection.TOP_TO_BOTTOM)
-                                ? lastIndex
-                                : (len - 1 - lastIndex);
-
-                        PlayerModelPart part = VERTICAL_PARTS[index];
-                        if (isPartAvailable(part)) {
-                            togglePart(part);
-                        }
-                        lastIndex = (lastIndex + 1) % len;
                     }
-                }
-                case HORIZONTAL -> {
-                    if (partsMode.get() == PartsMode.MULTIPLE_PARTS) {
-                        int maxSteps = 3;
-                        if (lastIndex >= maxSteps)
-                            lastIndex = 0;
-
-                        int step = (horizontalDirection.get() == HorizontalDirection.LEFT_TO_RIGHT)
-                                ? lastIndex
-                                : (maxSteps - 1 - lastIndex);
-
-                        PlayerModelPart[] partsToToggle = switch (step) {
-                            case 0 -> HORIZONTAL_LEFT;
-                            case 1 -> HORIZONTAL_CENTER;
-                            case 2 -> HORIZONTAL_RIGHT;
-                            default -> new PlayerModelPart[0];
-                        };
-
-                        for (PlayerModelPart part : partsToToggle) {
-                            if (isPartAvailable(part)) {
-                                togglePart(part);
-                            }
-                        }
-                        lastIndex = (lastIndex + 1) % maxSteps;
-                    } else {
-                        if (lastIndex >= HORIZONTAL_PARTS.length)
-                            lastIndex = 0;
-
-                        int len = HORIZONTAL_PARTS.length;
-                        int index = (horizontalDirection.get() == HorizontalDirection.LEFT_TO_RIGHT)
-                                ? lastIndex
-                                : (len - 1 - lastIndex);
-
-                        PlayerModelPart part = HORIZONTAL_PARTS[index];
-                        if (isPartAvailable(part)) {
-                            togglePart(part);
-                        }
-                        lastIndex = (lastIndex + 1) % len;
+                    case TYPHOON -> {
+                        boolean forward = typhoonDirection.get() == TyphoonDirection.CLOCKWISE;
+                        toggleNextSequentialPart(TYPHOON_PARTS, forward);
                     }
                 }
             }
         }
 
-        if (mc.player.networkHandler != null) {
+        if ((fixedChanged || flickered) && mc.player.networkHandler != null) {
             sendClientSettingsPacket();
+        }
+    }
+
+    private void toggleRandomParts(List<PlayerModelPart> availableParts) {
+        if (partsMode.get() == PartsMode.MULTIPLE_PARTS) {
+            int partsToToggle = 1 + (int) (Math.random() * availableParts.size());
+            Collections.shuffle(availableParts);
+            for (int i = 0; i < Math.min(partsToToggle, availableParts.size()); i++) {
+                togglePart(availableParts.get(i));
+            }
+        } else {
+            PlayerModelPart part = availableParts.get((int) (Math.random() * availableParts.size()));
+            togglePart(part);
+        }
+    }
+
+    private void toggleNextSequentialPart(PlayerModelPart[] parts, boolean forward) {
+        int len = parts.length;
+        if (lastIndex >= len)
+            lastIndex = 0;
+
+        for (int attempt = 0; attempt < len; attempt++) {
+            int index = forward ? lastIndex : (len - 1 - lastIndex);
+            lastIndex = (lastIndex + 1) % len;
+
+            PlayerModelPart part = parts[index];
+            if (isPartAvailable(part)) {
+                togglePart(part);
+                return;
+            }
+        }
+    }
+
+    private void toggleNextSequentialGroup(PlayerModelPart[][] groups, boolean forward) {
+        int maxSteps = groups.length;
+        if (lastIndex >= maxSteps)
+            lastIndex = 0;
+
+        for (int attempt = 0; attempt < maxSteps; attempt++) {
+            int step = forward ? lastIndex : (maxSteps - 1 - lastIndex);
+            lastIndex = (lastIndex + 1) % maxSteps;
+
+            boolean toggledAny = false;
+            for (PlayerModelPart part : groups[step]) {
+                if (isPartAvailable(part)) {
+                    togglePart(part);
+                    toggledAny = true;
+                }
+            }
+            if (toggledAny) {
+                return;
+            }
         }
     }
 
@@ -398,9 +530,8 @@ public class SkinFlicker extends Module {
         mc.options.setPlayerModelPart(part, !isEnabled);
     }
 
-    private void toggleAllSkinParts() {
+    private void toggleAllSkinParts(List<PlayerModelPart> availableParts) {
         allPartsEnabled = !allPartsEnabled;
-        List<PlayerModelPart> availableParts = getAvailableParts();
         for (PlayerModelPart part : availableParts) {
             mc.options.setPlayerModelPart(part, allPartsEnabled);
         }
@@ -436,6 +567,18 @@ public class SkinFlicker extends Module {
             case LEFT_PANTS_LEG -> leftPantsEnabled.get();
             case RIGHT_PANTS_LEG -> rightPantsEnabled.get();
             case CAPE -> capeEnabled.get();
+        };
+    }
+
+    private boolean shouldKeepPartOn(PlayerModelPart part) {
+        return switch (part) {
+            case HAT -> keepHatAlwaysOn.get();
+            case JACKET -> keepJacketAlwaysOn.get();
+            case LEFT_SLEEVE -> keepLeftSleeveAlwaysOn.get();
+            case RIGHT_SLEEVE -> keepRightSleeveAlwaysOn.get();
+            case LEFT_PANTS_LEG -> keepLeftPantsAlwaysOn.get();
+            case RIGHT_PANTS_LEG -> keepRightPantsAlwaysOn.get();
+            case CAPE -> keepCapeAlwaysOn.get();
         };
     }
 

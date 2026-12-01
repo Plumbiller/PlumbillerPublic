@@ -8,11 +8,11 @@ paid client. Open source FTW!
 
 [[SkinFlicker]]
 
-- Choose between Horizontal, Vertical, or Random flicker modes.
-- Customize the direction: Left -> Right / Right -> Left or Top -> Bottom / Bottom -> Top.
-- Select how many parts to flicker at once: One by One, Multiple Parts, or All Simultaneously.
+- Choose between Horizontal, Vertical, Typhoon, All Simultaneously, or Random flicker modes.
+- Customize the direction: Left -> Right / Right -> Left, Top -> Bottom / Bottom -> Top, or Clockwise / Counterclockwise.
+- Select how many parts to flicker at once (for supported modes): One by One or Multiple Parts.
 - Fully configurable delays and randomization options.
-- Select the skin parts you want to be flickered.
+- Select the skin parts you want to be flickered, and choose whether disabled parts stay always ON or always OFF.
 
 # &6Auto Rename Module
 - This module let the player automatically rename items in bulk using anvils.
