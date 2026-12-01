@@ -86,4 +86,28 @@ public class FileManager {
             Main.LOG.error("Error writing restricted areas", e);
         }
     }
+
+    public static Path getSubDir(String name) {
+        Path dir = getAddonFolder().resolve(name);
+        try {
+            if (!Files.exists(dir)) {
+                Files.createDirectories(dir);
+            }
+        } catch (IOException e) {
+            Main.LOG.error("Error creating directory {}", name, e);
+        }
+        return dir;
+    }
+
+    public static Path getMapCacheDir() {
+        return getSubDir("map_cache");
+    }
+
+    public static Path getMapGroupsDir() {
+        return getSubDir("mapart_groups");
+    }
+
+    public static Path getMapExportsDir() {
+        return getSubDir("mapart_exports");
+    }
 }

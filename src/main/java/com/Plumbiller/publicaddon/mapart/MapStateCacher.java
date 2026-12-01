@@ -1,0 +1,650 @@
+package com.Plumbiller.publicaddon.mapart;
+
+import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.util.FileManager;
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
+import com.Plumbiller.publicaddon.util.inv.InvUtils;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.item.FilledMapItem;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.item.map.MapDecoration;
+import net.minecraft.item.map.MapDecorationTypes;
+import net.minecraft.component.type.MapIdComponent;
+import net.minecraft.item.map.MapState;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serializable;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+
+public final class MapStateCacher {
+    public enum CacheMode {
+        OFF("Off"),
+        MEMORY("Memory"),
+        MEMORY_AND_DISK("Memory & Disk");
+
+        private final String title;
+
+        CacheMode(String title) {
+            this.title = title;
+        }
+
+        @Override
+        public String toString() {
+            return title;
+        }
+    }
+
+    public static final String BY_ID = "map_ids";
+    public static final String BY_NAME = "item_names";
+    public static final String BY_PLAYER_INV = "player_invs";
+    public static final String BY_PLAYER_EC = "player_ecs";
+    public static final String BY_CONTAINER = "containers";
+
+    private static volatile CacheMode cacheMode = CacheMode.MEMORY_AND_DISK;
+    private static volatile boolean cacheUnlocked = true;
+    private static volatile boolean cacheById = false;
+    private static volatile boolean cacheByName = true;
+    private static volatile boolean cacheByInvPos = false;
+    private static volatile boolean cacheByEcPos = true;
+    private static volatile boolean cacheByContainerPos = false;
+
+    private static volatile UUID lastClickedBlockHash = new UUID(0, 0);
+
+    private static HashMap<String, HashMap<Integer, MapStateSerializable>> byId;
+    private static HashMap<String, HashMap<String, MapStateSerializable>> byName;
+    private static HashMap<String, HashSet<String>> unusableNames;
+    private static HashMap<String, HashMap<UUID, List<MapStateSerializable>>> bySlot;
+    private static boolean namesCacheUpdated;
+    private static boolean idCacheUpdated;
+    private static final HashSet<String> unreadableFiles = new HashSet<>();
+
+    private static int cachedStatesReplaced;
+
+    private static final MapDecoration CACHED_MARKER_DECORATION = new MapDecoration(
+            MapDecorationTypes.BLUE_MARKER, (byte) -1, (byte) -1, (byte) -1, Optional.empty());
+
+    private static final ConcurrentHashMap<String, HashMap<?, ?>> pendingWrites = new ConcurrentHashMap<>();
+    private static final ExecutorService fileWriter = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "Plumbiller map cache writer");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    static {
+        Runtime.getRuntime().addShutdownHook(new Thread(MapStateCacher::finishWrites, "Plumbiller map cache flush"));
+    }
+
+    private MapStateCacher() {
+    }
+
+    public static void configure(CacheMode mode, boolean unlocked, boolean id, boolean name,
+            boolean invPos, boolean ecPos, boolean containerPos) {
+        cacheMode = mode != null ? mode : CacheMode.OFF;
+        cacheUnlocked = unlocked;
+        cacheById = id;
+        cacheByName = name;
+        cacheByInvPos = invPos;
+        cacheByEcPos = ecPos;
+        cacheByContainerPos = containerPos;
+    }
+
+    public static CacheMode getCacheMode() {
+        return cacheMode;
+    }
+
+    public static boolean isByIdEnabled() {
+        return cacheMode != CacheMode.OFF && cacheById;
+    }
+
+    public static boolean isByNameEnabled() {
+        return cacheMode != CacheMode.OFF && cacheByName;
+    }
+
+    public static boolean isByInvPosEnabled() {
+        return cacheMode != CacheMode.OFF && cacheByInvPos;
+    }
+
+    public static boolean isByEcPosEnabled() {
+        return cacheMode != CacheMode.OFF && cacheByEcPos;
+    }
+
+    public static boolean isByContainerPosEnabled() {
+        return cacheMode != CacheMode.OFF && cacheByContainerPos;
+    }
+
+    public static void recordClickedBlock(World world, BlockPos pos) {
+        if (pos == null)
+            return;
+        String dim = MultiVersionCompat.getWorldDimensionId(world);
+        long hi = (((long) pos.getX() * 73428767L) ^ ((long) pos.getZ() * 912931L)) ^ dim.hashCode();
+        long lo = (((long) pos.getY() * 42317L) ^ ((long) pos.getX() << 20) ^ (pos.getZ() & 0xFFFFFL));
+        lastClickedBlockHash = new UUID(hi, lo);
+    }
+
+    public static boolean hasCacheMarker(MapState state) {
+        if (state == null)
+            return false;
+        Iterator<MapDecoration> iter = state.getDecorations().iterator();
+        return iter.hasNext() && iter.next() == CACHED_MARKER_DECORATION && !iter.hasNext();
+    }
+
+    public static int getCachedStatesReplaced() {
+        return cachedStatesReplaced;
+    }
+
+    public static void markCachedStateReplaced() {
+        ++cachedStatesReplaced;
+    }
+
+    private record MapStateSerializable(byte scale, boolean locked, String dimRegistry, String dimValue,
+            byte[] colors) implements Serializable {
+        private static final long serialVersionUID = 2713495820097984925L;
+
+        public static MapStateSerializable fromMapState(MapState ms) {
+            if (ms == null || ms.colors == null)
+                return null;
+            return new MapStateSerializable(
+                    ms.scale,
+                    ms.locked,
+                    ms.dimension == null ? null : ms.dimension.getRegistry().toString(),
+                    ms.dimension == null ? null : ms.dimension.getValue().toString(),
+                    ms.locked ? ms.colors : ms.colors.clone());
+        }
+
+        public MapState toMapState() {
+            RegistryKey<World> dimension = null;
+            if (dimRegistry != null && dimValue != null) {
+                Identifier regId = Identifier.tryParse(dimRegistry);
+                Identifier valId = Identifier.tryParse(dimValue);
+                if (regId != null && valId != null) {
+                    dimension = RegistryKey.of(RegistryKey.ofRegistry(regId), valId);
+                }
+            }
+            if (dimension == null) {
+                dimension = RegistryKey.of(RegistryKeys.WORLD, Identifier.ofVanilla("overworld"));
+            }
+            MapState ms = MapState.of(scale, locked, dimension);
+            ms.colors = colors;
+            ms.replaceDecorations(List.of(CACHED_MARKER_DECORATION));
+            return ms;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof MapStateSerializable mss
+                    && mss.scale == scale
+                    && mss.locked == locked
+                    && Objects.equals(mss.dimRegistry, dimRegistry)
+                    && Objects.equals(mss.dimValue, dimValue)
+                    && Arrays.equals(mss.colors, colors);
+        }
+    }
+
+    private static UUID getIdForPlayer(boolean invOrEc) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player == null)
+            return null;
+        UUID uuid = mc.player.getUuid();
+        return new UUID(InvUtils.setLsb(uuid.getMostSignificantBits(), !invOrEc), uuid.getLeastSignificantBits());
+    }
+
+    private static String slotKey(String server, String cache) {
+        return server + "/" + cache;
+    }
+
+    private static HashMap<?, ?> getInMemCachePerServer(String server, String cache) {
+        return switch (cache) {
+            case BY_ID -> byId == null ? null : byId.get(server);
+            case BY_NAME -> byName == null ? null : byName.get(server);
+            case BY_PLAYER_INV, BY_PLAYER_EC, BY_CONTAINER -> bySlot == null ? null : bySlot.get(slotKey(server, cache));
+            default -> null;
+        };
+    }
+
+    private static Object getInMemCacheSpecific(String server, String cache) {
+        HashMap<UUID, List<MapStateSerializable>> subCache;
+        return switch (cache) {
+            case BY_ID -> byId == null ? null : byId.get(server);
+            case BY_NAME -> byName == null ? null : byName.get(server);
+            case BY_PLAYER_INV ->
+                bySlot == null ? null : (subCache = bySlot.get(slotKey(server, cache))) == null ? null : subCache.get(getIdForPlayer(true));
+            case BY_PLAYER_EC ->
+                bySlot == null ? null : (subCache = bySlot.get(slotKey(server, cache))) == null ? null : subCache.get(getIdForPlayer(false));
+            case BY_CONTAINER ->
+                bySlot == null ? null : (subCache = bySlot.get(slotKey(server, cache))) == null ? null : subCache.get(lastClickedBlockHash);
+            default -> null;
+        };
+    }
+
+    private static File cacheFile(String server, String cache) {
+        return FileManager.getMapCacheDir().resolve(server).resolve(cache + ".cache").toFile();
+    }
+
+    private static boolean writeCacheFile(String server, String cache, HashMap<?, ?> data, BooleanSupplier superseded) {
+        File file = cacheFile(server, cache);
+        if (data.isEmpty())
+            return !file.exists() || file.delete();
+        if (file.getParentFile() != null && !file.getParentFile().isDirectory()) {
+            file.getParentFile().mkdirs();
+        }
+        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        try (FileOutputStream fos = new FileOutputStream(tmp);
+                ObjectOutputStream oos = new ObjectOutputStream(new BufferedOutputStream(fos) {
+                    @Override
+                    public void write(byte[] bytes, int off, int len) throws IOException {
+                        if (superseded.getAsBoolean())
+                            throw new InterruptedIOException();
+                        super.write(bytes, off, len);
+                    }
+                })) {
+            oos.writeObject(data);
+        } catch (InterruptedIOException e) {
+            tmp.delete();
+            return false;
+        } catch (IOException e) {
+            Main.LOG.error("MapStateCacher: Failed to write {}", tmp, e);
+            return false;
+        }
+        try {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            try {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException ex) {
+                Main.LOG.error("MapStateCacher: Failed to replace {}", file, ex);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean saveCacheFile(String server, String cache) {
+        if (unreadableFiles.contains(slotKey(server, cache)))
+            return false;
+        HashMap<?, ?> perServerCache = getInMemCachePerServer(server, cache);
+        if (perServerCache == null)
+            return false;
+        return writeCacheFile(server, cache, perServerCache, () -> false);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static HashMap<?, ?> createInMemCacheFromFile(String server, String cache) {
+        File file = cacheFile(server, cache);
+        HashMap<?, ?> loadedCache = null;
+        if (file.exists() && file.length() > 0) {
+            try (ObjectInputStream ois = new ObjectInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+                Object obj = ois.readObject();
+                if (obj instanceof HashMap<?, ?> map) {
+                    loadedCache = map;
+                }
+            } catch (Exception e) {
+                Main.LOG.error("MapStateCacher: Could not read {}; leaving untouched", file, e);
+                unreadableFiles.add(slotKey(server, cache));
+            }
+        }
+        switch (cache) {
+            case BY_ID -> {
+                if (byId == null)
+                    byId = new HashMap<>();
+                if (loadedCache == null)
+                    loadedCache = new HashMap<Integer, MapStateSerializable>();
+                byId.put(server, (HashMap<Integer, MapStateSerializable>) loadedCache);
+                return loadedCache;
+            }
+            case BY_NAME -> {
+                if (byName == null)
+                    byName = new HashMap<>();
+                if (loadedCache == null)
+                    loadedCache = new HashMap<String, MapStateSerializable>();
+                byName.put(server, (HashMap<String, MapStateSerializable>) loadedCache);
+                return loadedCache;
+            }
+            case BY_PLAYER_INV, BY_PLAYER_EC, BY_CONTAINER -> {
+                if (bySlot == null)
+                    bySlot = new HashMap<>();
+                if (loadedCache == null)
+                    loadedCache = new HashMap<UUID, List<MapStateSerializable>>();
+                bySlot.put(slotKey(server, cache), (HashMap<UUID, List<MapStateSerializable>>) loadedCache);
+                return loadedCache;
+            }
+            default -> throw new IllegalArgumentException("Unknown cache type: " + cache);
+        }
+    }
+
+    private static void writeNewest(String server, String cache, String key) {
+        synchronized (pendingWrites) {
+            HashMap<?, ?> newest = pendingWrites.remove(key);
+            if (newest != null) {
+                writeCacheFile(server, cache, newest, () -> pendingWrites.containsKey(key));
+            }
+        }
+    }
+
+    private static void finishWrites() {
+        fileWriter.shutdown();
+        try {
+            if (!fileWriter.awaitTermination(30, TimeUnit.SECONDS)) {
+                Main.LOG.error("MapStateCacher: Timed out waiting for cache flush");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        synchronized (pendingWrites) {
+        }
+    }
+
+    private static void saveCacheFileInBackground(String server, String cache) {
+        String key = slotKey(server, cache);
+        if (unreadableFiles.contains(key))
+            return;
+        HashMap<?, ?> perServerCache = getInMemCachePerServer(server, cache);
+        if (perServerCache == null)
+            return;
+        if (pendingWrites.put(key, new HashMap<>(perServerCache)) != null)
+            return;
+        try {
+            fileWriter.execute(() -> writeNewest(server, cache, key));
+        } catch (RejectedExecutionException e) {
+            writeNewest(server, cache, key);
+        }
+    }
+
+    private static Object commonCacheLoad(String cache) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.player == null || mc.world == null)
+            return null;
+        String server = InvUtils.getServerKey();
+        Object specificCache = getInMemCacheSpecific(server, cache);
+        if (specificCache == null && getInMemCachePerServer(server, cache) == null) {
+            if (cacheMode == CacheMode.MEMORY_AND_DISK && !createInMemCacheFromFile(server, cache).isEmpty()) {
+                return getInMemCacheSpecific(server, cache);
+            }
+            switch (cache) {
+                case BY_ID -> {
+                    if (byId == null)
+                        byId = new HashMap<>();
+                    byId.put(server, new HashMap<>());
+                    return byId.get(server);
+                }
+                case BY_NAME -> {
+                    if (byName == null)
+                        byName = new HashMap<>();
+                    byName.put(server, new HashMap<>());
+                    return byName.get(server);
+                }
+                case BY_PLAYER_INV, BY_PLAYER_EC, BY_CONTAINER -> {
+                    if (bySlot == null)
+                        bySlot = new HashMap<>();
+                    bySlot.put(slotKey(server, cache), new HashMap<>());
+                    UUID key = switch (cache) {
+                        case BY_PLAYER_INV -> getIdForPlayer(true);
+                        case BY_PLAYER_EC -> getIdForPlayer(false);
+                        case BY_CONTAINER -> lastClickedBlockHash;
+                        default -> null;
+                    };
+                    return bySlot.get(slotKey(server, cache)).get(key);
+                }
+            }
+        }
+        return specificCache;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static boolean saveMapStatesByPos(Stream<ItemStack> items, String cache) {
+        if (cacheMode == CacheMode.OFF)
+            return false;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.world == null)
+            return false;
+        Stream<MapState> states = InvUtils.getAllNestedItems(items)
+                .sequential()
+                .filter(s -> s.isOf(Items.FILLED_MAP))
+                .map(s -> FilledMapItem.getMapState(s.get(DataComponentTypes.MAP_ID), mc.world));
+        if (!cacheUnlocked) {
+            states = states.map(s -> s == null || s.locked ? s : null);
+        }
+        List<MapStateSerializable> serialStates = states.map(MapStateSerializable::fromMapState)
+                .collect(Collectors.toCollection(ArrayList::new));
+        boolean deleteCache = serialStates.isEmpty() || serialStates.stream().allMatch(Objects::isNull);
+
+        String server = InvUtils.getServerKey();
+        HashMap<UUID, List<MapStateSerializable>> bySlotPerServer = (HashMap<UUID, List<MapStateSerializable>>) getInMemCachePerServer(
+                server, cache);
+        List<MapStateSerializable> oldCache = (List<MapStateSerializable>) getInMemCacheSpecific(server, cache);
+        if (oldCache == null) {
+            if (deleteCache)
+                return false;
+            if (bySlotPerServer == null) {
+                if (bySlot == null)
+                    bySlot = new HashMap<>();
+                if (cacheMode == CacheMode.MEMORY_AND_DISK) {
+                    bySlotPerServer = (HashMap<UUID, List<MapStateSerializable>>) createInMemCacheFromFile(server,
+                            cache);
+                } else {
+                    bySlotPerServer = new HashMap<>();
+                    bySlot.put(slotKey(server, cache), bySlotPerServer);
+                }
+            }
+        } else {
+            if (oldCache.size() == serialStates.size()) {
+                IntStream.range(0, serialStates.size())
+                        .filter(i -> serialStates.get(i) == null)
+                        .forEach(i -> serialStates.set(i, oldCache.get(i)));
+            }
+            if (oldCache.equals(serialStates))
+                return false;
+        }
+
+        UUID key = switch (cache) {
+            case BY_PLAYER_INV -> getIdForPlayer(true);
+            case BY_PLAYER_EC -> getIdForPlayer(false);
+            case BY_CONTAINER -> lastClickedBlockHash;
+            default -> throw new IllegalArgumentException("Unknown cache type: " + cache);
+        };
+        if (key == null)
+            return false;
+        if (!deleteCache)
+            bySlotPerServer.put(key, serialStates);
+        else if (bySlotPerServer != null)
+            bySlotPerServer.remove(key);
+
+        if (cacheMode == CacheMode.MEMORY_AND_DISK) {
+            saveCacheFileInBackground(server, cache);
+        }
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static boolean loadMapStatesByPos(List<ItemStack> items, String type) {
+        if (cacheMode == CacheMode.OFF)
+            return false;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        ClientWorld world = mc.world;
+        if (world == null)
+            return false;
+        List<ItemStack> mapItems = InvUtils.getAllNestedItems(items.stream())
+                .filter(s -> s.isOf(Items.FILLED_MAP))
+                .toList();
+        if (mapItems.isEmpty() || mapItems.stream().allMatch(s -> FilledMapItem.getMapState(s, world) != null))
+            return false;
+
+        List<MapStateSerializable> loadedCache = (List<MapStateSerializable>) commonCacheLoad(type);
+        if (loadedCache == null || mapItems.size() != loadedCache.size())
+            return false;
+
+        int statesLoaded = 0;
+        for (int i = 0; i < mapItems.size(); ++i) {
+            MapStateSerializable entry = loadedCache.get(i);
+            if (entry == null)
+                continue;
+            MapIdComponent mapId = mapItems.get(i).get(DataComponentTypes.MAP_ID);
+            if (mapId == null || world.getMapState(mapId) != null)
+                continue;
+            world.putClientsideMapState(mapId, entry.toMapState());
+            ++statesLoaded;
+        }
+        return statesLoaded > 0;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static boolean addMapStateById(int id, MapState state) {
+        if (!isByIdEnabled() || state == null || state.colors == null)
+            return false;
+        if (!state.locked && !cacheUnlocked)
+            return false;
+        HashMap<Integer, MapStateSerializable> cache = (HashMap<Integer, MapStateSerializable>) commonCacheLoad(BY_ID);
+        if (cache == null)
+            return false;
+
+        MapStateSerializable mss = MapStateSerializable.fromMapState(state);
+        MapStateSerializable oldMss = cache.put(id, mss);
+        if (mss.equals(oldMss))
+            return false;
+        if (oldMss != null && oldMss.locked && !MapColorUtils.sameMapExceptForMissingPixels(mss.colors, oldMss.colors)) {
+            Main.LOG.warn("MapStateCacher: Different MapStates for same ID {}; skipping cache-by-id", id);
+            cacheById = false;
+            return false;
+        }
+        idCacheUpdated = true;
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static boolean loadMapStatesById() {
+        if (!isByIdEnabled())
+            return false;
+        HashMap<Integer, MapStateSerializable> cache = (HashMap<Integer, MapStateSerializable>) commonCacheLoad(BY_ID);
+        ClientWorld world = MinecraftClient.getInstance().world;
+        if (cache == null || world == null)
+            return false;
+        for (var e : cache.entrySet()) {
+            MapIdComponent mapId = new MapIdComponent(e.getKey());
+            if (world.getMapState(mapId) == null) {
+                world.putClientsideMapState(mapId, e.getValue().toMapState());
+            }
+        }
+        return !cache.isEmpty();
+    }
+
+    public static void saveMapStatesByIdToFile() {
+        if (!idCacheUpdated || cacheMode != CacheMode.MEMORY_AND_DISK)
+            return;
+        if (saveCacheFile(InvUtils.getServerKey(), BY_ID)) {
+            idCacheUpdated = false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static boolean addMapStateByName(ItemStack stack, MapState state) {
+        if (!isByNameEnabled() || stack == null || !stack.isOf(Items.FILLED_MAP) || state == null
+                || state.colors == null)
+            return false;
+        if (stack.get(DataComponentTypes.CUSTOM_NAME) == null)
+            return false;
+        if (hasCacheMarker(state))
+            return false;
+        if (!state.locked && !cacheUnlocked)
+            return false;
+
+        String name = stack.get(DataComponentTypes.CUSTOM_NAME).getString();
+        String server = InvUtils.getServerKey();
+        HashSet<String> unusable = unusableNames == null ? null : unusableNames.get(server);
+        if (unusable != null && unusable.contains(name))
+            return false;
+
+        HashMap<String, MapStateSerializable> cache = (HashMap<String, MapStateSerializable>) commonCacheLoad(BY_NAME);
+        if (cache == null)
+            return false;
+
+        MapStateSerializable mss = MapStateSerializable.fromMapState(state);
+        MapStateSerializable oldMss = cache.get(name);
+        if (mss.equals(oldMss))
+            return false;
+        if (oldMss != null && oldMss.locked) {
+            if (unusableNames == null)
+                unusableNames = new HashMap<>();
+            unusable = unusableNames.computeIfAbsent(server, k -> new HashSet<>());
+            unusable.add(name);
+            return false;
+        }
+        cache.put(name, mss);
+        namesCacheUpdated = true;
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static boolean loadMapStateByName(ItemStack stack, ClientWorld world) {
+        if (!isByNameEnabled() || stack == null || !stack.isOf(Items.FILLED_MAP) || world == null)
+            return false;
+        if (stack.get(DataComponentTypes.CUSTOM_NAME) == null)
+            return false;
+        MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
+        if (mapId == null || world.getMapState(mapId) != null)
+            return false;
+
+        String name = stack.get(DataComponentTypes.CUSTOM_NAME).getString();
+        HashSet<String> unusable = unusableNames == null ? null : unusableNames.get(InvUtils.getServerKey());
+        if (unusable != null && unusable.contains(name))
+            return false;
+
+        HashMap<String, MapStateSerializable> cache = (HashMap<String, MapStateSerializable>) commonCacheLoad(BY_NAME);
+        if (cache == null)
+            return false;
+        MapStateSerializable mss = cache.get(name);
+        if (mss == null)
+            return false;
+
+        world.putClientsideMapState(mapId, mss.toMapState());
+        return true;
+    }
+
+    public static void saveMapStatesByNameToFile() {
+        if (!namesCacheUpdated || cacheMode != CacheMode.MEMORY_AND_DISK)
+            return;
+        if (saveCacheFile(InvUtils.getServerKey(), BY_NAME)) {
+            namesCacheUpdated = false;
+        }
+    }
+
+    public static void saveAllDirty() {
+        saveMapStatesByIdToFile();
+        saveMapStatesByNameToFile();
+    }
+}

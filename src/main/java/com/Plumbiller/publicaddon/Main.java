@@ -35,9 +35,15 @@ public class Main extends MeteorAddon {
         Modules.get().add(new SkinFlicker());
         Modules.get().add(new WhisperLogger());
         Modules.get().add(new Ignore());
+        Modules.get().add(new MapartHelper());
 
         Commands.add(new restrictedarea());
         Commands.add(new IgnoreCommand());
+        Commands.add(new MapHashCodeCommand());
+        Commands.add(new ExportMapNamesCommand());
+        Commands.add(new ExportMapImgCommand());
+        Commands.add(new MapArtGroupCommand());
+        Commands.add(new DeletedMapsNearbyCommand());
 
         Hud.get().register(RestrictedArea.INFO);
     }
