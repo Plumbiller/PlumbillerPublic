@@ -110,4 +110,8 @@ public class FileManager {
     public static Path getMapExportsDir() {
         return getSubDir("mapart_exports");
     }
+
+    public static Path getMapLayoutsDir() {
+        return getSubDir("mapart_layouts");
+    }
 }

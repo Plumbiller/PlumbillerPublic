@@ -115,7 +115,7 @@ public final class MapGuiActions {
     }
 
     private static void requestTextureUpdate(MinecraftClient mc, ItemStack stack) {
-        if (mc.world == null)
+        if (mc.world == null || stack == null || !stack.isOf(Items.FILLED_MAP))
             return;
         MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
         if (mapId == null)
@@ -124,6 +124,32 @@ public final class MapGuiActions {
         if (state == null)
             return;
         mc.getMapTextureManager().getTextureId(mapId, state);
+        if (!MapStateCacher.hasCacheMarker(state)) {
+            MapStateTracker.recordObservedMap(stack, state);
+            if (stack.get(DataComponentTypes.CUSTOM_NAME) != null) {
+                MapStateCacher.addMapStateByName(stack, state);
+            }
+        }
+    }
+
+    private static void cacheLoadedScreenMaps(MinecraftClient mc) {
+        if (mc == null || mc.player == null || mc.world == null || mc.player.currentScreenHandler == null)
+            return;
+        for (Slot slot : mc.player.currentScreenHandler.slots) {
+            InvUtils.getAllNestedItems(slot.getStack())
+                    .filter(s -> s.isOf(Items.FILLED_MAP))
+                    .forEach(s -> {
+                        MapIdComponent id = s.get(DataComponentTypes.MAP_ID);
+                        MapState state = id == null ? null : mc.world.getMapState(id);
+                        if (state != null && !MapStateCacher.hasCacheMarker(state)) {
+                            MapStateTracker.recordObservedMap(s, state);
+                            if (s.get(DataComponentTypes.CUSTOM_NAME) != null) {
+                                MapStateCacher.addMapStateByName(s, state);
+                            }
+                        }
+                    });
+        }
+        MapStateCacher.saveAllDirty();
     }
 
     private static boolean isShulkerBox(ItemStack stack) {
@@ -231,7 +257,10 @@ public final class MapGuiActions {
             stateUpdateWaitStart = stateLoadWaitStart = 0;
             ++clickIndex;
             return true;
-        }, () -> clickIndex = 0, clicks);
+        }, () -> {
+            clickIndex = 0;
+            cacheLoadedScreenMaps(mc);
+        }, clicks);
     }
 
     public static void loadMapArtFromBundles(MapartHelper cfg) {
@@ -389,7 +418,7 @@ public final class MapGuiActions {
             }
             stateUpdateWaitStart = stateLoadWaitStart = 0;
             return true;
-        }, () -> {}, clicks);
+        }, () -> cacheLoadedScreenMaps(mc), clicks);
     }
 
     static boolean isFillerMap(ItemStack[] slots, ItemStack stack, World world, MapartHelper cfg) {

@@ -7,6 +7,7 @@ import com.Plumbiller.publicaddon.mapart.MapColorUtils.Palette;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils.UnlockedMapHandling;
 import com.Plumbiller.publicaddon.mapart.MapGuiActions;
+import com.Plumbiller.publicaddon.mapart.MapFrameSelector;
 import com.Plumbiller.publicaddon.mapart.MapGuiActions.BundleSelectPrio;
 import com.Plumbiller.publicaddon.mapart.MapGuiOverlay;
 import com.Plumbiller.publicaddon.mapart.MapPlacementManager;
@@ -26,11 +27,14 @@ import meteordevelopment.meteorclient.events.game.GameJoinedEvent;
 import meteordevelopment.meteorclient.events.game.GameLeftEvent;
 import meteordevelopment.meteorclient.events.game.ItemStackTooltipEvent;
 import meteordevelopment.meteorclient.events.game.OpenScreenEvent;
+import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.events.render.TooltipDataEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
+import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.systems.modules.Modules;
+import meteordevelopment.meteorclient.utils.misc.Keybind;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
@@ -57,6 +61,7 @@ import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.Hand;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -104,8 +109,26 @@ public class MapartHelper extends Module {
         }
     }
 
+    public enum SelectorDisplayMode {
+        OFF("Off"),
+        HIGHLIGHT_FRAMES("Highlight Item Frame"),
+        SOLID_AREA("Solid Area");
+
+        private final String title;
+
+        SelectorDisplayMode(String title) {
+            this.title = title;
+        }
+
+        @Override
+        public String toString() {
+            return title;
+        }
+    }
+
     private static final boolean EXTERNAL_MAP_IN_SLOT_LOADED = FabricLoader.getInstance().isModLoaded("map-in-slot");
     private static volatile MapartHelper instance;
+    private static long lastOffhandNotifyMs;
 
     private final SettingGroup sgPreview = settings.createGroup("Preview & Slot");
     private final SettingGroup sgTooltips = settings.createGroup("Tooltips & Metadata");
@@ -114,6 +137,7 @@ public class MapartHelper extends Module {
     private final SettingGroup sgCache = settings.createGroup("Map Cache");
     private final SettingGroup sgGuiButtons = settings.createGroup("GUI Buttons & Bundles");
     private final SettingGroup sgPlacement = settings.createGroup("Placement & Hanging");
+    private final SettingGroup sgSelector = settings.createGroup("Group Selector");
     private final SettingGroup sgFilters = settings.createGroup("Filters & Rate Limit");
 
     // --- Preview & Slot ---
@@ -607,6 +631,142 @@ public class MapartHelper extends Module {
             .visible(iframeAutoPlace::get)
             .build());
 
+    // --- Group Selector ---
+    public final Setting<Boolean> selectorEnabled = sgSelector.add(new BoolSetting.Builder()
+            .name("world-selector")
+            .description("Left-click an item frame for Corner 1 and Right-click an item frame for Corner 2 to select maps for .mapartgroup (cancels breaking/rotating/placing).")
+            .defaultValue(false)
+            .onChanged(v -> {
+                if (isActive() && mc != null && mc.player != null) {
+                    mc.player.sendMessage(Text.literal(v
+                            ? "§b[Selector]§r World mapart selector ON (L-Click = Corner 1, R-Click = Corner 2, Shift+Click = add box)."
+                            : "§b[Selector]§r World mapart selector OFF."), false);
+                }
+            })
+            .build());
+
+    public final Setting<SelectorDisplayMode> selectorDisplayMode = sgSelector.add(new EnumSetting.Builder<SelectorDisplayMode>()
+            .name("selector-display")
+            .description("How the selected corner area / item frames are rendered in the world.")
+            .defaultValue(SelectorDisplayMode.HIGHLIGHT_FRAMES)
+            .build());
+
+    public final Setting<ShapeMode> selectorFrameShapeMode = sgSelector.add(new EnumSetting.Builder<ShapeMode>()
+            .name("frame-shape-mode")
+            .description("How highlighted item frames are rendered (ESP-style).")
+            .defaultValue(ShapeMode.Both)
+            .visible(() -> selectorDisplayMode.get() == SelectorDisplayMode.HIGHLIGHT_FRAMES)
+            .build());
+
+    public final Setting<SettingColor> selectorFrameSideColor = sgSelector.add(new ColorSetting.Builder()
+            .name("frame-fill-color")
+            .description("Fill color for highlighted item frames.")
+            .defaultValue(new SettingColor(56, 189, 248, 55))
+            .visible(() -> selectorDisplayMode.get() == SelectorDisplayMode.HIGHLIGHT_FRAMES
+                    && selectorFrameShapeMode.get().sides())
+            .build());
+
+    public final Setting<SettingColor> selectorFrameLineColor = sgSelector.add(new ColorSetting.Builder()
+            .name("frame-line-color")
+            .description("Outline color for highlighted item frames.")
+            .defaultValue(new SettingColor(56, 189, 248, 255))
+            .visible(() -> selectorDisplayMode.get() == SelectorDisplayMode.HIGHLIGHT_FRAMES
+                    && selectorFrameShapeMode.get().lines())
+            .build());
+
+    public final Setting<ShapeMode> selectorAreaShapeMode = sgSelector.add(new EnumSetting.Builder<ShapeMode>()
+            .name("area-shape-mode")
+            .description("How the solid selection area box is rendered (RestrictedAreas-style).")
+            .defaultValue(ShapeMode.Both)
+            .visible(() -> selectorDisplayMode.get() == SelectorDisplayMode.SOLID_AREA)
+            .build());
+
+    public final Setting<SettingColor> selectorAreaSideColor = sgSelector.add(new ColorSetting.Builder()
+            .name("area-fill-color")
+            .description("Fill color for the solid selection area.")
+            .defaultValue(new SettingColor(255, 180, 0, 80))
+            .visible(() -> selectorDisplayMode.get() == SelectorDisplayMode.SOLID_AREA
+                    && selectorAreaShapeMode.get().sides())
+            .build());
+
+    public final Setting<SettingColor> selectorAreaLineColor = sgSelector.add(new ColorSetting.Builder()
+            .name("area-line-color")
+            .description("Boundary line color for the solid selection area.")
+            .defaultValue(new SettingColor(218, 165, 32, 255))
+            .visible(() -> selectorDisplayMode.get() == SelectorDisplayMode.SOLID_AREA
+                    && selectorAreaShapeMode.get().lines())
+            .build());
+
+    public final Setting<Boolean> selectorAutoClearOnCreate = sgSelector.add(new BoolSetting.Builder()
+            .name("auto-clear-after-create")
+            .description("Automatically clear the corner selection after .mapartgroup create succeeds so you can immediately select the next mapart.")
+            .defaultValue(true)
+            .build());
+
+    public final Setting<Keybind> selectorToggleKey = sgSelector.add(new KeybindSetting.Builder()
+            .name("toggle-selector-key")
+            .description("Hotkey to toggle World Mapart Selector mode on/off.")
+            .defaultValue(Keybind.none())
+            .action(() -> {
+                if (!isActive())
+                    toggle();
+                selectorEnabled.set(!selectorEnabled.get());
+            })
+            .build());
+
+    public final Setting<Keybind> selectorDeselectKey = sgSelector.add(new KeybindSetting.Builder()
+            .name("deselect-key")
+            .description("Hotkey to clear the current world mapart corner selection.")
+            .defaultValue(Keybind.none())
+            .action(() -> {
+                MapFrameSelector.clearSelection();
+                getPlacementManager().clearCanvasWarning();
+                if (mc != null && mc.player != null) {
+                    mc.player.sendMessage(Text.literal("§b[Selector]§r Cleared mapart selection."), false);
+                }
+            })
+            .build());
+
+    public final Setting<Boolean> highlightPlacerTargets = sgSelector.add(new BoolSetting.Builder()
+            .name("highlight-hang-targets")
+            .description("Highlight recipient item frames in green when a group/blueprint is armed to hang.")
+            .defaultValue(true)
+            .build());
+
+    public final Setting<SettingColor> placerTargetSideColor = sgSelector.add(new ColorSetting.Builder()
+            .name("hang-target-fill")
+            .description("Fill color for recipient item frames while hanging a group.")
+            .defaultValue(new SettingColor(34, 197, 94, 65))
+            .visible(highlightPlacerTargets::get)
+            .build());
+
+    public final Setting<SettingColor> placerTargetLineColor = sgSelector.add(new ColorSetting.Builder()
+            .name("hang-target-line")
+            .description("Outline color for recipient item frames while hanging a group.")
+            .defaultValue(new SettingColor(34, 197, 94, 255))
+            .visible(highlightPlacerTargets::get)
+            .build());
+
+    public final Setting<Boolean> highlightUnhangTargets = sgSelector.add(new BoolSetting.Builder()
+            .name("highlight-unhang-targets")
+            .description("Highlight remaining item frames in red while unhanging a selection/group.")
+            .defaultValue(true)
+            .build());
+
+    public final Setting<SettingColor> unhangTargetSideColor = sgSelector.add(new ColorSetting.Builder()
+            .name("unhang-target-fill")
+            .description("Fill color for item frames left to unhang.")
+            .defaultValue(new SettingColor(239, 68, 68, 70))
+            .visible(highlightUnhangTargets::get)
+            .build());
+
+    public final Setting<SettingColor> unhangTargetLineColor = sgSelector.add(new ColorSetting.Builder()
+            .name("unhang-target-line")
+            .description("Outline color for item frames left to unhang.")
+            .defaultValue(new SettingColor(239, 68, 68, 255))
+            .visible(highlightUnhangTargets::get)
+            .build());
+
     // --- Filters & Rate Limit ---
     public final Setting<Boolean> skipNullMaps = sgFilters.add(new BoolSetting.Builder()
             .name("skip-null-maps")
@@ -687,6 +847,10 @@ public class MapartHelper extends Module {
         super(Main.CATEGORY, "mapart-helper",
                 "Map tooltip previews, persistent map caching, groups/highlights, customizable GUI Load/Move/Copy/Bundle buttons, and placement automation.");
         instance = this;
+    }
+
+    public MapPlacementManager getPlacementManager() {
+        return placementManager;
     }
 
     public static MapartHelper get() {
@@ -1177,6 +1341,59 @@ public class MapartHelper extends Module {
         }
     }
 
+    public static boolean handleClientInteractEntityHead(PlayerEntity player, Entity entity, Hand hand,
+            boolean isInteractAt) {
+        if (MapPlacementManager.isAutomatedInteraction())
+            return false;
+        MapartHelper module = get();
+        if (module == null || !module.isActive() || !(entity instanceof ItemFrameEntity ife))
+            return false;
+
+        if (module.selectorEnabled.get()) {
+            if (isInteractAt && hand == Hand.MAIN_HAND) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                MapFrameSelector.onCornerSelected(mc, ife, false, player != null && player.isSneaking());
+            }
+            return true;
+        }
+
+        if (isInteractAt && hand == Hand.MAIN_HAND
+                && module.placementManager.validateBlueprintBeforeInteract(player, hand, ife, module)) {
+            return true;
+        }
+
+        if (module.disallowOffhandIframe.get() && hand != Hand.MAIN_HAND) {
+            if (player != null) {
+                long now = System.currentTimeMillis();
+                if (now - lastOffhandNotifyMs > 120L) {
+                    lastOffhandNotifyMs = now;
+                    player.sendMessage(Text.literal("Cancelled offhand item in item frame"), true);
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    public static boolean handleClientAttackEntityHead(PlayerEntity player, Entity target) {
+        if (MapPlacementManager.isAutomatedInteraction())
+            return false;
+        MapartHelper module = get();
+        if (module == null || !module.isActive() || !module.selectorEnabled.get()
+                || !(target instanceof ItemFrameEntity ife)) {
+            return false;
+        }
+        MinecraftClient mc = MinecraftClient.getInstance();
+        MapFrameSelector.onCornerSelected(mc, ife, true, player != null && player.isSneaking());
+        return true;
+    }
+
+    @EventHandler
+    private void onRender3D(Render3DEvent event) {
+        MapFrameSelector.render(event, mc, this);
+        placementManager.renderVisuals(event, mc, this);
+    }
+
     @EventHandler
     private void onInteractEntity(InteractEntityEvent event) {
         if (mc.player == null)
@@ -1231,6 +1448,7 @@ public class MapartHelper extends Module {
                     MapStateCacher.BY_PLAYER_INV);
         }
         MapGroupUtils.forgetSessionIds();
+        MapFrameSelector.clearSelection();
         placementManager.resetAll();
         MapStateTracker.clearSessionState();
         MapStateCacher.saveAllDirty();

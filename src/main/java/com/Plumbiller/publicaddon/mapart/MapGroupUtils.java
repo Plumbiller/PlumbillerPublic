@@ -11,9 +11,12 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -87,6 +90,18 @@ public final class MapGroupUtils {
         loadedMapIds.clear();
         nullMapIds.clear();
         censoredMapIds.clear();
+    }
+
+    public static Set<Integer> getLoadedMapIdsSnapshot() {
+        return Set.copyOf(loadedMapIds);
+    }
+
+    public static Set<Integer> getCensoredMapIdsSnapshot() {
+        return Set.copyOf(censoredMapIds);
+    }
+
+    public static Set<Integer> getNullMapIdsSnapshot() {
+        return Set.copyOf(nullMapIds);
     }
 
     public static UUID getCachedIdForMapStateOrNull(MapState state) {
@@ -256,5 +271,37 @@ public final class MapGroupUtils {
         }
         setCurrentGroup(combined, String.join(",", parts));
         return true;
+    }
+
+    public static List<String> listSavedGroupNames() {
+        Path dir = FileManager.getMapGroupsDir();
+        if (dir == null || !Files.isDirectory(dir))
+            return Collections.emptyList();
+        try (var stream = Files.list(dir)) {
+            return stream.filter(Files::isRegularFile)
+                    .map(p -> p.getFileName().toString())
+                    .map(n -> n.endsWith(".group") ? n.substring(0, n.length() - 6) : n)
+                    .sorted(String.CASE_INSENSITIVE_ORDER)
+                    .toList();
+        } catch (IOException e) {
+            Main.LOG.error("Failed to list map groups", e);
+            return Collections.emptyList();
+        }
+    }
+
+    public static boolean deleteGroup(String name) {
+        if (name == null || name.isBlank())
+            return false;
+        Path p = resolveGroupPath(name);
+        try {
+            boolean deleted = Files.deleteIfExists(p);
+            if (deleted && name.equals(currentGroupName)) {
+                setCurrentGroup(null, null);
+            }
+            return deleted;
+        } catch (IOException e) {
+            Main.LOG.error("Failed to delete group file {}", p, e);
+            return false;
+        }
     }
 }

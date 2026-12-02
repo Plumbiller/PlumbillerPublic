@@ -32,13 +32,16 @@ import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -100,6 +103,7 @@ public final class MapStateCacher {
             MapDecorationTypes.BLUE_MARKER, (byte) -1, (byte) -1, (byte) -1, Optional.empty());
 
     private static final ConcurrentHashMap<String, HashMap<?, ?>> pendingWrites = new ConcurrentHashMap<>();
+    private static final Object MEM_CACHE_LOCK = new Object();
     private static final ExecutorService fileWriter = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "Plumbiller map cache writer");
         thread.setDaemon(true);
@@ -172,9 +176,17 @@ public final class MapStateCacher {
         ++cachedStatesReplaced;
     }
 
+    public record CachedMapRecord(byte scale, boolean locked, String dimRegistry, String dimValue,
+            byte[] colors, MapState state) {
+    }
+
     private record MapStateSerializable(byte scale, boolean locked, String dimRegistry, String dimValue,
             byte[] colors) implements Serializable {
         private static final long serialVersionUID = 2713495820097984925L;
+
+        public CachedMapRecord toRecord() {
+            return new CachedMapRecord(scale, locked, dimRegistry, dimValue, colors, toMapState());
+        }
 
         public static MapStateSerializable fromMapState(MapState ms) {
             if (ms == null || ms.colors == null)
@@ -529,21 +541,23 @@ public final class MapStateCacher {
             return false;
         if (!state.locked && !cacheUnlocked)
             return false;
-        HashMap<Integer, MapStateSerializable> cache = (HashMap<Integer, MapStateSerializable>) commonCacheLoad(BY_ID);
-        if (cache == null)
-            return false;
+        synchronized (MEM_CACHE_LOCK) {
+            HashMap<Integer, MapStateSerializable> cache = (HashMap<Integer, MapStateSerializable>) commonCacheLoad(BY_ID);
+            if (cache == null)
+                return false;
 
-        MapStateSerializable mss = MapStateSerializable.fromMapState(state);
-        MapStateSerializable oldMss = cache.put(id, mss);
-        if (mss.equals(oldMss))
-            return false;
-        if (oldMss != null && oldMss.locked && !MapColorUtils.sameMapExceptForMissingPixels(mss.colors, oldMss.colors)) {
-            Main.LOG.warn("MapStateCacher: Different MapStates for same ID {}; skipping cache-by-id", id);
-            cacheById = false;
-            return false;
+            MapStateSerializable mss = MapStateSerializable.fromMapState(state);
+            MapStateSerializable oldMss = cache.put(id, mss);
+            if (mss.equals(oldMss))
+                return false;
+            if (oldMss != null && oldMss.locked && !MapColorUtils.sameMapExceptForMissingPixels(mss.colors, oldMss.colors)) {
+                Main.LOG.warn("MapStateCacher: Different MapStates for same ID {}; skipping cache-by-id", id);
+                cacheById = false;
+                return false;
+            }
+            idCacheUpdated = true;
+            return true;
         }
-        idCacheUpdated = true;
-        return true;
     }
 
     @SuppressWarnings("unchecked")
@@ -564,10 +578,12 @@ public final class MapStateCacher {
     }
 
     public static void saveMapStatesByIdToFile() {
-        if (!idCacheUpdated || cacheMode != CacheMode.MEMORY_AND_DISK)
-            return;
-        if (saveCacheFile(InvUtils.getServerKey(), BY_ID)) {
-            idCacheUpdated = false;
+        synchronized (MEM_CACHE_LOCK) {
+            if (!idCacheUpdated || cacheMode != CacheMode.MEMORY_AND_DISK)
+                return;
+            if (saveCacheFile(InvUtils.getServerKey(), BY_ID)) {
+                idCacheUpdated = false;
+            }
         }
     }
 
@@ -589,24 +605,26 @@ public final class MapStateCacher {
         if (unusable != null && unusable.contains(name))
             return false;
 
-        HashMap<String, MapStateSerializable> cache = (HashMap<String, MapStateSerializable>) commonCacheLoad(BY_NAME);
-        if (cache == null)
-            return false;
+        synchronized (MEM_CACHE_LOCK) {
+            HashMap<String, MapStateSerializable> cache = (HashMap<String, MapStateSerializable>) commonCacheLoad(BY_NAME);
+            if (cache == null)
+                return false;
 
-        MapStateSerializable mss = MapStateSerializable.fromMapState(state);
-        MapStateSerializable oldMss = cache.get(name);
-        if (mss.equals(oldMss))
-            return false;
-        if (oldMss != null && oldMss.locked) {
-            if (unusableNames == null)
-                unusableNames = new HashMap<>();
-            unusable = unusableNames.computeIfAbsent(server, k -> new HashSet<>());
-            unusable.add(name);
-            return false;
+            MapStateSerializable mss = MapStateSerializable.fromMapState(state);
+            MapStateSerializable oldMss = cache.get(name);
+            if (mss.equals(oldMss))
+                return false;
+            if (oldMss != null && oldMss.locked) {
+                if (unusableNames == null)
+                    unusableNames = new HashMap<>();
+                unusable = unusableNames.computeIfAbsent(server, k -> new HashSet<>());
+                unusable.add(name);
+                return false;
+            }
+            cache.put(name, mss);
+            namesCacheUpdated = true;
+            return true;
         }
-        cache.put(name, mss);
-        namesCacheUpdated = true;
-        return true;
     }
 
     @SuppressWarnings("unchecked")
@@ -636,15 +654,96 @@ public final class MapStateCacher {
     }
 
     public static void saveMapStatesByNameToFile() {
-        if (!namesCacheUpdated || cacheMode != CacheMode.MEMORY_AND_DISK)
-            return;
-        if (saveCacheFile(InvUtils.getServerKey(), BY_NAME)) {
-            namesCacheUpdated = false;
+        synchronized (MEM_CACHE_LOCK) {
+            if (!namesCacheUpdated || cacheMode != CacheMode.MEMORY_AND_DISK)
+                return;
+            if (saveCacheFile(InvUtils.getServerKey(), BY_NAME)) {
+                namesCacheUpdated = false;
+            }
         }
     }
 
     public static void saveAllDirty() {
         saveMapStatesByIdToFile();
         saveMapStatesByNameToFile();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <K, V> HashMap<K, V> readCacheSnapshotMap(String server, String cache) {
+        if (server == null || server.isBlank())
+            return new HashMap<>();
+        synchronized (MEM_CACHE_LOCK) {
+            HashMap<?, ?> inMem = getInMemCachePerServer(server, cache);
+            if (inMem != null) {
+                return new HashMap<>((Map<K, V>) inMem);
+            }
+        }
+        File file = cacheFile(server, cache);
+        if (file.exists() && file.length() > 0) {
+            try (ObjectInputStream ois = new ObjectInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+                Object obj = ois.readObject();
+                if (obj instanceof HashMap<?, ?> map) {
+                    return new HashMap<>((Map<K, V>) map);
+                }
+            } catch (Exception e) {
+                Main.LOG.warn("MapStateCacher: Could not read snapshot {}", file, e);
+            }
+        }
+        return new HashMap<>();
+    }
+
+    public static Map<String, CachedMapRecord> readByNameSnapshot(String server) {
+        HashMap<String, MapStateSerializable> raw = readCacheSnapshotMap(server, BY_NAME);
+        Map<String, CachedMapRecord> out = new HashMap<>(raw.size());
+        for (var entry : raw.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                out.put(entry.getKey(), entry.getValue().toRecord());
+            }
+        }
+        return out;
+    }
+
+    public static Map<Integer, CachedMapRecord> readByIdSnapshot(String server) {
+        HashMap<Integer, MapStateSerializable> raw = readCacheSnapshotMap(server, BY_ID);
+        Map<Integer, CachedMapRecord> out = new HashMap<>(raw.size());
+        for (var entry : raw.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                out.put(entry.getKey(), entry.getValue().toRecord());
+            }
+        }
+        return out;
+    }
+
+    public static List<CachedMapRecord> readSlotCacheSnapshot(String server, String cacheType) {
+        if (!BY_PLAYER_INV.equals(cacheType) && !BY_PLAYER_EC.equals(cacheType) && !BY_CONTAINER.equals(cacheType)) {
+            return Collections.emptyList();
+        }
+        HashMap<UUID, List<MapStateSerializable>> raw = readCacheSnapshotMap(server, cacheType);
+        List<CachedMapRecord> out = new ArrayList<>();
+        for (List<MapStateSerializable> list : raw.values()) {
+            if (list == null)
+                continue;
+            for (MapStateSerializable mss : list) {
+                if (mss != null) {
+                    out.add(mss.toRecord());
+                }
+            }
+        }
+        return out;
+    }
+
+    public static List<String> listCachedServers() {
+        Path root = FileManager.getMapCacheDir();
+        if (root == null || !Files.isDirectory(root))
+            return Collections.emptyList();
+        try (var stream = Files.list(root)) {
+            return stream.filter(Files::isDirectory)
+                    .map(p -> p.getFileName().toString())
+                    .sorted(String.CASE_INSENSITIVE_ORDER)
+                    .toList();
+        } catch (IOException e) {
+            Main.LOG.error("MapStateCacher: Failed listing cached servers", e);
+            return Collections.emptyList();
+        }
     }
 }

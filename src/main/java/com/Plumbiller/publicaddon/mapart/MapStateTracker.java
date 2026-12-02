@@ -31,7 +31,9 @@ import net.minecraft.world.World;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -54,6 +56,8 @@ public final class MapStateTracker {
     }
 
     private static final HashSet<String> seenMapNames = new HashSet<>();
+    private static final HashMap<Integer, String> observedNamesByMapId = new HashMap<>();
+    private static final HashMap<UUID, LinkedHashSet<String>> observedNamesByColorsId = new HashMap<>();
 
     private static final HashSet<UUID> inventoryMapGroup = new HashSet<>();
     private static final HashSet<UUID> nestedInventoryMapGroup = new HashSet<>();
@@ -101,8 +105,16 @@ public final class MapStateTracker {
             return;
         if (stack.isOf(Items.FILLED_MAP)) {
             Text name = stack.get(DataComponentTypes.CUSTOM_NAME);
-            if (name != null)
-                addSeenMapName(name.getString());
+            if (name != null) {
+                String nameStr = name.getString();
+                addSeenMapName(nameStr);
+                MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
+                if (mapId != null && nameStr != null && !nameStr.isEmpty()) {
+                    synchronized (observedNamesByMapId) {
+                        observedNamesByMapId.put(mapId.id(), nameStr);
+                    }
+                }
+            }
         } else {
             BundleContentsComponent bundle = stack.get(DataComponentTypes.BUNDLE_CONTENTS);
             if (bundle != null) {
@@ -118,12 +130,60 @@ public final class MapStateTracker {
         }
     }
 
+    public static void recordObservedMap(ItemStack stack, MapState state) {
+        if (stack == null || stack.isEmpty() || !stack.isOf(Items.FILLED_MAP))
+            return;
+        Text name = stack.get(DataComponentTypes.CUSTOM_NAME);
+        if (name == null)
+            return;
+        String nameStr = name.getString();
+        if (nameStr == null || nameStr.isEmpty())
+            return;
+        addSeenMapName(nameStr);
+        MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
+        if (mapId != null) {
+            synchronized (observedNamesByMapId) {
+                observedNamesByMapId.put(mapId.id(), nameStr);
+            }
+        }
+        if (state != null && state.colors != null && !MapStateCacher.hasCacheMarker(state)) {
+            UUID colorsId = MapGroupUtils.getIdForMapState(state, false);
+            if (colorsId != null) {
+                synchronized (observedNamesByColorsId) {
+                    observedNamesByColorsId.computeIfAbsent(colorsId, k -> new LinkedHashSet<>()).add(nameStr);
+                }
+            }
+        }
+    }
+
+    public static Map<Integer, String> getObservedNamesByMapIdSnapshot() {
+        synchronized (observedNamesByMapId) {
+            return new HashMap<>(observedNamesByMapId);
+        }
+    }
+
+    public static Map<UUID, Set<String>> getObservedNamesByColorsIdSnapshot() {
+        synchronized (observedNamesByColorsId) {
+            Map<UUID, Set<String>> out = new HashMap<>(observedNamesByColorsId.size());
+            for (var e : observedNamesByColorsId.entrySet()) {
+                out.put(e.getKey(), Set.copyOf(e.getValue()));
+            }
+            return out;
+        }
+    }
+
     public static Set<String> getSeenMapNames() {
         return Set.copyOf(seenMapNames);
     }
 
     public static void clearSessionState() {
         seenMapNames.clear();
+        synchronized (observedNamesByMapId) {
+            observedNamesByMapId.clear();
+        }
+        synchronized (observedNamesByColorsId) {
+            observedNamesByColorsId.clear();
+        }
         inventoryMapGroup.clear();
         nestedInventoryMapGroup.clear();
         currentlyBeingPlacedIntoItemFrame = null;
@@ -306,6 +366,7 @@ public final class MapStateTracker {
             if (state != null) {
                 MapGroupUtils.markMapAvailable(mapId.id());
                 MapGroupUtils.markIfCensored(mapId.id(), state);
+                recordObservedMap(stack, state);
                 if (stack.get(DataComponentTypes.CUSTOM_NAME) != null) {
                     MapStateCacher.addMapStateByName(stack, state);
                 }
@@ -331,6 +392,10 @@ public final class MapStateTracker {
                 state = world.getMapState(id);
             }
             if (state != null) {
+                recordObservedMap(s, state);
+                if (s.get(DataComponentTypes.CUSTOM_NAME) != null) {
+                    MapStateCacher.addMapStateByName(s, state);
+                }
                 UUID colorsId = MapGroupUtils.getIdForMapState(state);
                 if (colorsId != null)
                     nestedInventoryMapGroup.add(colorsId);
@@ -413,8 +478,15 @@ public final class MapStateTracker {
             return;
 
         for (ItemStack s : containerMapItems) {
-            if (FilledMapItem.getMapState(s, mc.world) == null) {
-                MapStateCacher.loadMapStateByName(s, mc.world);
+            MapState st = FilledMapItem.getMapState(s, mc.world);
+            if (st == null && MapStateCacher.loadMapStateByName(s, mc.world)) {
+                st = FilledMapItem.getMapState(s, mc.world);
+            }
+            if (st != null && !MapStateCacher.hasCacheMarker(st)) {
+                recordObservedMap(s, st);
+                if (s.get(DataComponentTypes.CUSTOM_NAME) != null) {
+                    MapStateCacher.addMapStateByName(s, st);
+                }
             }
         }
 
@@ -537,6 +609,7 @@ public final class MapStateTracker {
                 else {
                     MapGroupUtils.markMapAvailable(mapId.id());
                     MapGroupUtils.markIfCensored(mapId.id(), state);
+                    recordObservedMap(stack, state);
                     if (stack.get(DataComponentTypes.CUSTOM_NAME) != null) {
                         MapStateCacher.addMapStateByName(stack, state);
                     }

@@ -1,0 +1,547 @@
+package com.Plumbiller.publicaddon.mapart.studio;
+
+import com.Plumbiller.publicaddon.mapart.MapFrameSelector;
+import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
+import com.Plumbiller.publicaddon.mapart.MapRelationUtils;
+import com.Plumbiller.publicaddon.mapart.MapRelationUtils.RelatedMapsData;
+import com.Plumbiller.publicaddon.mapart.MapStateCacher;
+import com.Plumbiller.publicaddon.mapart.MapStateCacher.CachedMapRecord;
+import com.Plumbiller.publicaddon.mapart.MapStateTracker;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.ArtworkCluster;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.FrameRef;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GridCell;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GroupInfo;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.MapSource;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.WallInfo;
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
+import com.Plumbiller.publicaddon.util.inv.InvUtils;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.MapIdComponent;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.decoration.ItemFrameEntity;
+import net.minecraft.item.FilledMapItem;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.item.map.MapState;
+import net.minecraft.screen.ScreenHandler;
+import net.minecraft.text.Text;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Direction.Axis;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
+
+/**
+ * Builds a unified read-only snapshot of all loaded and cached maps, groups, artwork clusters, and world walls.
+ * Captures lightweight live world references on the render thread and performs heavy cache I/O, hashing,
+ * and artwork clustering asynchronously on a background daemon thread.
+ */
+public final class MapStudioCatalog {
+    private static final ExecutorService CATALOG_EXECUTOR = Executors.newSingleThreadExecutor(task -> {
+        Thread t = new Thread(task, "Plumbiller mapart studio loader");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static final Pattern BUCKET_STRIP_PATTERN = Pattern.compile(
+            "(?:\\b(?:tl|tr|bl|br|ml|mr|mm|tm|bm|nw|ne|sw|se|of|by)\\b|[\\d┌┍┎┏╒╓╔╭⌈⌜⎡⸢┐┑┒┓╕╖╗╮⌉⌝⎤⸣└┕┖┗╘╙╚╰⌊⌞⎣⸤┘┙┚┛╛╜╝╯⌋⌟⎦⸥]+)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern BUCKET_PUNCT_PATTERN = Pattern.compile("[^\\p{L}\\s]+");
+
+    private record LiveMapInput(MapState state, Integer mapId, String name, MapSource source, boolean censored,
+            FrameRef frameRef) {
+    }
+
+    private record LiveWorldSnapshot(String currentServer, List<LiveMapInput> liveInputs,
+            List<LiveMapInput> frameInputs, Map<Integer, String> observedByMapId,
+            Map<UUID, Set<String>> observedByColorsId, WallInfo selectedWall) {
+    }
+
+    public final String serverKey;
+    public final boolean isCurrentServer;
+    public final Map<UUID, StudioMapEntry> byUuid = new LinkedHashMap<>();
+    public final List<StudioMapEntry> allEntries = new ArrayList<>();
+    public final List<GroupInfo> groups = new ArrayList<>();
+    public final List<ArtworkCluster> clusters = new ArrayList<>();
+    public final List<WallInfo> walls = new ArrayList<>();
+
+    private MapStudioCatalog(String serverKey, boolean isCurrentServer) {
+        this.serverKey = serverKey;
+        this.isCurrentServer = isCurrentServer;
+    }
+
+    public static CompletableFuture<MapStudioCatalog> buildSnapshotAsync(MinecraftClient mc, String requestedServer) {
+        LiveWorldSnapshot live = captureLiveSnapshot(mc);
+        String server = (requestedServer == null || requestedServer.isBlank())
+                ? live.currentServer()
+                : requestedServer;
+        boolean isCurrent = server.equals(live.currentServer());
+        return CompletableFuture.supplyAsync(() -> {
+            MapStudioCatalog catalog = new MapStudioCatalog(server, isCurrent);
+            catalog.scanFromSnapshot(live);
+            return catalog;
+        }, CATALOG_EXECUTOR);
+    }
+
+    public static MapStudioCatalog buildSnapshot(MinecraftClient mc, String requestedServer) {
+        LiveWorldSnapshot live = captureLiveSnapshot(mc);
+        String server = (requestedServer == null || requestedServer.isBlank())
+                ? live.currentServer()
+                : requestedServer;
+        boolean isCurrent = server.equals(live.currentServer());
+        MapStudioCatalog catalog = new MapStudioCatalog(server, isCurrent);
+        catalog.scanFromSnapshot(live);
+        return catalog;
+    }
+
+    private static LiveWorldSnapshot captureLiveSnapshot(MinecraftClient mc) {
+        String currentServer = InvUtils.getServerKey();
+        List<LiveMapInput> liveInputs = new ArrayList<>();
+        List<LiveMapInput> frameInputs = new ArrayList<>();
+        Map<Integer, String> observedByMapId = MapStateTracker.getObservedNamesByMapIdSnapshot();
+        Map<UUID, Set<String>> observedByColorsId = MapStateTracker.getObservedNamesByColorsIdSnapshot();
+        if (mc == null || mc.world == null) {
+            return new LiveWorldSnapshot(currentServer, liveInputs, frameInputs, observedByMapId,
+                    observedByColorsId, null);
+        }
+
+        Set<Integer> censored = MapGroupUtils.getCensoredMapIdsSnapshot();
+        for (int id : MapGroupUtils.getLoadedMapIdsSnapshot()) {
+            MapState state = mc.world.getMapState(new MapIdComponent(id));
+            if (state != null) {
+                liveInputs.add(new LiveMapInput(state, id, observedByMapId.get(id), MapSource.LIVE_WORLD,
+                        censored.contains(id), null));
+            }
+        }
+        for (int id : censored) {
+            MapState state = mc.world.getMapState(new MapIdComponent(id));
+            if (state != null) {
+                liveInputs.add(new LiveMapInput(state, id, observedByMapId.get(id), MapSource.LIVE_WORLD, true, null));
+            }
+        }
+
+        if (mc.player != null) {
+            for (ItemStack stack : MultiVersionCompat.getMainStacks(mc.player.getInventory())) {
+                captureItemStack(mc, stack, MapSource.INVENTORY, MapSource.NESTED_INVENTORY, liveInputs);
+            }
+            captureItemStack(mc, mc.player.getOffHandStack(), MapSource.INVENTORY, MapSource.NESTED_INVENTORY,
+                    liveInputs);
+            ScreenHandler sh = mc.player.currentScreenHandler;
+            if (sh != null) {
+                captureItemStack(mc, sh.getCursorStack(), MapSource.INVENTORY, MapSource.NESTED_INVENTORY, liveInputs);
+                if (sh.syncId != 0) {
+                    int containerSlots = Math.max(0, sh.slots.size() - 36);
+                    for (int i = 0; i < containerSlots; ++i) {
+                        captureItemStack(mc, sh.slots.get(i).getStack(), MapSource.OPEN_CONTAINER,
+                                MapSource.OPEN_CONTAINER, liveInputs);
+                    }
+                }
+            }
+        }
+
+        for (Entity e : mc.world.getEntities()) {
+            if (!(e instanceof ItemFrameEntity ife))
+                continue;
+            ItemStack stack = ife.getHeldItemStack();
+            if (stack == null || !stack.isOf(Items.FILLED_MAP))
+                continue;
+            MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
+            if (mapId == null)
+                continue;
+            MapState state = FilledMapItem.getMapState(mapId, mc.world);
+            if (state == null && MapStateCacher.loadMapStateByName(stack, mc.world)) {
+                state = FilledMapItem.getMapState(mapId, mc.world);
+            }
+            if (state == null)
+                continue;
+            Text custom = stack.get(DataComponentTypes.CUSTOM_NAME);
+            FrameRef ref = new FrameRef(ife.getBlockPos(), ife.getFacing(), ife.getRotation());
+            frameInputs.add(new LiveMapInput(state, mapId.id(), custom == null ? null : custom.getString(),
+                    MapSource.ITEM_FRAME, false, ref));
+        }
+
+        WallInfo selectedWall = MapFrameSelector.extractWallInfo(mc);
+        return new LiveWorldSnapshot(currentServer, liveInputs, frameInputs, observedByMapId, observedByColorsId,
+                selectedWall);
+    }
+
+    private static void captureItemStack(MinecraftClient mc, ItemStack root, MapSource directSource,
+            MapSource nestedSource, List<LiveMapInput> out) {
+        if (root == null || root.isEmpty())
+            return;
+        if (root.isOf(Items.FILLED_MAP)) {
+            captureSingleStack(mc, root, directSource, out);
+            return;
+        }
+        InvUtils.getAllNestedItems(root)
+                .filter(s -> s.isOf(Items.FILLED_MAP))
+                .forEach(s -> captureSingleStack(mc, s, nestedSource, out));
+    }
+
+    private static void captureSingleStack(MinecraftClient mc, ItemStack stack, MapSource source,
+            List<LiveMapInput> out) {
+        MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
+        if (mapId == null)
+            return;
+        MapState state = FilledMapItem.getMapState(mapId, mc.world);
+        if (state == null && MapStateCacher.loadMapStateByName(stack, mc.world)) {
+            state = FilledMapItem.getMapState(mapId, mc.world);
+        }
+        if (state != null) {
+            Text custom = stack.get(DataComponentTypes.CUSTOM_NAME);
+            out.add(new LiveMapInput(state, mapId.id(), custom == null ? null : custom.getString(), source, false,
+                    null));
+        }
+    }
+
+    private void scanFromSnapshot(LiveWorldSnapshot live) {
+        if (isCurrentServer) {
+            for (LiveMapInput in : live.liveInputs()) {
+                StudioMapEntry e = registerState(in.state(), in.mapId(), in.name(), in.source(), true);
+                if (e != null && in.censored()) {
+                    e.isCensored = true;
+                }
+            }
+            for (LiveMapInput in : live.frameInputs()) {
+                StudioMapEntry e = registerState(in.state(), in.mapId(), in.name(), MapSource.ITEM_FRAME, true);
+                if (e != null && in.frameRef() != null) {
+                    e.itemFrames.add(in.frameRef());
+                }
+            }
+            buildWalls(live.frameInputs());
+            if (live.selectedWall() != null) {
+                walls.addFirst(live.selectedWall());
+            }
+        }
+        scanCaches();
+        if (isCurrentServer) {
+            for (StudioMapEntry entry : byUuid.values()) {
+                Set<String> byColor = live.observedByColorsId().get(entry.colorsId);
+                if (byColor != null) {
+                    entry.knownNames.addAll(byColor);
+                }
+                for (Integer mid : entry.knownMapIds) {
+                    String byIdName = live.observedByMapId().get(mid);
+                    if (byIdName != null && !byIdName.isBlank()) {
+                        entry.knownNames.add(byIdName);
+                    }
+                }
+            }
+        }
+        allEntries.addAll(byUuid.values());
+        allEntries.sort(Comparator.comparing(StudioMapEntry::getPrimaryName, String.CASE_INSENSITIVE_ORDER));
+        scanGroups();
+        buildArtworkClusters();
+    }
+
+    private static UUID computeColorsIdThreadSafe(MapState state) {
+        if (state == null || state.colors == null)
+            return null;
+        byte[] src = state.colors;
+        byte[] buf = src;
+        for (int i = 0; i < src.length; ++i) {
+            if (1 <= src[i] && src[i] <= 3) {
+                if (buf == src) {
+                    buf = src.clone();
+                }
+                buf[i] = 0;
+            }
+        }
+        UUID uuid = UUID.nameUUIDFromBytes(buf);
+        return new UUID(InvUtils.setLsb(uuid.getMostSignificantBits(), state.locked), uuid.getLeastSignificantBits());
+    }
+
+    private StudioMapEntry registerState(MapState state, Integer mapId, String name, MapSource source,
+            boolean liveState) {
+        if (state == null || state.colors == null || state.colors.length != 128 * 128)
+            return null;
+        UUID id = computeColorsIdThreadSafe(state);
+        if (id == null)
+            return null;
+
+        StudioMapEntry entry = byUuid.get(id);
+        boolean cachedPlaceholder = MapStateCacher.hasCacheMarker(state);
+        if (entry == null) {
+            entry = new StudioMapEntry(id, state);
+            byUuid.put(id, entry);
+        } else if (liveState && (!entry.hasLiveState || (entry.isCachedPlaceholder && !cachedPlaceholder))) {
+            entry.state = state;
+            entry.refreshFlags();
+        }
+        if (liveState) {
+            entry.hasLiveState = true;
+        }
+        entry.isCachedPlaceholder |= cachedPlaceholder;
+        if (cachedPlaceholder && source == MapSource.LIVE_WORLD) {
+            entry.isCensored = true;
+        }
+        if (mapId != null) {
+            entry.knownMapIds.add(mapId);
+        }
+        if (name != null && !name.isBlank()) {
+            entry.knownNames.add(name);
+        }
+        if (source != null) {
+            entry.sources.add(source);
+        }
+        return entry;
+    }
+
+    private void buildWalls(List<LiveMapInput> frames) {
+        record WallPlane(Direction facing, int axisCoord) {
+        }
+        Map<WallPlane, Map<BlockPos, LiveMapInput>> planes = new LinkedHashMap<>();
+        for (LiveMapInput in : frames) {
+            if (in.frameRef() == null)
+                continue;
+            Direction facing = in.frameRef().facing();
+            BlockPos bp = in.frameRef().pos();
+            WallPlane wp = new WallPlane(facing, bp.getComponentAlongAxis(facing.getAxis()));
+            planes.computeIfAbsent(wp, k -> new HashMap<>()).putIfAbsent(bp, in);
+        }
+        for (var planeEntry : planes.entrySet()) {
+            Direction facing = planeEntry.getKey().facing();
+            Map<BlockPos, LiveMapInput> remaining = new HashMap<>(planeEntry.getValue());
+            while (!remaining.isEmpty()) {
+                BlockPos seed = remaining.keySet().iterator().next();
+                List<BlockPos> component = collectConnected(remaining, facing.getAxis(), seed);
+                component.forEach(remaining::remove);
+
+                int minX = component.stream().mapToInt(BlockPos::getX).min().orElse(0);
+                int maxX = component.stream().mapToInt(BlockPos::getX).max().orElse(0);
+                int minY = component.stream().mapToInt(BlockPos::getY).min().orElse(0);
+                int maxY = component.stream().mapToInt(BlockPos::getY).max().orElse(0);
+                int minZ = component.stream().mapToInt(BlockPos::getZ).min().orElse(0);
+                int maxZ = component.stream().mapToInt(BlockPos::getZ).max().orElse(0);
+
+                List<BlockPos> ordered = new ArrayList<>();
+                int w;
+                switch (facing) {
+                    case UP -> {
+                        w = 1 + maxX - minX;
+                        for (int z = minZ; z <= maxZ; ++z)
+                            for (int x = minX; x <= maxX; ++x)
+                                ordered.add(new BlockPos(x, minY, z));
+                    }
+                    case DOWN -> {
+                        w = 1 + maxX - minX;
+                        for (int z = maxZ; z >= minZ; --z)
+                            for (int x = minX; x <= maxX; ++x)
+                                ordered.add(new BlockPos(x, minY, z));
+                    }
+                    case NORTH -> {
+                        w = 1 + maxX - minX;
+                        for (int y = maxY; y >= minY; --y)
+                            for (int x = maxX; x >= minX; --x)
+                                ordered.add(new BlockPos(x, y, minZ));
+                    }
+                    case SOUTH -> {
+                        w = 1 + maxX - minX;
+                        for (int y = maxY; y >= minY; --y)
+                            for (int x = minX; x <= maxX; ++x)
+                                ordered.add(new BlockPos(x, y, minZ));
+                    }
+                    case EAST -> {
+                        w = 1 + maxZ - minZ;
+                        for (int y = maxY; y >= minY; --y)
+                            for (int z = maxZ; z >= minZ; --z)
+                                ordered.add(new BlockPos(minX, y, z));
+                    }
+                    case WEST -> {
+                        w = 1 + maxZ - minZ;
+                        for (int y = maxY; y >= minY; --y)
+                            for (int z = minZ; z <= maxZ; ++z)
+                                ordered.add(new BlockPos(minX, y, z));
+                    }
+                    default -> {
+                        continue;
+                    }
+                }
+                int h = ordered.size() / Math.max(1, w);
+                List<GridCell> cells = new ArrayList<>(ordered.size());
+                String firstName = null;
+                for (BlockPos bp : ordered) {
+                    LiveMapInput in = planeEntry.getValue().get(bp);
+                    if (in == null || in.frameRef() == null) {
+                        cells.add(null);
+                        continue;
+                    }
+                    UUID cid = computeColorsIdThreadSafe(in.state());
+                    if (firstName == null && in.name() != null) {
+                        firstName = in.name();
+                    }
+                    cells.add(cid == null ? null
+                            : new GridCell(cid, in.frameRef().rotation() % 4, in.name(), in.mapId()));
+                }
+                String title = firstName != null ? firstName : ("Wall " + facing.name());
+                walls.add(new WallInfo(
+                        String.format("%s (%dx%d) @ %d,%d,%d", title, w, h, seed.getX(), seed.getY(), seed.getZ()),
+                        facing, w, h, ordered, cells));
+            }
+        }
+    }
+
+    private static List<BlockPos> collectConnected(Map<BlockPos, LiveMapInput> lookup, Axis axis, BlockPos seed) {
+        List<BlockPos> result = new ArrayList<>();
+        HashSet<BlockPos> visited = new HashSet<>();
+        List<BlockPos> queue = new ArrayList<>();
+        visited.add(seed);
+        queue.add(seed);
+        for (int i = 0; i < queue.size(); ++i) {
+            BlockPos pos = queue.get(i);
+            result.add(pos);
+            for (Direction d : Direction.values()) {
+                if (d.getAxis() == axis)
+                    continue;
+                BlockPos next = pos.offset(d);
+                if (lookup.containsKey(next) && visited.add(next)) {
+                    queue.add(next);
+                }
+            }
+        }
+        return result;
+    }
+
+    private void scanCaches() {
+        Map<String, CachedMapRecord> byName = MapStateCacher.readByNameSnapshot(serverKey);
+        for (var e : byName.entrySet()) {
+            registerState(e.getValue().state(), null, e.getKey(), MapSource.CACHE_BY_NAME, false);
+        }
+
+        Map<Integer, CachedMapRecord> byId = MapStateCacher.readByIdSnapshot(serverKey);
+        for (var e : byId.entrySet()) {
+            registerState(e.getValue().state(), e.getKey(), null, MapSource.CACHE_BY_ID, false);
+        }
+
+        for (CachedMapRecord rec : MapStateCacher.readSlotCacheSnapshot(serverKey, MapStateCacher.BY_PLAYER_EC)) {
+            registerState(rec.state(), null, null, MapSource.CACHE_EC, false);
+        }
+        for (CachedMapRecord rec : MapStateCacher.readSlotCacheSnapshot(serverKey, MapStateCacher.BY_PLAYER_INV)) {
+            registerState(rec.state(), null, null, MapSource.CACHE_INV_SLOTS, false);
+        }
+        for (CachedMapRecord rec : MapStateCacher.readSlotCacheSnapshot(serverKey, MapStateCacher.BY_CONTAINER)) {
+            registerState(rec.state(), null, null, MapSource.CACHE_CONTAINERS, false);
+        }
+    }
+
+    private void scanGroups() {
+        for (String groupName : MapGroupUtils.listSavedGroupNames()) {
+            byte[] bytes = MapGroupUtils.loadGroupBytes(groupName);
+            Set<UUID> uuids;
+            if (bytes != null && bytes.length == 0) {
+                uuids = Set.of();
+            } else {
+                HashSet<UUID> decoded = MapGroupUtils.decodeGroupBytes(bytes);
+                if (decoded == null)
+                    continue;
+                uuids = decoded;
+            }
+            List<StudioMapEntry> resolved = new ArrayList<>();
+            List<UUID> missing = new ArrayList<>();
+            for (UUID u : uuids) {
+                StudioMapEntry match = findEntryForGroupUuid(u);
+                if (match != null) {
+                    resolved.add(match);
+                    match.memberOfGroups.add(groupName);
+                } else {
+                    missing.add(u);
+                }
+            }
+            groups.add(new GroupInfo(groupName, uuids, resolved, missing));
+        }
+    }
+
+    public StudioMapEntry findEntryForGroupUuid(UUID uuid) {
+        if (uuid == null)
+            return null;
+        StudioMapEntry exact = byUuid.get(uuid);
+        if (exact != null)
+            return exact;
+        if (MapGroupUtils.getUnlockedHandling() != MapGroupUtils.UnlockedMapHandling.UNIQUE) {
+            UUID toggled = new UUID(InvUtils.toggleLsb(uuid.getMostSignificantBits()), uuid.getLeastSignificantBits());
+            return byUuid.get(toggled);
+        }
+        return null;
+    }
+
+    private static String coarseClusterKey(String name) {
+        String stripped = MapRelationUtils.removeByArtist(name);
+        String noPos = BUCKET_STRIP_PATTERN.matcher(stripped).replaceAll(" ");
+        String clean = BUCKET_PUNCT_PATTERN.matcher(noPos).replaceAll(" ").toLowerCase(Locale.ROOT).trim();
+        if (clean.isEmpty())
+            return stripped.toLowerCase(Locale.ROOT).trim();
+        String[] words = clean.split("\\s+");
+        StringBuilder key = new StringBuilder();
+        for (String w : words) {
+            if (w.length() <= 1)
+                continue;
+            if (key.length() > 0)
+                key.append(' ');
+            key.append(w);
+        }
+        return key.length() > 0 ? key.toString() : clean;
+    }
+
+    private void buildArtworkClusters() {
+        Map<String, List<StudioMapEntry>> buckets = new LinkedHashMap<>();
+        for (StudioMapEntry e : allEntries) {
+            if (e.knownNames.isEmpty())
+                continue;
+            String bucketKey = coarseClusterKey(e.getPrimaryName());
+            buckets.computeIfAbsent(bucketKey, k -> new ArrayList<>()).add(e);
+        }
+
+        for (List<StudioMapEntry> bucket : buckets.values()) {
+            if (bucket.size() < 2)
+                continue;
+            List<ItemStack> syntheticStacks = new ArrayList<>(bucket.size());
+            for (StudioMapEntry e : bucket) {
+                ItemStack st = new ItemStack(Items.FILLED_MAP);
+                st.set(DataComponentTypes.CUSTOM_NAME, Text.literal(e.getPrimaryName()));
+                syntheticStacks.add(st);
+            }
+
+            boolean[] used = new boolean[bucket.size()];
+            for (int i = 0; i < bucket.size(); ++i) {
+                if (used[i])
+                    continue;
+                String sourceName = bucket.get(i).getPrimaryName();
+                RelatedMapsData rel = MapRelationUtils.getRelatedMapsByName(syntheticStacks, sourceName, 1, null, null);
+                List<Integer> matchedIndices = new ArrayList<>();
+                for (int idx : rel.slots()) {
+                    if (!used[idx]) {
+                        matchedIndices.add(idx);
+                    }
+                }
+                if (matchedIndices.size() > 1 && rel.prefixLen() != -1) {
+                    List<StudioMapEntry> group = new ArrayList<>(matchedIndices.size());
+                    for (int idx : matchedIndices) {
+                        used[idx] = true;
+                        group.add(bucket.get(idx));
+                    }
+                    String title = MapRelationUtils.getCleanedName(sourceName, rel, false, true);
+                    if (title == null || title.isBlank()) {
+                        title = MapRelationUtils.removeByArtist(sourceName);
+                    }
+                    clusters.add(new ArtworkCluster(title, group));
+                }
+            }
+        }
+        clusters.sort(Comparator.comparing(ArtworkCluster::title, String.CASE_INSENSITIVE_ORDER));
+    }
+}

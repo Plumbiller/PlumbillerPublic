@@ -1,6 +1,7 @@
 package com.Plumbiller.publicaddon.commands;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.mapart.MapFrameSelector;
 import com.Plumbiller.publicaddon.mapart.MapRelationUtils;
 import com.Plumbiller.publicaddon.mapart.MapRelationUtils.RelatedMapsData;
 import com.Plumbiller.publicaddon.util.FileManager;
@@ -280,6 +281,15 @@ public class ExportMapImgCommand extends Command {
         if (mc.player == null || mc.world == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
+        }
+        if (MapFrameSelector.hasCompleteSelection(mc.world)) {
+            List<ItemFrameEntity> selected = MapFrameSelector.getSelectedFrames(mc.world).stream()
+                    .filter(f -> f.getHeldItemStack().isOf(Items.FILLED_MAP))
+                    .toList();
+            if (!selected.isEmpty()) {
+                exportWallFrames(selected, shape, "selection_");
+                return SINGLE_SUCCESS;
+            }
         }
         ItemFrameEntity target = null;
         double bestScore = 0.0;

@@ -43,6 +43,7 @@ public class Main extends MeteorAddon {
         Commands.add(new ExportMapNamesCommand());
         Commands.add(new ExportMapImgCommand());
         Commands.add(new MapArtGroupCommand());
+        Commands.add(new MapArtStudioCommand());
         Commands.add(new DeletedMapsNearbyCommand());
 
         Hud.get().register(RestrictedArea.INFO);
