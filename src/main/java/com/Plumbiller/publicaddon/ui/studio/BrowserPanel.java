@@ -3,6 +3,8 @@ package com.Plumbiller.publicaddon.ui.studio;
 import com.Plumbiller.publicaddon.mapart.MapColorUtils.Palette;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
 import com.Plumbiller.publicaddon.mapart.MapStateCacher;
+import com.Plumbiller.publicaddon.mapart.MapTagManager;
+import com.Plumbiller.publicaddon.mapart.MapTagManager.MapTag;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioCatalog;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.ArtworkCluster;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GroupInfo;
@@ -10,6 +12,7 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.MapSource;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.WallInfo;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioSession;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
 import net.minecraft.client.MinecraftClient;
@@ -101,6 +104,10 @@ public final class BrowserPanel {
 
         void onSwitchServerCache(String serverKey);
 
+        void onOpenEntryContextMenu(StudioMapEntry entry, int mx, int my);
+
+        void onOpenGroupContextMenu(GroupInfo group, int mx, int my);
+
         void onShowToast(String message);
     }
 
@@ -117,6 +124,7 @@ public final class BrowserPanel {
     public Tab currentTab = Tab.MAPS;
     public SourceFilter sourceFilter = SourceFilter.ALL;
     public SortMode sortMode = SortMode.NAME;
+    public String tagFilter = null;
     public boolean onlyNotInActiveGroup = false;
     public boolean onlyLocked = false;
     public boolean hideMonoColor = false;
@@ -137,6 +145,7 @@ public final class BrowserPanel {
     private boolean loading = false;
     private final List<HitRect> hitRects = new ArrayList<>();
     private StudioMapEntry hoveredEntry;
+    private GroupInfo hoveredGroup;
     private String hoveredHint;
 
     public BrowserPanel(Host host, MapStudioRenderUtils renderUtils) {
@@ -187,6 +196,53 @@ public final class BrowserPanel {
         lastClickedUuid = null;
     }
 
+    public void removeFromSelection(UUID id) {
+        if (id != null) {
+            multiSelection.remove(id);
+            if (id.equals(lastClickedUuid)) {
+                lastClickedUuid = null;
+            }
+        }
+    }
+
+    public void saveToSession(MapStudioSession s) {
+        s.currentTab = currentTab;
+        s.sourceFilter = sourceFilter;
+        s.sortMode = sortMode;
+        s.tagFilter = tagFilter;
+        s.onlyNotInActiveGroup = onlyNotInActiveGroup;
+        s.onlyLocked = onlyLocked;
+        s.hideMonoColor = hideMonoColor;
+        s.clusterByArtwork = clusterByArtwork;
+        s.filterGroupName = filterGroupName;
+        s.searchQuery = searchQuery;
+        s.multiSelection.clear();
+        s.multiSelection.addAll(multiSelection);
+        s.collapsedClusters.clear();
+        s.collapsedClusters.addAll(collapsedClusters);
+        s.lastClickedUuid = lastClickedUuid;
+        s.browserScrollY = scrollY;
+    }
+
+    public void restoreFromSession(MapStudioSession s) {
+        currentTab = s.currentTab != null ? s.currentTab : Tab.MAPS;
+        sourceFilter = s.sourceFilter != null ? s.sourceFilter : SourceFilter.ALL;
+        sortMode = s.sortMode != null ? s.sortMode : SortMode.NAME;
+        tagFilter = s.tagFilter;
+        onlyNotInActiveGroup = s.onlyNotInActiveGroup;
+        onlyLocked = s.onlyLocked;
+        hideMonoColor = s.hideMonoColor;
+        clusterByArtwork = s.clusterByArtwork;
+        filterGroupName = s.filterGroupName;
+        searchQuery = s.searchQuery != null ? s.searchQuery : "";
+        multiSelection.clear();
+        multiSelection.addAll(s.multiSelection);
+        collapsedClusters.clear();
+        collapsedClusters.addAll(s.collapsedClusters);
+        lastClickedUuid = s.lastClickedUuid;
+        scrollY = Math.max(0, s.browserScrollY);
+    }
+
     public void selectEntries(List<StudioMapEntry> entries) {
         multiSelection.clear();
         for (StudioMapEntry e : entries) {
@@ -222,6 +278,8 @@ public final class BrowserPanel {
             if (filterGroupName != null && !e.memberOfGroups.contains(filterGroupName))
                 continue;
             if (!matchesSourceFilter(e))
+                continue;
+            if (tagFilter != null && !MapTagManager.hasTag(e.colorsId, tagFilter))
                 continue;
             if (onlyNotInActiveGroup && e.isInActiveGroup())
                 continue;
@@ -282,6 +340,7 @@ public final class BrowserPanel {
             StudioMapEntry activeEntry, int searchFieldYOffset) {
         hitRects.clear();
         hoveredEntry = null;
+        hoveredGroup = null;
         hoveredHint = null;
 
         ctx.fill(x, y, x + w, y + h, 0xFF181B24);
@@ -325,23 +384,44 @@ public final class BrowserPanel {
 
     private int renderMapFilters(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int pad, int curY) {
         int innerW = w - pad * 2;
-        int half = (innerW - 2) / 2;
+        int third = (innerW - 4) / 3;
 
-        drawChip(ctx, tr, x + pad, curY, half, 14, "Src: " + sourceFilter.label, sourceFilter != SourceFilter.ALL,
+        drawChip(ctx, tr, x + pad, curY, third, 14, "Src: " + sourceFilter.label, sourceFilter != SourceFilter.ALL,
                 mouseX, mouseY, () -> {
                     sourceFilter = sourceFilter.next();
                     scrollY = 0;
                     rebuildFiltered();
                 }, "Cycle source filter (All, Inv, Frames, Cache, Unplaced)");
 
-        drawChip(ctx, tr, x + pad + half + 2, curY, innerW - half - 2, 14, "Sort: " + sortMode.label, false,
+        drawChip(ctx, tr, x + pad + third + 2, curY, third, 14,
+                "Tag: " + (tagFilter == null ? "All" : tagFilter), tagFilter != null,
                 mouseX, mouseY, () -> {
+                    List<String> tags = MapTagManager.getAllAvailableTags();
+                    if (tags.isEmpty()) {
+                        tagFilter = null;
+                    } else if (tagFilter == null) {
+                        tagFilter = tags.getFirst();
+                    } else {
+                        int idx = -1;
+                        for (int i = 0; i < tags.size(); ++i) {
+                            if (tags.get(i).equalsIgnoreCase(tagFilter)) {
+                                idx = i;
+                                break;
+                            }
+                        }
+                        tagFilter = (idx >= 0 && idx + 1 < tags.size()) ? tags.get(idx + 1) : null;
+                    }
+                    scrollY = 0;
+                    rebuildFiltered();
+                }, "Filter by tag (All, NSFW, SFW, 1x1, or custom tags)");
+
+        drawChip(ctx, tr, x + pad + (third + 2) * 2, curY, innerW - (third + 2) * 2, 14, "Sort: " + sortMode.label,
+                false, mouseX, mouseY, () -> {
                     sortMode = sortMode.next();
                     rebuildFiltered();
                 }, "Change map sort order");
         curY += 16;
 
-        int third = (innerW - 4) / 3;
         drawChip(ctx, tr, x + pad, curY, third, 14, "!Group", onlyNotInActiveGroup, mouseX, mouseY, () -> {
             onlyNotInActiveGroup = !onlyNotInActiveGroup;
             scrollY = 0;
@@ -573,6 +653,30 @@ public final class BrowserPanel {
             ctx.fill(tx + 2, ty + 2, tx + 5, ty + 5, 0xFFFACC15);
         }
 
+        // Tag pill overlay (bottom-left of thumbnail)
+        List<String> tags = MapTagManager.getTagLabels(entry.colorsId);
+        if (!tags.isEmpty()) {
+            boolean blurredNsfw = tags.stream().anyMatch(t -> MapTag.NSFW.label.equalsIgnoreCase(t))
+                    && MapartHelper.isBlurNsfwActive();
+            if (blurredNsfw) {
+                int bw = tr.getWidth("NSFW") + 4;
+                int bx = tx + (tileSize - bw) / 2;
+                int by = ty + (tileSize - 10) / 2;
+                ctx.fill(bx, by, bx + bw, by + 10, 0xCC7F1D1D);
+                ctx.drawText(tr, "NSFW", bx + 2, by + 1, 0xFFFCA5A5, false);
+            } else {
+                int px = tx + 2;
+                for (String tag : tags) {
+                    int tw = tr.getWidth(tag) + 3;
+                    if (px + tw > tx + tileSize - 2)
+                        break;
+                    ctx.fill(px, ty + tileSize - 10, px + tw, ty + tileSize - 1, 0xCC0F172A);
+                    ctx.drawText(tr, tag, px + 2, ty + tileSize - 9, MapTagManager.getTagAccentColor(tag), false);
+                    px += tw + 2;
+                }
+            }
+        }
+
         String label = trimToWidth(tr, entry.getPrimaryName(), tileSize);
         ctx.drawText(tr, label, tx, ty + tileSize + 2, isSelected ? 0xFF38BDF8 : 0xFFCBD5E1, false);
     }
@@ -669,10 +773,16 @@ public final class BrowserPanel {
         int curY = top - scrollY;
         for (GroupInfo g : catalog.groups) {
             if (curY + cardH >= top && curY <= bottom) {
+                boolean cardHov = mouseX >= x + pad && mouseX < cardRight
+                        && mouseY >= Math.max(top, curY) && mouseY < Math.min(bottom, curY + cardH - 4);
+                if (cardHov) {
+                    hoveredGroup = g;
+                }
                 boolean isActive = g.name().equals(activeName);
-                ctx.fill(x + pad, curY, cardRight, curY + cardH - 4, isActive ? 0xFF1D3448 : 0xFF202532);
+                ctx.fill(x + pad, curY, cardRight, curY + cardH - 4,
+                        isActive ? 0xFF1D3448 : (cardHov ? 0xFF252B3B : 0xFF202532));
                 MapStudioRenderUtils.drawBorder(ctx, x + pad, curY, cardRight, curY + cardH - 4,
-                        isActive ? 0xFF38BDF8 : 0xFF2E3648, 1);
+                        isActive ? 0xFF38BDF8 : (cardHov ? 0xFF475569 : 0xFF2E3648), 1);
 
                 // Mini 3-thumbnail collage on top-right
                 int previewCount = Math.min(3, g.resolved().size());
@@ -797,20 +907,36 @@ public final class BrowserPanel {
     public boolean mouseClicked(double mx, double my, int button, boolean ctrlDown, boolean shiftDown) {
         if (!contains(mx, my))
             return false;
-        for (int i = hitRects.size() - 1; i >= 0; --i) {
-            HitRect hr = hitRects.get(i);
-            if (hr.contains(mx, my)) {
-                hr.action().run();
+        if (button == 0) {
+            for (int i = hitRects.size() - 1; i >= 0; --i) {
+                HitRect hr = hitRects.get(i);
+                if (hr.contains(mx, my)) {
+                    hr.action().run();
+                    return true;
+                }
+            }
+            if (mx >= x + w - 10 && mx <= x + w) {
+                draggingScrollbar = true;
                 return true;
             }
-        }
-        if (button == 0 && mx >= x + w - 10 && mx <= x + w) {
-            draggingScrollbar = true;
-            return true;
         }
         if (currentTab == Tab.MAPS && hoveredEntry != null && button == 0) {
             handleEntryClick(hoveredEntry, ctrlDown, shiftDown);
             host.onStartDragEntry(hoveredEntry);
+            return true;
+        }
+        if (currentTab == Tab.MAPS && hoveredEntry != null && button == 1) {
+            if (!multiSelection.contains(hoveredEntry.colorsId)) {
+                multiSelection.clear();
+                multiSelection.add(hoveredEntry.colorsId);
+                lastClickedUuid = hoveredEntry.colorsId;
+                host.onSelectPrimaryEntry(hoveredEntry, false);
+            }
+            host.onOpenEntryContextMenu(hoveredEntry, (int) mx, (int) my);
+            return true;
+        }
+        if (currentTab == Tab.GROUPS && hoveredGroup != null && button == 1) {
+            host.onOpenGroupContextMenu(hoveredGroup, (int) mx, (int) my);
             return true;
         }
         return true;

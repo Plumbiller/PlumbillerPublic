@@ -8,6 +8,7 @@
     "PauseScreenMixin",
     "BetterTabFixMixin",
     "MapInSlotMixin",
+    "MapTextureManagerMixin",
     "ItemFrameMapMixin",
     "HandledScreenTitleMixin",
     "HandledScreenAccessor",

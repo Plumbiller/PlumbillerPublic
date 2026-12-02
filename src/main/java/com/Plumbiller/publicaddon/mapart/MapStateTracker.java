@@ -172,6 +172,33 @@ public final class MapStateTracker {
         }
     }
 
+    public static void forgetMap(UUID colorsId, Set<Integer> mapIds, Set<String> names) {
+        if (mapIds != null && !mapIds.isEmpty()) {
+            synchronized (observedNamesByMapId) {
+                for (Integer mid : mapIds) {
+                    observedNamesByMapId.remove(mid);
+                }
+            }
+        }
+        if (colorsId != null) {
+            UUID toggled = new UUID(InvUtils.toggleLsb(colorsId.getMostSignificantBits()),
+                    colorsId.getLeastSignificantBits());
+            synchronized (observedNamesByColorsId) {
+                observedNamesByColorsId.remove(colorsId);
+                observedNamesByColorsId.remove(toggled);
+            }
+            inventoryMapGroup.remove(colorsId);
+            inventoryMapGroup.remove(toggled);
+            nestedInventoryMapGroup.remove(colorsId);
+            nestedInventoryMapGroup.remove(toggled);
+            duplicatesInContainer.remove(colorsId);
+            inContainerAndInInv.remove(colorsId);
+        }
+        if (names != null && !names.isEmpty()) {
+            seenMapNames.removeAll(names);
+        }
+    }
+
     public static Set<String> getSeenMapNames() {
         return Set.copyOf(seenMapNames);
     }

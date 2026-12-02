@@ -178,6 +178,12 @@ public class MapartHelper extends Module {
             .defaultValue(false)
             .build());
 
+    public final Setting<Boolean> blurNsfwMaps = sgPreview.add(new BoolSetting.Builder()
+            .name("blur-nsfw-maps")
+            .description("Blur maps tagged as NSFW in MapArt Studio, tooltips/slots, held maps, and item frames.")
+            .defaultValue(true)
+            .build());
+
     public final Setting<Boolean> dragGhostItemFix = sgPreview.add(new BoolSetting.Builder()
             .name("drag-ghost-item-fix")
             .description("Prevent accidental drag-splitting on unstackable items, banners, and non-monocolor maps.")
@@ -915,6 +921,11 @@ public class MapartHelper extends Module {
     public boolean shouldDrawMapInSlot() {
         return isActive() && mapInSlot.get() && !EXTERNAL_MAP_IN_SLOT_LOADED
                 && (!previewOnlyInInventory.get() || mc.currentScreen instanceof InventoryScreen);
+    }
+
+    public static boolean isBlurNsfwActive() {
+        MapartHelper mod = instance;
+        return mod != null && mod.isActive() && mod.blurNsfwMaps.get();
     }
 
     public InvisibleIframeMode getInvisibleIframesMode() {

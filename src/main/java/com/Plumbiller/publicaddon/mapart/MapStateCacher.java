@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -744,6 +745,89 @@ public final class MapStateCacher {
         } catch (IOException e) {
             Main.LOG.error("MapStateCacher: Failed listing cached servers", e);
             return Collections.emptyList();
+        }
+    }
+
+    /**
+     * Deletes a mapart from in-memory caches for the given server so it is removed from RAM.
+     */
+    public static void deleteFromMemory(String server, Set<Integer> mapIds, Set<String> names, byte[] matchColors) {
+        if (server == null || server.isBlank())
+            return;
+        synchronized (MEM_CACHE_LOCK) {
+            if (byId != null && mapIds != null && !mapIds.isEmpty()) {
+                HashMap<Integer, MapStateSerializable> idMap = byId.get(server);
+                if (idMap != null) {
+                    for (Integer mid : mapIds) {
+                        idMap.remove(mid);
+                    }
+                }
+            }
+            if (byName != null) {
+                HashMap<String, MapStateSerializable> nameMap = byName.get(server);
+                if (nameMap != null) {
+                    if (names != null) {
+                        for (String n : names) {
+                            nameMap.remove(n);
+                        }
+                    }
+                    if (matchColors != null) {
+                        nameMap.entrySet().removeIf(e -> e.getValue() != null
+                                && Arrays.equals(e.getValue().colors(), matchColors));
+                    }
+                }
+            }
+            if (bySlot != null && matchColors != null) {
+                for (String cache : new String[] { BY_PLAYER_INV, BY_PLAYER_EC, BY_CONTAINER }) {
+                    HashMap<UUID, List<MapStateSerializable>> slotMap = bySlot.get(slotKey(server, cache));
+                    if (slotMap == null)
+                        continue;
+                    for (List<MapStateSerializable> list : slotMap.values()) {
+                        if (list == null)
+                            continue;
+                        for (int i = 0; i < list.size(); ++i) {
+                            MapStateSerializable mss = list.get(i);
+                            if (mss != null && Arrays.equals(mss.colors(), matchColors)) {
+                                list.set(i, null);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Stores an imported map state (for example received over PlumbillerChat) into the current server cache.
+     */
+    @SuppressWarnings("unchecked")
+    public static boolean addImportedMapState(String name, MapState state) {
+        if (name == null || name.isBlank() || state == null || state.colors == null)
+            return false;
+        String server = InvUtils.getServerKey();
+        if (server == null || server.isBlank())
+            return false;
+        synchronized (MEM_CACHE_LOCK) {
+            HashMap<String, MapStateSerializable> cache = (HashMap<String, MapStateSerializable>) getInMemCachePerServer(
+                    server, BY_NAME);
+            if (cache == null) {
+                if (cacheMode == CacheMode.MEMORY_AND_DISK) {
+                    cache = (HashMap<String, MapStateSerializable>) createInMemCacheFromFile(server, BY_NAME);
+                } else {
+                    if (byName == null)
+                        byName = new HashMap<>();
+                    cache = byName.computeIfAbsent(server, k -> new HashMap<>());
+                }
+            }
+            MapStateSerializable mss = MapStateSerializable.fromMapState(state);
+            if (mss == null)
+                return false;
+            cache.put(name, mss);
+            namesCacheUpdated = true;
+            if (cacheMode == CacheMode.MEMORY_AND_DISK) {
+                saveCacheFileInBackground(server, BY_NAME);
+            }
+            return true;
         }
     }
 }

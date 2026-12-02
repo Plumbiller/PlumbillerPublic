@@ -8,6 +8,7 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.ReadinessStatus;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.WallInfo;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioSession;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
@@ -55,7 +56,7 @@ public final class CanvasViewport {
 
     private final Host host;
     private final MapStudioRenderUtils renderUtils;
-    private final CanvasHistory history = new CanvasHistory();
+    private CanvasHistory history = new CanvasHistory();
     private MapStudioCatalog catalog;
 
     public int gridW = 4;
@@ -131,6 +132,59 @@ public final class CanvasViewport {
 
     public CanvasHistory getHistory() {
         return history;
+    }
+
+    public void saveToSession(MapStudioSession s) {
+        s.gridW = gridW;
+        s.gridH = gridH;
+        s.grid = MapStudioSession.copyGrid(gridW, gridH, grid);
+        s.history = history;
+        s.currentTool = currentTool;
+        s.showGridLines = showGridLines;
+        s.showLabels = showLabels;
+        s.showSeams = showSeams;
+        s.showReadiness = showReadiness;
+        s.showOrder = showOrder;
+        s.zoom = zoom;
+        s.panX = panX;
+        s.panY = panY;
+        s.selectedCol = selectedCol;
+        s.selectedRow = selectedRow;
+        s.selMinCol = selMinCol;
+        s.selMaxCol = selMaxCol;
+        s.selMinRow = selMinRow;
+        s.selMaxRow = selMaxRow;
+        s.swapSourceCol = swapSourceCol;
+        s.swapSourceRow = swapSourceRow;
+        s.diffWall = diffWall;
+        s.clipboard = clipboard;
+    }
+
+    public void restoreFromSession(MapStudioSession s) {
+        gridW = Math.clamp(s.gridW, 1, MAX_GRID_DIM);
+        gridH = Math.clamp(s.gridH, 1, MAX_GRID_DIM);
+        grid = MapStudioSession.copyGrid(gridW, gridH, s.grid);
+        if (s.history != null)
+            history = s.history;
+        currentTool = s.currentTool != null ? s.currentTool : Tool.PLACE;
+        showGridLines = s.showGridLines;
+        showLabels = s.showLabels;
+        showSeams = s.showSeams;
+        showReadiness = s.showReadiness;
+        showOrder = s.showOrder;
+        zoom = s.zoom;
+        panX = s.panX;
+        panY = s.panY;
+        selectedCol = s.selectedCol;
+        selectedRow = s.selectedRow;
+        selMinCol = s.selMinCol;
+        selMaxCol = s.selMaxCol;
+        selMinRow = s.selMinRow;
+        selMaxRow = s.selMaxRow;
+        swapSourceCol = s.swapSourceCol;
+        swapSourceRow = s.swapSourceRow;
+        diffWall = s.diffWall;
+        clipboard = s.clipboard;
     }
 
     public void setDiffWall(WallInfo wall) {

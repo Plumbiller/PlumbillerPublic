@@ -3,6 +3,8 @@ package com.Plumbiller.publicaddon.ui.studio;
 import com.Plumbiller.publicaddon.mapart.MapColorUtils.MapColorData;
 import com.Plumbiller.publicaddon.mapart.MapColorUtils.Palette;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
+import com.Plumbiller.publicaddon.mapart.MapTagManager;
+import com.Plumbiller.publicaddon.mapart.MapTagManager.MapTag;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioCatalog;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.FrameRef;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GridCell;
@@ -10,6 +12,8 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.MapSource;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils.ColorSwatch;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioSession;
+import com.Plumbiller.publicaddon.modules.MapartHelper;
 import net.minecraft.block.MapColor;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -44,6 +48,10 @@ public final class InspectorPanel {
         void onSelectRelatedArtwork(StudioMapEntry entry);
 
         void onExportSingleMap(StudioMapEntry entry, int rotSteps);
+
+        void onToggleTag(StudioMapEntry entry, String tag);
+
+        void onAddCustomTag(StudioMapEntry entry);
 
         void onShowToast(String message);
     }
@@ -84,6 +92,18 @@ public final class InspectorPanel {
 
     public void setPreviewRot(int rot) {
         this.previewRot = Math.floorMod(rot, 4);
+    }
+
+    public void saveToSession(MapStudioSession s) {
+        s.maskMode = maskMode;
+        s.previewRot = previewRot;
+        s.inspectorScrollY = scrollY;
+    }
+
+    public void restoreFromSession(MapStudioSession s) {
+        maskMode = s.maskMode != null ? s.maskMode : MaskMode.NONE;
+        previewRot = Math.floorMod(s.previewRot, 4);
+        scrollY = Math.max(0, s.inspectorScrollY);
     }
 
     public boolean contains(double mx, double my) {
@@ -134,6 +154,13 @@ public final class InspectorPanel {
         MapStudioRenderUtils.drawMapEntry(mc, renderUtils, ctx, entry, previewRot, px, py, previewSize, previewSize);
         if (maskMode != MaskMode.NONE && entry.state != null && entry.state.colors != null) {
             renderMaskOverlay(ctx, entry.state.colors, previewRot, px, py, previewSize);
+        }
+        if (MapTagManager.hasTag(entry.colorsId, MapTag.NSFW) && MapartHelper.isBlurNsfwActive()) {
+            int bw = tr.getWidth("NSFW BLURRED") + 8;
+            int bx = px + (previewSize - bw) / 2;
+            int by = py + previewSize - 15;
+            ctx.fill(bx, by, bx + bw, by + 12, 0xCC7F1D1D);
+            ctx.drawText(tr, "NSFW BLURRED", bx + 4, by + 2, 0xFFFCA5A5, false);
         }
         MapStudioRenderUtils.drawBorder(ctx, px - 1, py - 1, px + previewSize + 1, py + previewSize + 1, 0xFF334155, 1);
         curY += previewSize + 4;
@@ -213,6 +240,34 @@ public final class InspectorPanel {
                     entry.isCensored ? "Censored / Cached Placeholder" : "Loaded from Client Cache",
                     entry.isCensored ? 0xFFEF4444 : 0xFF22D3EE);
         }
+
+        // 2.5) Tags
+        curY = drawSectionHeader(ctx, tr, x + pad, curY + 2, innerW, "Tags");
+        List<String> activeTags = MapTagManager.getTagLabels(entry.colorsId);
+        String tagText = activeTags.isEmpty() ? "None" : String.join(", ", activeTags);
+        int tagSummaryColor = activeTags.stream().anyMatch(t -> MapTag.NSFW.label.equalsIgnoreCase(t)) ? 0xFFF87171
+                : (activeTags.stream().anyMatch(t -> MapTag.SFW.label.equalsIgnoreCase(t)) ? 0xFF4ADE80
+                        : (activeTags.isEmpty() ? 0xFF94A3B8 : 0xFF38BDF8));
+        curY = drawKV(ctx, tr, x + pad, curY, innerW, "Tags", tagText, tagSummaryColor);
+
+        List<String> available = new ArrayList<>(MapTagManager.getAllAvailableTags());
+        available.add("+ Add");
+        int tx = x + pad;
+        for (String tag : available) {
+            boolean isAddBtn = "+ Add".equals(tag);
+            boolean has = !isAddBtn && MapTagManager.hasTag(entry.colorsId, tag);
+            String label = isAddBtn ? "+ Add" : ((has ? "✓ " : "") + tag);
+            int bw = Math.max(30, tr.getWidth(label) + 8);
+            if (tx > x + pad && tx + bw > x + pad + innerW) {
+                tx = x + pad;
+                curY += 15;
+            }
+            drawBtn(ctx, tr, tx, curY, bw, 13, label, has, mouseX, mouseY,
+                    isAddBtn ? () -> host.onAddCustomTag(entry) : () -> host.onToggleTag(entry, tag),
+                    isAddBtn ? "Create & apply a custom tag" : ("Toggle " + tag + " tag on this mapart"));
+            tx += bw + 2;
+        }
+        curY += 16;
 
         // 3) Technical Mapart Analysis
         MapColorData data = entry.getColorData();

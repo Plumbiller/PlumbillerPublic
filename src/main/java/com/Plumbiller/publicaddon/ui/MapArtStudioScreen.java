@@ -1,10 +1,19 @@
 package com.Plumbiller.publicaddon.ui;
 
+import com.Plumbiller.publicaddon.chat.ChatStorage;
+import com.Plumbiller.publicaddon.chat.MapShareCodec;
+import com.Plumbiller.publicaddon.chat.MapShareCodec.MapSharePayload;
+import com.Plumbiller.publicaddon.chat.PlumbillerChatManager;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
 import com.Plumbiller.publicaddon.mapart.MapPlacementManager;
+import com.Plumbiller.publicaddon.mapart.MapStateCacher;
 import com.Plumbiller.publicaddon.mapart.MapStateTracker;
+import com.Plumbiller.publicaddon.mapart.MapTagManager;
+import com.Plumbiller.publicaddon.mapart.MapTagManager.MapTag;
 import com.Plumbiller.publicaddon.mapart.studio.MapGridAutoArranger;
 import com.Plumbiller.publicaddon.mapart.studio.MapGridAutoArranger.ArrangeResult;
+import com.Plumbiller.publicaddon.mapart.studio.MapLocateManager;
+import com.Plumbiller.publicaddon.mapart.studio.MapLocateManager.LocateResult;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioCatalog;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GridCell;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GroupInfo;
@@ -13,6 +22,7 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioLayoutDto;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.WallInfo;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioSession;
 import com.Plumbiller.publicaddon.mapart.studio.StudioBlueprint;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.ui.studio.BrowserPanel;
@@ -57,7 +67,15 @@ public class MapArtStudioScreen extends Screen
         EXPORT_PNG,
         COMPARE_GROUP,
         ASK_ARRANGE_DIMENSIONS,
-        CONFIRM_AUTO_ARRANGE
+        CONFIRM_AUTO_ARRANGE,
+        SHARE_CHAT,
+        ADD_CUSTOM_TAG
+    }
+
+    private record ShareScopeOption(String label, String kind, String groupName) {
+    }
+
+    private record EntryContextMenu(int x, int y, StudioMapEntry entry, GroupInfo group) {
     }
 
     private record TopBtn(int x, int y, int w, int h, String label, boolean active, boolean accent,
@@ -106,6 +124,18 @@ public class MapArtStudioScreen extends Screen
     private boolean lastArrangeUsedFixedDims = false;
     private CompletableFuture<ArrangeResult> pendingArrangeFuture;
 
+    private EntryContextMenu entryContextMenu;
+    private boolean tagsSubmenuOpen = false;
+    private final List<TopBtn> contextMenuButtons = new ArrayList<>();
+    private StudioMapEntry pendingCustomTagEntry;
+    private GroupInfo pendingCustomTagGroup;
+    private StudioMapEntry shareTargetEntry;
+    private GroupInfo shareTargetGroup;
+    private List<ShareScopeOption> shareScopeOptions = List.of();
+    private int selectedShareScopeIdx = 0;
+    private List<ChatStorage.StoredChat> shareChatsList = List.of();
+    private int shareChatScrollOffset = 0;
+
     private final List<TopBtn> topButtons = new ArrayList<>();
     private final List<TopBtn> modalButtons = new ArrayList<>();
     private String hoveredHint;
@@ -130,8 +160,13 @@ public class MapArtStudioScreen extends Screen
             MeteorClient.EVENT_BUS.subscribe(this);
             eventBusSubscribed = true;
         }
-        if (catalog == null && pendingCatalogFuture == null) {
+        MapStudioSession session = MapStudioSession.get();
+        if (session.initialized) {
+            restoreFromSession(session);
+        } else {
             selectedServerKey = InvUtils.getServerKey();
+        }
+        if (catalog == null && pendingCatalogFuture == null) {
             refreshCatalog();
         }
         String prevSearch = searchField != null ? searchField.getText() : browser.searchQuery;
@@ -181,6 +216,7 @@ public class MapArtStudioScreen extends Screen
 
     @Override
     public void removed() {
+        saveToSession();
         if (eventBusSubscribed) {
             MeteorClient.EVENT_BUS.unsubscribe(this);
             eventBusSubscribed = false;
@@ -191,12 +227,48 @@ public class MapArtStudioScreen extends Screen
 
     @Override
     public void close() {
+        saveToSession();
         if (eventBusSubscribed) {
             MeteorClient.EVENT_BUS.unsubscribe(this);
             eventBusSubscribed = false;
         }
         renderUtils.resetTextures();
         super.close();
+    }
+
+    private void saveToSession() {
+        MapStudioSession s = MapStudioSession.get();
+        s.initialized = true;
+        s.browserOpen = browserOpen;
+        s.inspectorOpen = inspectorOpen;
+        s.selectedServerKey = selectedServerKey;
+        s.fittedOnce = fittedOnce;
+        s.activeBrushUuid = activeBrushEntry != null ? activeBrushEntry.colorsId : s.activeBrushUuid;
+        if (activeBrushEntry == null && s.inspectedUuid != null) {
+            s.activeBrushUuid = null;
+        }
+        s.inspectedUuid = inspectedEntry != null ? inspectedEntry.colorsId : null;
+        s.inspectedCol = inspectedCol;
+        s.inspectedRow = inspectedRow;
+        s.inspectedCell = inspectedCell;
+        canvas.saveToSession(s);
+        browser.saveToSession(s);
+        inspector.saveToSession(s);
+    }
+
+    private void restoreFromSession(MapStudioSession s) {
+        browserOpen = s.browserOpen;
+        inspectorOpen = s.inspectorOpen;
+        selectedServerKey = (s.selectedServerKey != null && !s.selectedServerKey.isBlank())
+                ? s.selectedServerKey
+                : InvUtils.getServerKey();
+        fittedOnce = s.fittedOnce;
+        inspectedCol = s.inspectedCol;
+        inspectedRow = s.inspectedRow;
+        inspectedCell = s.inspectedCell;
+        canvas.restoreFromSession(s);
+        browser.restoreFromSession(s);
+        inspector.restoreFromSession(s);
     }
 
     private void refreshCatalog() {
@@ -209,11 +281,25 @@ public class MapArtStudioScreen extends Screen
         browser.setCatalog(catalog);
         canvas.setCatalog(catalog);
         inspector.setCatalog(catalog);
+        MapStudioSession session = MapStudioSession.get();
         if (activeBrushEntry != null) {
-            activeBrushEntry = catalog.byUuid.get(activeBrushEntry.colorsId);
+            activeBrushEntry = catalog.findEntryForGroupUuid(activeBrushEntry.colorsId);
+        } else if (session.initialized && session.activeBrushUuid != null) {
+            activeBrushEntry = catalog.findEntryForGroupUuid(session.activeBrushUuid);
         }
         if (inspectedEntry != null) {
-            inspectedEntry = catalog.byUuid.get(inspectedEntry.colorsId);
+            inspectedEntry = catalog.findEntryForGroupUuid(inspectedEntry.colorsId);
+        } else if (session.initialized && session.inspectedUuid != null) {
+            inspectedEntry = catalog.findEntryForGroupUuid(session.inspectedUuid);
+        }
+        if (inspectedCol >= 0 && inspectedCol < canvas.gridW && inspectedRow >= 0 && inspectedRow < canvas.gridH) {
+            GridCell cell = canvas.grid[inspectedRow][inspectedCol];
+            if (cell != null && cell.colorsId() != null) {
+                inspectedCell = cell;
+                if (inspectedEntry == null) {
+                    inspectedEntry = catalog.findEntryForGroupUuid(cell.colorsId());
+                }
+            }
         }
     }
 
@@ -249,7 +335,8 @@ public class MapArtStudioScreen extends Screen
             }
         }
         boolean showModalInput = modalMode == ModalMode.CREATE_GROUP || modalMode == ModalMode.SAVE_LAYOUT
-                || modalMode == ModalMode.EXPORT_PNG;
+                || modalMode == ModalMode.EXPORT_PNG || modalMode == ModalMode.SHARE_CHAT
+                || modalMode == ModalMode.ADD_CUSTOM_TAG;
         if (modalField != null) {
             modalField.visible = showModalInput;
             modalField.active = showModalInput;
@@ -345,6 +432,9 @@ public class MapArtStudioScreen extends Screen
         }
 
         renderStatusBar(ctx);
+        if (entryContextMenu != null && modalMode == ModalMode.NONE) {
+            renderEntryContextMenu(ctx, mouseX, mouseY);
+        }
         renderToast(ctx);
 
         if (modalMode != ModalMode.NONE) {
@@ -642,10 +732,12 @@ public class MapArtStudioScreen extends Screen
         modalButtons.clear();
         ctx.fill(0, 0, width, height, 0xAA000000);
 
-        int mw = (modalMode == ModalMode.CONFIRM_AUTO_ARRANGE || modalMode == ModalMode.ASK_ARRANGE_DIMENSIONS)
-                ? 364 : 300;
+        int mw = (modalMode == ModalMode.CONFIRM_AUTO_ARRANGE || modalMode == ModalMode.ASK_ARRANGE_DIMENSIONS
+                || modalMode == ModalMode.SHARE_CHAT)
+                        ? 364 : 300;
         int mh = switch (modalMode) {
             case LOAD_LAYOUT, COMPARE_GROUP -> 210;
+            case SHARE_CHAT -> 262;
             case ASK_ARRANGE_DIMENSIONS -> 136;
             case CONFIRM_AUTO_ARRANGE -> 124;
             default -> 108;
@@ -664,6 +756,10 @@ public class MapArtStudioScreen extends Screen
             case COMPARE_GROUP -> "Compare Group: " + compareTargetGroup;
             case ASK_ARRANGE_DIMENSIONS -> "Auto-Arrange (" + pendingArrangeSource.size() + " maps)";
             case CONFIRM_AUTO_ARRANGE -> "Auto-Arrange Pixel Continuity";
+            case SHARE_CHAT -> "Share to PlumbillerChat (E2E)";
+            case ADD_CUSTOM_TAG -> pendingCustomTagGroup != null
+                    ? ("Add Tag to Group '" + pendingCustomTagGroup.name() + "'")
+                    : "Add Custom Tag";
             default -> "";
         };
         ctx.drawText(textRenderer, title, mx + 10, my + 8, 0xFFF1F5F9, false);
@@ -720,9 +816,11 @@ public class MapArtStudioScreen extends Screen
             addModalBtn(ctx, mx + mw - 68, my + mh - 28, 58, 18, "No", false, mouseX, mouseY,
                     this::closeModal);
         } else if (modalMode == ModalMode.CREATE_GROUP || modalMode == ModalMode.SAVE_LAYOUT
-                || modalMode == ModalMode.EXPORT_PNG) {
+                || modalMode == ModalMode.EXPORT_PNG || modalMode == ModalMode.ADD_CUSTOM_TAG) {
             modalField.setPosition(mx + 10, my + 32);
             modalField.setWidth(mw - 20);
+            modalField.setPlaceholder(Text.literal(modalMode == ModalMode.ADD_CUSTOM_TAG
+                    ? "Enter custom tag name..." : ""));
             modalField.render(ctx, mouseX, mouseY, delta);
 
             addModalBtn(ctx, mx + mw - 134, my + mh - 28, 58, 18, "Confirm", true, mouseX, mouseY,
@@ -749,7 +847,214 @@ public class MapArtStudioScreen extends Screen
             addModalBtn(ctx, mx + mw - 68, my + mh - 26, 58, 18, "Close", false, mouseX, mouseY, this::closeModal);
         } else if (modalMode == ModalMode.COMPARE_GROUP) {
             renderCompareModalBody(ctx, mx, my, mw, mh, mouseX, mouseY);
+        } else if (modalMode == ModalMode.SHARE_CHAT) {
+            renderShareChatModalBody(ctx, mx, my, mw, mh, mouseX, mouseY, delta);
         }
+    }
+
+    private void renderEntryContextMenu(DrawContext ctx, int mouseX, int mouseY) {
+        contextMenuButtons.clear();
+        if (entryContextMenu == null || (entryContextMenu.entry() == null && entryContextMenu.group() == null))
+            return;
+        StudioMapEntry entry = entryContextMenu.entry();
+        GroupInfo group = entryContextMenu.group();
+
+        int mw = 152;
+        int rowH = 18;
+        int mh = 18 + (rowH * 4) + 6;
+        int mx = Math.min(entryContextMenu.x(), Math.max(4, width - mw - 4));
+        int my = Math.min(entryContextMenu.y(), Math.max(4, height - mh - 4));
+
+        ctx.fill(mx - 1, my - 1, mx + mw + 1, my + mh + 1, 0xFF38BDF8);
+        ctx.fill(mx, my, mx + mw, my + mh, 0xFF131722);
+
+        String header = group != null ? ("Group: " + group.name()) : entry.getPrimaryName();
+        ctx.fill(mx, my, mx + mw, my + 16, 0xFF1E2433);
+        ctx.drawText(textRenderer, textRenderer.trimToWidth(header, mw - 10), mx + 5, my + 4, 0xFFF1F5F9, false);
+
+        int tagsRowY = my + 18;
+        int shareRowY = tagsRowY + rowH;
+        int locateRowY = shareRowY + rowH;
+        int deleteRowY = locateRowY + rowH;
+
+        boolean overTagsRow = mouseX >= mx && mouseX <= mx + mw + 6 && mouseY >= tagsRowY && mouseY < tagsRowY + rowH;
+        boolean overOtherMainRow = mouseX >= mx && mouseX <= mx + mw && mouseY >= shareRowY && mouseY < my + mh;
+
+        List<String> availableTags = MapTagManager.getAllAvailableTags();
+        int subW = 132;
+        int subH = (availableTags.size() + 1) * rowH + 8;
+        int subX = (mx + mw + subW + 4 <= width) ? (mx + mw) : Math.max(4, mx - subW);
+        int subY = Math.min(tagsRowY, Math.max(4, height - subH - 4));
+        boolean overSubmenu = tagsSubmenuOpen && mouseX >= subX - 6 && mouseX <= subX + subW + 2
+                && mouseY >= subY - 2 && mouseY <= subY + subH + 2;
+
+        if (overTagsRow || overSubmenu) {
+            tagsSubmenuOpen = true;
+        } else if (overOtherMainRow || mouseX < Math.min(mx, subX) - 10 || mouseX > Math.max(mx + mw, subX + subW) + 10
+                || mouseY < Math.min(my, subY) - 10 || mouseY > Math.max(my + mh, subY + subH) + 10) {
+            tagsSubmenuOpen = false;
+        }
+
+        // Row 1: Tags >
+        ctx.fill(mx + 3, tagsRowY, mx + mw - 3, tagsRowY + rowH - 1,
+                (overTagsRow || tagsSubmenuOpen) ? 0xFF2C364D : 0xFF1C2230);
+        ctx.drawText(textRenderer, "Tags", mx + 8, tagsRowY + 5,
+                (overTagsRow || tagsSubmenuOpen) ? 0xFFFFFFFF : 0xFFE2E8F0, false);
+        ctx.drawText(textRenderer, ">", mx + mw - 12, tagsRowY + 5,
+                (overTagsRow || tagsSubmenuOpen) ? 0xFF38BDF8 : 0xFF94A3B8, false);
+        contextMenuButtons.add(new TopBtn(mx + 3, tagsRowY, mw - 6, rowH - 1, "Tags", false, false,
+                () -> tagsSubmenuOpen = !tagsSubmenuOpen, null));
+
+        // Row 2: Share in PlumbillerChat...
+        addCtxBtn(ctx, mx + 3, shareRowY, mw - 6, rowH - 1, "Share in PlumbillerChat...", 0xFF38BDF8, 0xFF1C2230,
+                mouseX, mouseY, () -> {
+                    entryContextMenu = null;
+                    tagsSubmenuOpen = false;
+                    if (group != null) {
+                        openShareChatModalForGroup(group);
+                    } else {
+                        openShareChatModal(entry);
+                    }
+                });
+
+        // Row 3: Locate in World
+        addCtxBtn(ctx, mx + 3, locateRowY, mw - 6, rowH - 1, "Locate in World", 0xFF4ADE80, 0xFF1C2230,
+                mouseX, mouseY, () -> {
+                    entryContextMenu = null;
+                    tagsSubmenuOpen = false;
+                    saveToSession();
+                    LocateResult res = group != null
+                            ? MapLocateManager.locateGroupInWorld(client, group.name(), group.uuids())
+                            : MapLocateManager.locateInWorld(client, entry);
+                    if (!res.located()) {
+                        onShowToast(res.message());
+                    }
+                });
+
+        // Row 4: Delete from Memory
+        addCtxBtn(ctx, mx + 3, deleteRowY, mw - 6, rowH - 1, "Delete from Memory", 0xFFF87171, 0xFF1C2230,
+                mouseX, mouseY, () -> {
+                    entryContextMenu = null;
+                    tagsSubmenuOpen = false;
+                    if (group != null) {
+                        deleteGroupEntriesFromMemory(group);
+                    } else {
+                        deleteEntryFromMemory(entry);
+                    }
+                });
+
+        // Flyout Tags Submenu (on hover over "Tags >")
+        if (tagsSubmenuOpen) {
+            ctx.fill(subX - 1, subY - 1, subX + subW + 1, subY + subH + 1, 0xFF38BDF8);
+            ctx.fill(subX, subY, subX + subW, subY + subH, 0xFF131722);
+            int sy = subY + 4;
+            for (String tag : availableTags) {
+                String statePrefix;
+                boolean active;
+                if (group != null) {
+                    int hasCount = 0;
+                    for (UUID u : group.uuids()) {
+                        if (MapTagManager.hasTag(u, tag))
+                            hasCount++;
+                    }
+                    active = !group.uuids().isEmpty() && hasCount == group.uuids().size();
+                    statePrefix = active ? "[✓] " : (hasCount > 0 ? "[~] " : "[  ] ");
+                } else {
+                    active = MapTagManager.hasTag(entry.colorsId, tag);
+                    statePrefix = active ? "[✓] " : "[  ] ";
+                }
+                int accent = MapTagManager.getTagAccentColor(tag);
+                int bg = active ? MapTagManager.getTagBgColor(tag) : 0xFF1C2230;
+                addCtxBtn(ctx, subX + 3, sy, subW - 6, rowH - 1, statePrefix + tag,
+                        active ? accent : 0xFFCBD5E1, bg, mouseX, mouseY, () -> {
+                            if (group != null) {
+                                onToggleTagForGroup(group, tag);
+                            } else {
+                                onToggleTag(entry, tag);
+                            }
+                        });
+                sy += rowH;
+            }
+            ctx.fill(subX + 4, sy + 1, subX + subW - 4, sy + 2, 0xFF2B3447);
+            sy += 4;
+            addCtxBtn(ctx, subX + 3, sy, subW - 6, rowH - 1, "+ Add Tag...", 0xFFFACC15, 0xFF1C2230,
+                    mouseX, mouseY, () -> {
+                        entryContextMenu = null;
+                        tagsSubmenuOpen = false;
+                        openAddCustomTagModal(entry, group);
+                    });
+        }
+    }
+
+    private void addCtxBtn(DrawContext ctx, int bx, int by, int bw, int bh, String label, int textCol, int bgCol,
+            int mx, int my, Runnable action) {
+        boolean hov = mx >= bx && mx < bx + bw && my >= by && my < by + bh;
+        ctx.fill(bx, by, bx + bw, by + bh, hov ? 0xFF2C364D : bgCol);
+        ctx.drawText(textRenderer, textRenderer.trimToWidth(label, bw - 8), bx + 5, by + 4,
+                hov ? 0xFFFFFFFF : textCol, false);
+        contextMenuButtons.add(new TopBtn(bx, by, bw, bh, label, false, false, action, null));
+    }
+
+    private void renderShareChatModalBody(DrawContext ctx, int mx, int my, int mw, int mh, int mouseX, int mouseY,
+            float delta) {
+        if (!PlumbillerChatManager.isConfigured()) {
+            ctx.drawText(textRenderer, "PlumbillerChat is not configured yet.", mx + 10, my + 34, 0xFFFACC15, false);
+            ctx.drawText(textRenderer, "Enable PlumbillerChat or run /pchat to set up E2EE.", mx + 10, my + 48,
+                    0xFF94A3B8, false);
+            addModalBtn(ctx, mx + mw - 68, my + mh - 26, 58, 18, "Close", false, mouseX, mouseY, this::closeModal);
+            return;
+        }
+
+        int cy = my + 26;
+        ctx.drawText(textRenderer, "What to share:", mx + 10, cy, 0xFF94A3B8, false);
+        cy += 12;
+        int sx = mx + 10;
+        for (int i = 0; i < shareScopeOptions.size(); ++i) {
+            ShareScopeOption opt = shareScopeOptions.get(i);
+            int bw = Math.min(mw - 20, Math.max(64, textRenderer.getWidth(opt.label()) + 12));
+            if (sx + bw > mx + mw - 10) {
+                sx = mx + 10;
+                cy += 20;
+            }
+            final int idx = i;
+            addModalBtn(ctx, sx, cy, bw, 17, opt.label(), i == selectedShareScopeIdx, mouseX, mouseY,
+                    () -> selectedShareScopeIdx = idx);
+            sx += bw + 4;
+        }
+        cy += 22;
+
+        ctx.drawText(textRenderer, "Optional message:", mx + 10, cy, 0xFF94A3B8, false);
+        cy += 11;
+        modalField.setPosition(mx + 10, cy);
+        modalField.setWidth(mw - 20);
+        modalField.setPlaceholder(Text.literal("Add a note (optional)..."));
+        modalField.render(ctx, mouseX, mouseY, delta);
+        cy += 23;
+
+        ctx.drawText(textRenderer, "Select friend or group chat to send:", mx + 10, cy, 0xFF94A3B8, false);
+        cy += 12;
+
+        int listBottom = my + mh - 32;
+        int rowH = 22;
+        if (shareChatsList.isEmpty()) {
+            ctx.drawText(textRenderer, "No PlumbillerChat friends/groups found yet.", mx + 10, cy + 8, 0xFF64748B,
+                    false);
+        } else {
+            int maxRows = Math.max(1, (listBottom - cy) / rowH);
+            int maxOff = Math.max(0, shareChatsList.size() - maxRows);
+            shareChatScrollOffset = Math.clamp(shareChatScrollOffset, 0, maxOff);
+            for (int i = shareChatScrollOffset; i < Math.min(shareChatsList.size(), shareChatScrollOffset + maxRows); ++i) {
+                ChatStorage.StoredChat chat = shareChatsList.get(i);
+                String prefix = "GROUP".equalsIgnoreCase(chat.chatType) ? "# " : "@ ";
+                String chatTitle = prefix + (chat.title != null ? chat.title : "Chat");
+                addModalBtn(ctx, mx + 10, cy, mw - 76, 19, chatTitle, false, mouseX, mouseY,
+                        () -> executeShareToChat(chat));
+                addModalBtn(ctx, mx + mw - 62, cy, 52, 19, "Send", true, mouseX, mouseY,
+                        () -> executeShareToChat(chat));
+                cy += rowH;
+            }
+        }
+        addModalBtn(ctx, mx + mw - 68, my + mh - 26, 58, 18, "Cancel", false, mouseX, mouseY, this::closeModal);
     }
 
     private void renderCompareModalBody(DrawContext ctx, int mx, int my, int mw, int mh, int mouseX, int mouseY) {
@@ -840,6 +1145,18 @@ public class MapArtStudioScreen extends Screen
     }
 
     private void handleMouseDown(double mouseX, double mouseY, int button) {
+        if (modalMode == ModalMode.NONE && entryContextMenu != null) {
+            if (button == 0) {
+                for (TopBtn btn : contextMenuButtons) {
+                    if (btn.contains(mouseX, mouseY)) {
+                        btn.action().run();
+                        return;
+                    }
+                }
+            }
+            entryContextMenu = null;
+        }
+
         if (modalMode != ModalMode.NONE) {
             for (TopBtn btn : modalButtons) {
                 if (btn.contains(mouseX, mouseY) && button == 0) {
@@ -935,6 +1252,10 @@ public class MapArtStudioScreen extends Screen
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (modalMode == ModalMode.SHARE_CHAT) {
+            shareChatScrollOffset += verticalAmount > 0 ? -1 : 1;
+            return true;
+        }
         if (modalMode != ModalMode.NONE)
             return true;
         if (browserOpen && browser.mouseScrolled(mouseX, mouseY, verticalAmount))
@@ -989,7 +1310,7 @@ public class MapArtStudioScreen extends Screen
                     return;
                 }
                 if (modalMode == ModalMode.CREATE_GROUP || modalMode == ModalMode.SAVE_LAYOUT
-                        || modalMode == ModalMode.EXPORT_PNG) {
+                        || modalMode == ModalMode.EXPORT_PNG || modalMode == ModalMode.ADD_CUSTOM_TAG) {
                     confirmModal();
                     event.cancel();
                 }
@@ -1382,6 +1703,23 @@ public class MapArtStudioScreen extends Screen
                     onShowToast("PNG export failed: " + e.getMessage());
                 }
             }
+            case ADD_CUSTOM_TAG -> {
+                String tag = MapTagManager.registerCustomTag(input);
+                if (tag != null) {
+                    if (pendingCustomTagGroup != null) {
+                        MapTagManager.applyTagToGroup(pendingCustomTagGroup.uuids(), tag);
+                        onShowToast("Added tag '" + tag + "' to group '" + pendingCustomTagGroup.name() + "'");
+                    } else if (pendingCustomTagEntry != null) {
+                        if (!MapTagManager.hasTag(pendingCustomTagEntry.colorsId, tag)) {
+                            MapTagManager.toggleTag(pendingCustomTagEntry.colorsId, tag);
+                        }
+                        onShowToast("Added tag '" + tag + "' to " + pendingCustomTagEntry.getPrimaryName());
+                    }
+                    browser.rebuildFiltered();
+                }
+                pendingCustomTagEntry = null;
+                pendingCustomTagGroup = null;
+            }
             default -> {
             }
         }
@@ -1759,5 +2097,192 @@ public class MapArtStudioScreen extends Screen
     public void onShowToast(String message) {
         toastMessage = message;
         toastUntilMs = System.currentTimeMillis() + 3500L;
+    }
+
+    @Override
+    public void onOpenEntryContextMenu(StudioMapEntry entry, int mx, int my) {
+        if (entry == null)
+            return;
+        tagsSubmenuOpen = false;
+        entryContextMenu = new EntryContextMenu(mx, my, entry, null);
+    }
+
+    @Override
+    public void onOpenGroupContextMenu(GroupInfo group, int mx, int my) {
+        if (group == null)
+            return;
+        tagsSubmenuOpen = false;
+        entryContextMenu = new EntryContextMenu(mx, my, null, group);
+    }
+
+    @Override
+    public void onToggleTag(StudioMapEntry entry, String tag) {
+        if (entry == null || tag == null)
+            return;
+        boolean added = MapTagManager.toggleTag(entry.colorsId, tag);
+        renderUtils.resetTextures();
+        browser.rebuildFiltered();
+        onShowToast((added ? "Added tag " : "Removed tag ") + tag + " on " + entry.getPrimaryName());
+    }
+
+    @Override
+    public void onAddCustomTag(StudioMapEntry entry) {
+        if (entry == null)
+            return;
+        openAddCustomTagModal(entry, null);
+    }
+
+    private void onToggleTagForGroup(GroupInfo group, String tag) {
+        if (group == null || tag == null || group.uuids().isEmpty())
+            return;
+        boolean added = MapTagManager.toggleTagForGroup(group.uuids(), tag);
+        renderUtils.resetTextures();
+        browser.rebuildFiltered();
+        onShowToast((added ? "Applied tag '" : "Removed tag '") + tag + "' across group '" + group.name() + "'");
+    }
+
+    private void openAddCustomTagModal(StudioMapEntry entry, GroupInfo group) {
+        pendingCustomTagEntry = entry;
+        pendingCustomTagGroup = group;
+        modalMode = ModalMode.ADD_CUSTOM_TAG;
+        if (modalField != null) {
+            modalField.setText("");
+            modalField.setFocused(true);
+            setFocused(modalField);
+        }
+    }
+
+    private void deleteGroupEntriesFromMemory(GroupInfo group) {
+        if (group == null)
+            return;
+        int deletedCount = 0;
+        for (StudioMapEntry entry : new ArrayList<>(group.resolved())) {
+            deleteEntryFromMemory(entry);
+            deletedCount++;
+        }
+        if (deletedCount == 0 && !group.uuids().isEmpty()) {
+            for (UUID u : group.uuids()) {
+                MapStudioSession.markDeleted(u, null);
+            }
+        }
+        onShowToast("Deleted " + deletedCount + " map(s) from group '" + group.name() + "' from memory.");
+    }
+
+    private void deleteEntryFromMemory(StudioMapEntry entry) {
+        if (entry == null)
+            return;
+        MapStudioSession.markDeleted(entry.colorsId, entry.toggledLockId);
+        byte[] rawColors = entry.state != null ? entry.state.colors : null;
+        String server = selectedServerKey != null && !selectedServerKey.isBlank()
+                ? selectedServerKey : InvUtils.getServerKey();
+        MapStateCacher.deleteFromMemory(server, entry.knownMapIds, entry.knownNames, rawColors);
+        MapGroupUtils.forgetSessionEntries(entry.knownMapIds, entry.colorsId);
+        MapStateTracker.forgetMap(entry.colorsId, entry.knownMapIds, entry.knownNames);
+        if (catalog != null) {
+            catalog.removeEntry(entry.colorsId);
+        }
+        browser.removeFromSelection(entry.colorsId);
+        browser.rebuildFiltered();
+        if (activeBrushEntry != null && entry.colorsId.equals(activeBrushEntry.colorsId)) {
+            activeBrushEntry = null;
+        }
+        if (inspectedEntry != null && entry.colorsId.equals(inspectedEntry.colorsId)) {
+            inspectedEntry = null;
+            inspectedCol = -1;
+            inspectedRow = -1;
+            inspectedCell = null;
+        }
+        renderUtils.resetTextures();
+        onShowToast("Deleted '" + entry.getPrimaryName() + "' from memory.");
+    }
+
+    private void openShareChatModal(StudioMapEntry entry) {
+        if (entry == null)
+            return;
+        shareTargetEntry = entry;
+        shareTargetGroup = null;
+        List<ShareScopeOption> opts = new ArrayList<>();
+        opts.add(new ShareScopeOption("This Map", "SINGLE", null));
+        for (String gName : entry.memberOfGroups) {
+            opts.add(new ShareScopeOption("Grp: " + gName, "GROUP", gName));
+        }
+        List<StudioMapEntry> sel = browser.getSelectedEntries();
+        if (sel.size() > 1) {
+            opts.add(new ShareScopeOption("Selected (" + sel.size() + ")", "SELECTION", null));
+        }
+        if (canvas.countFilled() > 1) {
+            opts.add(new ShareScopeOption("Canvas (" + canvas.gridW + "x" + canvas.gridH + ")", "CANVAS", null));
+        }
+        shareScopeOptions = opts;
+        selectedShareScopeIdx = 0;
+        shareChatsList = PlumbillerChatManager.getAllChats();
+        shareChatScrollOffset = 0;
+        modalMode = ModalMode.SHARE_CHAT;
+        if (modalField != null) {
+            modalField.setText("");
+            modalField.setFocused(true);
+            setFocused(modalField);
+        }
+    }
+
+    private void openShareChatModalForGroup(GroupInfo group) {
+        if (group == null)
+            return;
+        shareTargetEntry = null;
+        shareTargetGroup = group;
+        shareScopeOptions = List.of(new ShareScopeOption("Group: " + group.name(), "GROUP", group.name()));
+        selectedShareScopeIdx = 0;
+        shareChatsList = PlumbillerChatManager.getAllChats();
+        shareChatScrollOffset = 0;
+        modalMode = ModalMode.SHARE_CHAT;
+        if (modalField != null) {
+            modalField.setText("");
+            modalField.setFocused(true);
+            setFocused(modalField);
+        }
+    }
+
+    private void executeShareToChat(ChatStorage.StoredChat targetChat) {
+        if (targetChat == null || (shareTargetEntry == null && shareTargetGroup == null) || shareScopeOptions.isEmpty())
+            return;
+        ShareScopeOption opt = shareScopeOptions.get(Math.clamp(selectedShareScopeIdx, 0, shareScopeOptions.size() - 1));
+        String note = modalField != null ? modalField.getText().trim() : "";
+
+        MapSharePayload payload = null;
+        if ("SINGLE".equals(opt.kind()) && shareTargetEntry != null) {
+            payload = MapShareCodec.buildSingle(shareTargetEntry);
+        } else if ("GROUP".equals(opt.kind()) && catalog != null) {
+            GroupInfo targetGroup = shareTargetGroup;
+            if (targetGroup == null) {
+                for (GroupInfo g : catalog.groups) {
+                    if (g.name().equals(opt.groupName())) {
+                        targetGroup = g;
+                        break;
+                    }
+                }
+            }
+            if (targetGroup != null) {
+                payload = MapShareCodec.buildFromGroup(targetGroup, catalog);
+            }
+        } else if ("SELECTION".equals(opt.kind()) && shareTargetEntry != null) {
+            payload = MapShareCodec.buildFromEntries(shareTargetEntry.getPrimaryName() + " Set",
+                    browser.getSelectedEntries());
+        } else if ("CANVAS".equals(opt.kind()) && catalog != null) {
+            payload = MapShareCodec.buildFromGrid(MapGroupUtils.getCurrentGroupName(),
+                    canvas.gridW, canvas.gridH, canvas.grid, catalog.byUuid);
+        }
+
+        if (payload == null) {
+            onShowToast("Failed to package mapart data for sharing.");
+            return;
+        }
+        closeModal();
+        String targetTitle = targetChat.title != null ? targetChat.title : "chat";
+        onShowToast("Encrypting & sending to " + targetTitle + "...");
+        PlumbillerChatManager.sendMapShare(targetChat, note, payload, null).thenAccept(res -> {
+            if (client != null) {
+                client.execute(() -> onShowToast(res.ok ? ("Shared MapArt to " + targetTitle + "!") : ("Share failed: " + res.message)));
+            }
+        });
     }
 }

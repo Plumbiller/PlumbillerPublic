@@ -249,6 +249,26 @@ public final class MapStudioCatalog {
         buildArtworkClusters();
     }
 
+    public void removeEntry(UUID colorsId) {
+        if (colorsId == null)
+            return;
+        StudioMapEntry removed = byUuid.remove(colorsId);
+        allEntries.removeIf(e -> colorsId.equals(e.colorsId));
+        if (removed != null) {
+            clusters.removeIf(c -> c.entries().stream().allMatch(m -> colorsId.equals(m.colorsId)));
+            for (int i = 0; i < clusters.size(); ++i) {
+                ArtworkCluster c = clusters.get(i);
+                if (c.entries().stream().anyMatch(m -> colorsId.equals(m.colorsId))) {
+                    List<StudioMapEntry> remaining = c.entries().stream()
+                            .filter(m -> !colorsId.equals(m.colorsId))
+                            .toList();
+                    clusters.set(i, new ArtworkCluster(c.title(), remaining));
+                }
+            }
+            clusters.removeIf(c -> c.entries().size() < 2);
+        }
+    }
+
     private static UUID computeColorsIdThreadSafe(MapState state) {
         if (state == null || state.colors == null)
             return null;
@@ -271,7 +291,7 @@ public final class MapStudioCatalog {
         if (state == null || state.colors == null || state.colors.length != 128 * 128)
             return null;
         UUID id = computeColorsIdThreadSafe(state);
-        if (id == null)
+        if (id == null || MapStudioSession.isDeleted(id))
             return null;
 
         StudioMapEntry entry = byUuid.get(id);

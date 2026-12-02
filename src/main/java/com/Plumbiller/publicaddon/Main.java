@@ -36,6 +36,7 @@ public class Main extends MeteorAddon {
         Modules.get().add(new WhisperLogger());
         Modules.get().add(new Ignore());
         Modules.get().add(new MapartHelper());
+        Modules.get().add(new PlumbillerChat());
 
         Commands.add(new restrictedarea());
         Commands.add(new IgnoreCommand());
@@ -45,24 +46,33 @@ public class Main extends MeteorAddon {
         Commands.add(new MapArtGroupCommand());
         Commands.add(new MapArtStudioCommand());
         Commands.add(new DeletedMapsNearbyCommand());
+        Commands.add(new PlumbillerChatCommand());
 
         Hud.get().register(RestrictedArea.INFO);
+        Hud.get().register(PlumbillerChatUnreadHud.INFO);
     }
 
     @PostInit
     public static void postInit() {
 
         boolean hasRestrictedArea = false;
+        boolean hasPlumbillerChatHud = false;
         for (var element : Hud.get()) {
             if (element instanceof RestrictedArea) {
                 hasRestrictedArea = true;
-                break;
+            }
+            if (element instanceof PlumbillerChatUnreadHud) {
+                hasPlumbillerChatHud = true;
             }
         }
 
         if (!hasRestrictedArea) {
             Hud.get().add(RestrictedArea.INFO, 5, 190, XAnchor.Left, YAnchor.Top);
             LOG.info("Added RestrictedArea HUD element by default");
+        }
+        if (!hasPlumbillerChatHud) {
+            Hud.get().add(PlumbillerChatUnreadHud.INFO, 5, 210, XAnchor.Left, YAnchor.Top);
+            LOG.info("Added PlumbillerChatUnreadHud HUD element by default");
         }
     }
 

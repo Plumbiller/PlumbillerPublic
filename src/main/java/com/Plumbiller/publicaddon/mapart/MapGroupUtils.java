@@ -92,6 +92,21 @@ public final class MapGroupUtils {
         censoredMapIds.clear();
     }
 
+    public static void forgetSessionEntries(Set<Integer> mapIds, UUID colorsId) {
+        if (mapIds != null && !mapIds.isEmpty()) {
+            loadedMapIds.removeAll(mapIds);
+            nullMapIds.removeAll(mapIds);
+            censoredMapIds.removeAll(mapIds);
+        }
+        if (colorsId != null) {
+            UUID toggled = new UUID(InvUtils.toggleLsb(colorsId.getMostSignificantBits()),
+                    colorsId.getLeastSignificantBits());
+            stateToIdCache.entrySet().removeIf(e -> colorsId.equals(e.getValue()) || toggled.equals(e.getValue()));
+            unlockedStateToIdCache.entrySet()
+                    .removeIf(e -> colorsId.equals(e.getValue()) || toggled.equals(e.getValue()));
+        }
+    }
+
     public static Set<Integer> getLoadedMapIdsSnapshot() {
         return Set.copyOf(loadedMapIds);
     }
