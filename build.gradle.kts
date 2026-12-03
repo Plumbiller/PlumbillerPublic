@@ -13,7 +13,8 @@ data class TargetConfig(
     val compatDirs: List<String>,
     val javaVersion: Int,
     val remap: Boolean,
-    val mcCompat: String
+    val mcCompat: String,
+    val fabricLoader: String
 )
 
 fun toMinecraftCompat(version: String): String {
@@ -25,11 +26,13 @@ fun toMinecraftCompat(version: String): String {
     return version
 }
 
+val defaultLoader = libs.versions.fabric.loader.get()
+
 val targets = linkedMapOf(
-    "1.21.11" to TargetConfig("1.21.11", "1.21.11-SNAPSHOT", listOf("v1_21_11"), 21, true, "1.21.11"),
-    "26.1.2" to TargetConfig("26.1.2", "26.1.2-SNAPSHOT", listOf("v26_base", "v26_2_pre3", "v26_1_2"), 25, false, toMinecraftCompat("26.1.2")),
-    "26.2" to TargetConfig("26.2", "26.2-SNAPSHOT", listOf("v26_base", "v26_2_pre3", "v26_hud", "v26_2"), 25, false, toMinecraftCompat("26.2")),
-    "26.3" to TargetConfig("26.3", "26.3-SNAPSHOT", listOf("v26_base", "v26_hud", "v26_3"), 25, false, toMinecraftCompat("26.3"))
+    "1.21.11" to TargetConfig("1.21.11", "1.21.11-SNAPSHOT", listOf("v1_21_11"), 21, true, "1.21.11", "0.18.2"),
+    "26.1.2" to TargetConfig("26.1.2", "26.1.2-SNAPSHOT", listOf("v26_base", "v26_2_pre3", "v26_1_2"), 25, false, toMinecraftCompat("26.1.2"), defaultLoader),
+    "26.2" to TargetConfig("26.2", "26.2-SNAPSHOT", listOf("v26_base", "v26_2_pre3", "v26_hud", "v26_2"), 25, false, toMinecraftCompat("26.2"), defaultLoader),
+    "26.3" to TargetConfig("26.3", "26.3-SNAPSHOT", listOf("v26_base", "v26_hud", "v26_3"), 25, false, toMinecraftCompat("26.3"), defaultLoader)
 )
 
 val mcVer = providers.gradleProperty("mcVer").orNull ?: libs.versions.minecraft.get()
@@ -39,7 +42,8 @@ val targetConfig = targets[mcVer] ?: TargetConfig(
     compatDirs = if (mcVer.startsWith("1.21.")) listOf("v1_21_11") else listOf("v26_base", "v26_hud", "v26_3"),
     javaVersion = if (mcVer.startsWith("1.21.")) 21 else 25,
     remap = mcVer.startsWith("1.21."),
-    mcCompat = toMinecraftCompat(mcVer)
+    mcCompat = toMinecraftCompat(mcVer),
+    fabricLoader = if (mcVer.startsWith("1.21.")) "0.18.2" else defaultLoader
 )
 val meteorVer = providers.gradleProperty("meteorVer").orNull ?: targetConfig.meteor
 
@@ -85,10 +89,10 @@ dependencies {
     if (targetConfig.remap) {
         val loomExt = project.extensions.getByType(LoomGradleExtensionAPI::class.java)
         add("mappings", loomExt.officialMojangMappings())
-        add("modImplementation", libs.fabric.loader)
+        add("modImplementation", "net.fabricmc:fabric-loader:${targetConfig.fabricLoader}")
         add("modImplementation", "meteordevelopment:meteor-client:$meteorVer")
     } else {
-        add("implementation", libs.fabric.loader)
+        add("implementation", "net.fabricmc:fabric-loader:${targetConfig.fabricLoader}")
         add("implementation", "meteordevelopment:meteor-client:$meteorVer")
         add("compileOnly", "net.fabricmc.fabric-api:fabric-resource-loader-v1:3.0.4+ba0d6c0d5d")
     }

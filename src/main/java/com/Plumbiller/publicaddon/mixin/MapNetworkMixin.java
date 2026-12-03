@@ -5,16 +5,14 @@ import com.Plumbiller.publicaddon.mapart.MapColorUtils;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
 import com.Plumbiller.publicaddon.mapart.MapStateCacher;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
-import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -22,11 +20,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ClientPacketListener.class)
 public abstract class MapNetworkMixin {
-    @Redirect(method = "handleMapItemData", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/multiplayer/ClientLevel;getMapState(Lnet/minecraft/item/map/MapIdComponent;)Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;"),
+    @ModifyExpressionValue(method = "handleMapItemData", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/multiplayer/ClientLevel;getMapData(Lnet/minecraft/world/level/saveddata/maps/MapId;)Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;"),
             require = 0)
-    private MapItemSavedData plumbiller$replaceCachedMapState(ClientLevel world, MapId id) {
-        MapItemSavedData existing = world.getMapData(id);
+    private MapItemSavedData plumbiller$replaceCachedMapState(MapItemSavedData existing) {
         if (existing != null && MapStateCacher.hasCacheMarker(existing)) {
             MapStateCacher.markCachedStateReplaced();
             return null;

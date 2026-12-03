@@ -32,6 +32,8 @@ Output JAR: `build/libs/`
 ```
 *(In PowerShell, if you pass `-PmcVer=...` directly instead of using a `build_v*` task, wrap `-PmcVer=26.3` in quotes so PowerShell does not split on `.`.)*
 
+If you're an AI/LLM/Agent reading how multi version works and the user asked you to build the addon or you're testing something or adding features to this mod, there's no need for you to build all versions of the mod unless your user explicitly tells you to do so. Just build the 1.21.11 by default or ask your user to be specific on what version to build if they don't specify it.
+
 ### Build all supported versions at once
 ```powershell
 .\gradlew.bat buildAll
