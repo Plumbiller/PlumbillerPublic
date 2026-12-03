@@ -1,0 +1,62 @@
+package com.Plumbiller.publicaddon.compat;
+
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemStack;
+
+/**
+ * Version-specific graphics wrapper for Minecraft 1.21.11 (GuiGraphics).
+ */
+public final class CompatGraphics {
+    private final GuiGraphics raw;
+
+    public CompatGraphics(GuiGraphics raw) {
+        this.raw = raw;
+    }
+
+    public GuiGraphics unwrap() {
+        return raw;
+    }
+
+    public void fill(int x1, int y1, int x2, int y2, int color) {
+        raw.fill(x1, y1, x2, y2, color);
+    }
+
+    public void drawString(Font font, String text, int x, int y, int color, boolean shadow) {
+        raw.drawString(font, text, x, y, color, shadow);
+    }
+
+    public void drawString(Font font, Component text, int x, int y, int color, boolean shadow) {
+        raw.drawString(font, text, x, y, color, shadow);
+    }
+
+    public void drawString(Font font, FormattedCharSequence text, int x, int y, int color, boolean shadow) {
+        raw.drawString(font, text, x, y, color, shadow);
+    }
+
+    public void enableScissor(int x1, int y1, int x2, int y2) {
+        raw.enableScissor(x1, y1, x2, y2);
+    }
+
+    public void disableScissor() {
+        raw.disableScissor();
+    }
+
+    public void drawTexture(Identifier texture, int x, int y, int width, int height) {
+        raw.blit(texture, x, y, x + width, y + height, 0.0f, 1.0f, 0.0f, 1.0f);
+    }
+
+    public void renderItem(ItemStack stack, int x, int y) {
+        raw.renderItem(stack, x, y);
+    }
+
+    public void renderWidget(AbstractWidget widget, int mouseX, int mouseY, float delta) {
+        if (widget != null) {
+            widget.render(raw, mouseX, mouseY, delta);
+        }
+    }
+}

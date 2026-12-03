@@ -4,22 +4,6 @@ import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.util.FileManager;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.map.MapDecoration;
-import net.minecraft.item.map.MapDecorationTypes;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.item.map.MapState;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
-
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
@@ -55,6 +39,21 @@ import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.maps.MapDecoration;
+import net.minecraft.world.level.saveddata.maps.MapDecorationTypes;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 public final class MapStateCacher {
     public enum CacheMode {
@@ -153,7 +152,7 @@ public final class MapStateCacher {
         return cacheMode != CacheMode.OFF && cacheByContainerPos;
     }
 
-    public static void recordClickedBlock(World world, BlockPos pos) {
+    public static void recordClickedBlock(Level world, BlockPos pos) {
         if (pos == null)
             return;
         String dim = MultiVersionCompat.getWorldDimensionId(world);
@@ -162,7 +161,7 @@ public final class MapStateCacher {
         lastClickedBlockHash = new UUID(hi, lo);
     }
 
-    public static boolean hasCacheMarker(MapState state) {
+    public static boolean hasCacheMarker(MapItemSavedData state) {
         if (state == null)
             return false;
         Iterator<MapDecoration> iter = state.getDecorations().iterator();
@@ -178,7 +177,7 @@ public final class MapStateCacher {
     }
 
     public record CachedMapRecord(byte scale, boolean locked, String dimRegistry, String dimValue,
-            byte[] colors, MapState state) {
+            byte[] colors, MapItemSavedData state) {
     }
 
     private record MapStateSerializable(byte scale, boolean locked, String dimRegistry, String dimValue,
@@ -189,32 +188,32 @@ public final class MapStateCacher {
             return new CachedMapRecord(scale, locked, dimRegistry, dimValue, colors, toMapState());
         }
 
-        public static MapStateSerializable fromMapState(MapState ms) {
+        public static MapStateSerializable fromMapState(MapItemSavedData ms) {
             if (ms == null || ms.colors == null)
                 return null;
             return new MapStateSerializable(
                     ms.scale,
                     ms.locked,
-                    ms.dimension == null ? null : ms.dimension.getRegistry().toString(),
-                    ms.dimension == null ? null : ms.dimension.getValue().toString(),
+                    ms.dimension == null ? null : ms.dimension.registry().toString(),
+                    ms.dimension == null ? null : ms.dimension.identifier().toString(),
                     ms.locked ? ms.colors : ms.colors.clone());
         }
 
-        public MapState toMapState() {
-            RegistryKey<World> dimension = null;
+        public MapItemSavedData toMapState() {
+            ResourceKey<Level> dimension = null;
             if (dimRegistry != null && dimValue != null) {
                 Identifier regId = Identifier.tryParse(dimRegistry);
                 Identifier valId = Identifier.tryParse(dimValue);
                 if (regId != null && valId != null) {
-                    dimension = RegistryKey.of(RegistryKey.ofRegistry(regId), valId);
+                    dimension = ResourceKey.create(ResourceKey.createRegistryKey(regId), valId);
                 }
             }
             if (dimension == null) {
-                dimension = RegistryKey.of(RegistryKeys.WORLD, Identifier.ofVanilla("overworld"));
+                dimension = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));
             }
-            MapState ms = MapState.of(scale, locked, dimension);
+            MapItemSavedData ms = MapItemSavedData.createForClient(scale, locked, dimension);
             ms.colors = colors;
-            ms.replaceDecorations(List.of(CACHED_MARKER_DECORATION));
+            ms.addClientSideDecorations(List.of(CACHED_MARKER_DECORATION));
             return ms;
         }
 
@@ -230,10 +229,10 @@ public final class MapStateCacher {
     }
 
     private static UUID getIdForPlayer(boolean invOrEc) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player == null)
             return null;
-        UUID uuid = mc.player.getUuid();
+        UUID uuid = mc.player.getUUID();
         return new UUID(InvUtils.setLsb(uuid.getMostSignificantBits(), !invOrEc), uuid.getLeastSignificantBits());
     }
 
@@ -400,8 +399,8 @@ public final class MapStateCacher {
     }
 
     private static Object commonCacheLoad(String cache) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.player == null || mc.world == null)
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.level == null)
             return null;
         String server = InvUtils.getServerKey();
         Object specificCache = getInMemCacheSpecific(server, cache);
@@ -443,13 +442,13 @@ public final class MapStateCacher {
     public static boolean saveMapStatesByPos(Stream<ItemStack> items, String cache) {
         if (cacheMode == CacheMode.OFF)
             return false;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world == null)
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null)
             return false;
-        Stream<MapState> states = InvUtils.getAllNestedItems(items)
+        Stream<MapItemSavedData> states = InvUtils.getAllNestedItems(items)
                 .sequential()
-                .filter(s -> s.isOf(Items.FILLED_MAP))
-                .map(s -> FilledMapItem.getMapState(s.get(DataComponentTypes.MAP_ID), mc.world));
+                .filter(s -> s.is(Items.FILLED_MAP))
+                .map(s -> MapItem.getSavedData(s.get(DataComponents.MAP_ID), mc.level));
         if (!cacheUnlocked) {
             states = states.map(s -> s == null || s.locked ? s : null);
         }
@@ -508,14 +507,14 @@ public final class MapStateCacher {
     public static boolean loadMapStatesByPos(List<ItemStack> items, String type) {
         if (cacheMode == CacheMode.OFF)
             return false;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        ClientWorld world = mc.world;
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel world = mc.level;
         if (world == null)
             return false;
         List<ItemStack> mapItems = InvUtils.getAllNestedItems(items.stream())
-                .filter(s -> s.isOf(Items.FILLED_MAP))
+                .filter(s -> s.is(Items.FILLED_MAP))
                 .toList();
-        if (mapItems.isEmpty() || mapItems.stream().allMatch(s -> FilledMapItem.getMapState(s, world) != null))
+        if (mapItems.isEmpty() || mapItems.stream().allMatch(s -> MapItem.getSavedData(s, world) != null))
             return false;
 
         List<MapStateSerializable> loadedCache = (List<MapStateSerializable>) commonCacheLoad(type);
@@ -527,17 +526,17 @@ public final class MapStateCacher {
             MapStateSerializable entry = loadedCache.get(i);
             if (entry == null)
                 continue;
-            MapIdComponent mapId = mapItems.get(i).get(DataComponentTypes.MAP_ID);
-            if (mapId == null || world.getMapState(mapId) != null)
+            MapId mapId = mapItems.get(i).get(DataComponents.MAP_ID);
+            if (mapId == null || world.getMapData(mapId) != null)
                 continue;
-            world.putClientsideMapState(mapId, entry.toMapState());
+            world.overrideMapData(mapId, entry.toMapState());
             ++statesLoaded;
         }
         return statesLoaded > 0;
     }
 
     @SuppressWarnings("unchecked")
-    public static boolean addMapStateById(int id, MapState state) {
+    public static boolean addMapStateById(int id, MapItemSavedData state) {
         if (!isByIdEnabled() || state == null || state.colors == null)
             return false;
         if (!state.locked && !cacheUnlocked)
@@ -566,13 +565,13 @@ public final class MapStateCacher {
         if (!isByIdEnabled())
             return false;
         HashMap<Integer, MapStateSerializable> cache = (HashMap<Integer, MapStateSerializable>) commonCacheLoad(BY_ID);
-        ClientWorld world = MinecraftClient.getInstance().world;
+        ClientLevel world = Minecraft.getInstance().level;
         if (cache == null || world == null)
             return false;
         for (var e : cache.entrySet()) {
-            MapIdComponent mapId = new MapIdComponent(e.getKey());
-            if (world.getMapState(mapId) == null) {
-                world.putClientsideMapState(mapId, e.getValue().toMapState());
+            MapId mapId = new MapId(e.getKey());
+            if (world.getMapData(mapId) == null) {
+                world.overrideMapData(mapId, e.getValue().toMapState());
             }
         }
         return !cache.isEmpty();
@@ -589,18 +588,18 @@ public final class MapStateCacher {
     }
 
     @SuppressWarnings("unchecked")
-    public static boolean addMapStateByName(ItemStack stack, MapState state) {
-        if (!isByNameEnabled() || stack == null || !stack.isOf(Items.FILLED_MAP) || state == null
+    public static boolean addMapStateByName(ItemStack stack, MapItemSavedData state) {
+        if (!isByNameEnabled() || stack == null || !stack.is(Items.FILLED_MAP) || state == null
                 || state.colors == null)
             return false;
-        if (stack.get(DataComponentTypes.CUSTOM_NAME) == null)
+        if (stack.get(DataComponents.CUSTOM_NAME) == null)
             return false;
         if (hasCacheMarker(state))
             return false;
         if (!state.locked && !cacheUnlocked)
             return false;
 
-        String name = stack.get(DataComponentTypes.CUSTOM_NAME).getString();
+        String name = stack.get(DataComponents.CUSTOM_NAME).getString();
         String server = InvUtils.getServerKey();
         HashSet<String> unusable = unusableNames == null ? null : unusableNames.get(server);
         if (unusable != null && unusable.contains(name))
@@ -629,16 +628,16 @@ public final class MapStateCacher {
     }
 
     @SuppressWarnings("unchecked")
-    public static boolean loadMapStateByName(ItemStack stack, ClientWorld world) {
-        if (!isByNameEnabled() || stack == null || !stack.isOf(Items.FILLED_MAP) || world == null)
+    public static boolean loadMapStateByName(ItemStack stack, ClientLevel world) {
+        if (!isByNameEnabled() || stack == null || !stack.is(Items.FILLED_MAP) || world == null)
             return false;
-        if (stack.get(DataComponentTypes.CUSTOM_NAME) == null)
+        if (stack.get(DataComponents.CUSTOM_NAME) == null)
             return false;
-        MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
-        if (mapId == null || world.getMapState(mapId) != null)
+        MapId mapId = stack.get(DataComponents.MAP_ID);
+        if (mapId == null || world.getMapData(mapId) != null)
             return false;
 
-        String name = stack.get(DataComponentTypes.CUSTOM_NAME).getString();
+        String name = stack.get(DataComponents.CUSTOM_NAME).getString();
         HashSet<String> unusable = unusableNames == null ? null : unusableNames.get(InvUtils.getServerKey());
         if (unusable != null && unusable.contains(name))
             return false;
@@ -650,7 +649,7 @@ public final class MapStateCacher {
         if (mss == null)
             return false;
 
-        world.putClientsideMapState(mapId, mss.toMapState());
+        world.overrideMapData(mapId, mss.toMapState());
         return true;
     }
 
@@ -801,7 +800,7 @@ public final class MapStateCacher {
      * Stores an imported map state (for example received over PlumbillerChat) into the current server cache.
      */
     @SuppressWarnings("unchecked")
-    public static boolean addImportedMapState(String name, MapState state) {
+    public static boolean addImportedMapState(String name, MapItemSavedData state) {
         if (name == null || name.isBlank() || state == null || state.colors == null)
             return false;
         String server = InvUtils.getServerKey();

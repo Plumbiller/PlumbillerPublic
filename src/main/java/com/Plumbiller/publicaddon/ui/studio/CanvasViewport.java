@@ -9,13 +9,12 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.WallInfo;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioSession;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import com.Plumbiller.publicaddon.compat.CompatGraphics;
 
 /**
  * Center interactive NxM pan/zoom canvas for arranging, previewing, rotating, and verifying maparts.
@@ -380,7 +379,7 @@ public final class CanvasViewport {
         return out;
     }
 
-    public void render(DrawContext ctx, MinecraftClient mc, TextRenderer tr, int mouseX, int mouseY,
+    public void render(CompatGraphics ctx, Minecraft mc, Font tr, int mouseX, int mouseY,
             StudioMapEntry draggingEntry) {
         updateHoverCell(mouseX, mouseY);
 
@@ -445,7 +444,7 @@ public final class CanvasViewport {
                 } else if (cell != null) {
                     ctx.fill(cx1, cy1, cx2, cy2, 0xFF272136);
                     if (cw >= 28) {
-                        ctx.drawText(tr, "?", cx1 + cw / 2 - 2, cy1 + ch / 2 - 4, 0xFFF87171, false);
+                        ctx.drawString(tr, "?", cx1 + cw / 2 - 2, cy1 + ch / 2 - 4, 0xFFF87171, false);
                     }
                 }
 
@@ -469,8 +468,8 @@ public final class CanvasViewport {
                 // Labels & overlays
                 if (showLabels && cw >= 36) {
                     String coord = c + "," + r;
-                    ctx.fill(cx1 + 1, cy1 + 1, cx1 + tr.getWidth(coord) + 4, cy1 + 10, 0x88000000);
-                    ctx.drawText(tr, coord, cx1 + 2, cy1 + 2, 0xFFCBD5E1, false);
+                    ctx.fill(cx1 + 1, cy1 + 1, cx1 + tr.width(coord) + 4, cy1 + 10, 0x88000000);
+                    ctx.drawString(tr, coord, cx1 + 2, cy1 + 2, 0xFFCBD5E1, false);
                     if (cell != null && cw >= 54) {
                         String nm = entry != null ? entry.getPrimaryName()
                                 : (cell.hintName() != null ? cell.hintName() : "");
@@ -479,32 +478,32 @@ public final class CanvasViewport {
                                     ? nm.substring(0, Math.max(4, cw / 6)) + ".."
                                     : nm;
                             ctx.fill(cx1 + 1, cy2 - 11, cx2 - 1, cy2 - 1, 0x88000000);
-                            ctx.drawText(tr, trimmed, cx1 + 2, cy2 - 9, 0xFFF1F5F9, false);
+                            ctx.drawString(tr, trimmed, cx1 + 2, cy2 - 9, 0xFFF1F5F9, false);
                         }
                     }
                 }
 
                 if (showOrder && cw >= 24) {
                     String ord = String.valueOf(r * gridW + c + 1);
-                    int ow = tr.getWidth(ord) + 4;
+                    int ow = tr.width(ord) + 4;
                     ctx.fill(cx2 - ow - 1, cy1 + 1, cx2 - 1, cy1 + 11, 0xAA0F172A);
-                    ctx.drawText(tr, ord, cx2 - ow + 1, cy1 + 2, 0xFF38BDF8, false);
+                    ctx.drawString(tr, ord, cx2 - ow + 1, cy1 + 2, 0xFF38BDF8, false);
                 }
 
                 if (showReadiness && cell != null) {
                     ReadinessStatus st = entry != null ? entry.getReadiness() : ReadinessStatus.MISSING;
-                    int badgeW = Math.min(cw - 4, tr.getWidth(st.label()) + 6);
+                    int badgeW = Math.min(cw - 4, tr.width(st.label()) + 6);
                     int by = showLabels && cw >= 54 ? cy2 - 22 : cy2 - 12;
                     ctx.fill(cx1 + 2, by, cx1 + 2 + badgeW, by + 10, 0xCC0F172A);
                     ctx.fill(cx1 + 2, by, cx1 + 4, by + 10, st.color());
                     if (cw >= 46) {
-                        ctx.drawText(tr, st.label(), cx1 + 6, by + 1, st.color(), false);
+                        ctx.drawString(tr, st.label(), cx1 + 6, by + 1, st.color(), false);
                     }
                 }
 
                 if (cell != null && cell.rotSteps() != 0 && cw >= 24) {
                     String rotStr = (cell.rotSteps() * 90) + "°";
-                    ctx.drawText(tr, rotStr, cx1 + 2, cy1 + (showLabels ? 12 : 2), 0xFFFACC15, true);
+                    ctx.drawString(tr, rotStr, cx1 + 2, cy1 + (showLabels ? 12 : 2), 0xFFFACC15, true);
                 }
 
                 // Wall Diff overlay
@@ -566,7 +565,7 @@ public final class CanvasViewport {
         return 0xFF22C55E; // Exact match
     }
 
-    private void renderSeamHeatmap(DrawContext ctx, int ox, int oy, double tp) {
+    private void renderSeamHeatmap(CompatGraphics ctx, int ox, int oy, double tp) {
         int rMin = Math.max(0, (int) Math.floor((y - oy) / tp) - 1);
         int rMax = Math.min(gridH - 1, (int) Math.ceil((y + h - oy) / tp));
         int cMin = Math.max(0, (int) Math.floor((x - ox) / tp) - 1);
@@ -626,7 +625,7 @@ public final class CanvasViewport {
         return currentTool == Tool.MOVE && selMinCol >= 0 && selMinRow >= 0;
     }
 
-    private void renderCanvasScrollbars(DrawContext ctx, int totalW, int totalH) {
+    private void renderCanvasScrollbars(CompatGraphics ctx, int totalW, int totalH) {
         double minX = -totalW + 40.0;
         double maxX = Math.max(minX + 1.0, w - 40.0);
         double minY = -totalH + 40.0;
@@ -651,7 +650,7 @@ public final class CanvasViewport {
         ctx.fill(vBarX, thumbY, vBarX + 5, thumbY + thumbH, draggingVScroll ? 0xFF38BDF8 : 0xFF475569);
     }
 
-    private void renderMinimap(DrawContext ctx, int totalW, int totalH) {
+    private void renderMinimap(CompatGraphics ctx, int totalW, int totalH) {
         int mmMax = 76;
         double scale = Math.min((double) mmMax / Math.max(1, totalW), (double) mmMax / Math.max(1, totalH));
         int mw = Math.max(18, (int) Math.round(totalW * scale));

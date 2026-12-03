@@ -2,29 +2,28 @@ package com.Plumbiller.publicaddon.mapart;
 
 import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.CartographyTableScreen;
-import net.minecraft.client.gui.screen.ingame.CraftingScreen;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.client.gui.screen.ingame.ShulkerBoxScreen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.BundleContentsComponent;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.text.Text;
-
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import com.Plumbiller.publicaddon.compat.CompatGraphics;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CartographyTableScreen;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CraftingScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.ShulkerBoxScreen;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.BundleContents;
 
 /**
  * Interactive, repositionable, scalable action button panel inside supported HandledScreens.
@@ -36,17 +35,17 @@ public final class MapGuiOverlay {
     private static final int DRAG_HEADER_HEIGHT = 14;
     private static final Duration TOOLTIP_DELAY = Duration.ofMillis(120);
 
-    private record ManagedButton(ButtonWidget widget, BooleanSupplier visibleWhen, Runnable dynamicLabelUpdate) {
+    private record ManagedButton(Button widget, BooleanSupplier visibleWhen, Runnable dynamicLabelUpdate) {
     }
 
-    private static HandledScreen<?> activeScreen;
+    private static AbstractContainerScreen<?> activeScreen;
     private static int activeGuiX;
     private static int activeGuiY;
     private static int activeBgWidth;
     private static final List<ManagedButton> managedButtons = new ArrayList<>();
-    private static ButtonWidget minusBtn;
-    private static ButtonWidget plusBtn;
-    private static ButtonWidget resetBtn;
+    private static Button minusBtn;
+    private static Button plusBtn;
+    private static Button resetBtn;
 
     private static boolean editMode;
     private static boolean dragging;
@@ -65,7 +64,7 @@ public final class MapGuiOverlay {
     }
 
     public static boolean isSupportedScreen(Screen screen) {
-        return screen instanceof GenericContainerScreen
+        return screen instanceof ContainerScreen
                 || screen instanceof ShulkerBoxScreen
                 || screen instanceof InventoryScreen
                 || screen instanceof CraftingScreen
@@ -81,8 +80,8 @@ public final class MapGuiOverlay {
         wasLeftMouseDown = false;
     }
 
-    public static void onScreenInit(HandledScreen<?> screen, int guiX, int guiY, int bgWidth,
-            Consumer<ButtonWidget> addWidget) {
+    public static void onScreenInit(AbstractContainerScreen<?> screen, int guiX, int guiY, int bgWidth,
+            Consumer<Button> addWidget) {
         managedButtons.clear();
         minusBtn = plusBtn = resetBtn = null;
         dragging = false;
@@ -97,7 +96,7 @@ public final class MapGuiOverlay {
         activeGuiY = guiY;
         activeBgWidth = bgWidth;
 
-        boolean isContainer = screen instanceof GenericContainerScreen || screen instanceof ShulkerBoxScreen;
+        boolean isContainer = screen instanceof ContainerScreen || screen instanceof ShulkerBoxScreen;
         boolean isInventory = screen instanceof InventoryScreen;
         boolean isCrafter = screen instanceof CraftingScreen || screen instanceof CartographyTableScreen;
 
@@ -163,7 +162,7 @@ public final class MapGuiOverlay {
                     () -> hasBundleInScreen(screen, true), null);
         }
 
-        ButtonWidget[] editRef = new ButtonWidget[1];
+        Button[] editRef = new Button[1];
         editRef[0] = addButton(addWidget, "Edit UI",
                 "Reposition and resize these buttons.\nDrag the top handle to move, scroll wheel or use -/+ to resize, Reset to restore defaults.",
                 () -> {
@@ -172,7 +171,7 @@ public final class MapGuiOverlay {
                     refreshActiveLayout();
                 },
                 () -> true,
-                () -> editRef[0].setMessage(Text.literal(editMode ? "Done" : "Edit UI")));
+                () -> editRef[0].setMessage(Component.literal(editMode ? "Done" : "Edit UI")));
 
         minusBtn = createStandaloneButton("-", "Shrink buttons", () -> {
             adjustScale(-0.1);
@@ -198,20 +197,20 @@ public final class MapGuiOverlay {
         updateLayout(screen, guiX, guiY, bgWidth);
     }
 
-    private static ButtonWidget addButton(Consumer<ButtonWidget> addWidget, String label, String tooltip,
+    private static Button addButton(Consumer<Button> addWidget, String label, String tooltip,
             Runnable onPress, BooleanSupplier visibleWhen, Runnable dynamicLabelUpdate) {
-        ButtonWidget btn = createStandaloneButton(label, tooltip, onPress);
+        Button btn = createStandaloneButton(label, tooltip, onPress);
         addWidget.accept(btn);
         managedButtons.add(new ManagedButton(btn, visibleWhen, dynamicLabelUpdate));
         return btn;
     }
 
-    private static ButtonWidget createStandaloneButton(String label, String tooltip, Runnable onPress) {
-        ButtonWidget btn = ButtonWidget.builder(Text.literal(label), b -> onPress.run())
-                .dimensions(0, 0, BASE_WIDTH, BASE_HEIGHT)
+    private static Button createStandaloneButton(String label, String tooltip, Runnable onPress) {
+        Button btn = Button.builder(Component.literal(label), b -> onPress.run())
+                .bounds(0, 0, BASE_WIDTH, BASE_HEIGHT)
                 .build();
         if (tooltip != null && !tooltip.isEmpty()) {
-            btn.setTooltip(Tooltip.of(Text.literal(tooltip)));
+            btn.setTooltip(Tooltip.create(Component.literal(tooltip)));
             btn.setTooltipDelay(TOOLTIP_DELAY);
         }
         return btn;
@@ -223,7 +222,7 @@ public final class MapGuiOverlay {
         }
     }
 
-    public static void beforeScreenRender(HandledScreen<?> screen, int guiX, int guiY, int bgWidth,
+    public static void beforeScreenRender(AbstractContainerScreen<?> screen, int guiX, int guiY, int bgWidth,
             int mouseX, int mouseY) {
         if (screen != activeScreen)
             return;
@@ -244,7 +243,7 @@ public final class MapGuiOverlay {
         updateLayout(screen, guiX, guiY, bgWidth);
     }
 
-    public static void afterScreenRender(HandledScreen<?> screen, DrawContext context, int mouseX, int mouseY) {
+    public static void afterScreenRender(AbstractContainerScreen<?> screen, CompatGraphics context, int mouseX, int mouseY) {
         if (screen != activeScreen || !editMode)
             return;
 
@@ -260,25 +259,25 @@ public final class MapGuiOverlay {
         context.fill(panelX, headerY, panelX + panelW, headerY + DRAG_HEADER_HEIGHT, headerBg);
         drawBorder(context, panelX - 2, headerY - 1, panelX + panelW + 2, panelY + panelH + 2, 0xFF00E5FF);
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc != null && mc.textRenderer != null) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.font != null) {
             String hdr = String.format("Drag (%.1fx)", cfg.buttonScale.get());
-            int tw = mc.textRenderer.getWidth(hdr);
-            context.drawText(mc.textRenderer, Text.literal(hdr),
+            int tw = mc.font.width(hdr);
+            context.drawString(mc.font, Component.literal(hdr),
                     panelX + Math.max(2, (panelW - tw) / 2),
                     headerY + (DRAG_HEADER_HEIGHT - 8) / 2,
                     0xFFFFFFFF, true);
         }
     }
 
-    private static void drawBorder(DrawContext ctx, int x1, int y1, int x2, int y2, int color) {
+    private static void drawBorder(CompatGraphics ctx, int x1, int y1, int x2, int y2, int color) {
         ctx.fill(x1, y1, x2, y1 + 1, color);
         ctx.fill(x1, y2 - 1, x2, y2, color);
         ctx.fill(x1, y1, x1 + 1, y2, color);
         ctx.fill(x2 - 1, y1, x2, y2, color);
     }
 
-    private static void handleDragging(HandledScreen<?> screen, MapartHelper cfg, int mouseX, int mouseY) {
+    private static void handleDragging(AbstractContainerScreen<?> screen, MapartHelper cfg, int mouseX, int mouseY) {
         boolean lmb = MultiVersionCompat.isLeftMouseDown();
         if (editMode) {
             int headerY = panelY - DRAG_HEADER_HEIGHT - 2;
@@ -302,7 +301,7 @@ public final class MapGuiOverlay {
         wasLeftMouseDown = lmb;
     }
 
-    private static void updateLayout(HandledScreen<?> screen, int guiX, int guiY, int bgWidth) {
+    private static void updateLayout(AbstractContainerScreen<?> screen, int guiX, int guiY, int bgWidth) {
         MapartHelper cfg = MapartHelper.get();
         if (cfg == null || !cfg.isActive() || !cfg.showGuiButtons.get()) {
             hideAll();
@@ -314,7 +313,7 @@ public final class MapGuiOverlay {
         int btnH = Math.max(12, (int) Math.round(BASE_HEIGHT * s));
         int gap = Math.max(2, (int) Math.round(BASE_GAP * s));
 
-        List<ButtonWidget> visible = new ArrayList<>();
+        List<Button> visible = new ArrayList<>();
         for (ManagedButton mb : managedButtons) {
             boolean vis = editMode || mb.visibleWhen().getAsBoolean();
             mb.widget().visible = vis;
@@ -342,8 +341,8 @@ public final class MapGuiOverlay {
         panelH = totalH;
 
         int curY = y;
-        for (ButtonWidget w : visible) {
-            w.setDimensionsAndPosition(btnW, btnH, x, curY);
+        for (Button w : visible) {
+            w.setRectangle(btnW, btnH, x, curY);
             curY += btnH + gap;
         }
 
@@ -352,10 +351,10 @@ public final class MapGuiOverlay {
             minusBtn.visible = true;
             plusBtn.visible = true;
             resetBtn.visible = true;
-            minusBtn.setDimensionsAndPosition(halfW, btnH, x, curY);
-            plusBtn.setDimensionsAndPosition(btnW - halfW - 2, btnH, x + halfW + 2, curY);
+            minusBtn.setRectangle(halfW, btnH, x, curY);
+            plusBtn.setRectangle(btnW - halfW - 2, btnH, x + halfW + 2, curY);
             curY += btnH + gap;
-            resetBtn.setDimensionsAndPosition(btnW, btnH, x, curY);
+            resetBtn.setRectangle(btnW, btnH, x, curY);
         } else if (minusBtn != null && plusBtn != null && resetBtn != null) {
             minusBtn.visible = false;
             plusBtn.visible = false;
@@ -387,11 +386,11 @@ public final class MapGuiOverlay {
     public static boolean onMouseScroll(double vertical) {
         if (!editMode || activeScreen == null)
             return false;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.currentScreen != activeScreen || mc.getWindow() == null)
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || MultiVersionCompat.getScreen(mc) != activeScreen || mc.getWindow() == null)
             return false;
-        double mouseX = mc.mouse.getX() * mc.getWindow().getScaledWidth() / Math.max(1, mc.getWindow().getWidth());
-        double mouseY = mc.mouse.getY() * mc.getWindow().getScaledHeight() / Math.max(1, mc.getWindow().getHeight());
+        double mouseX = mc.mouseHandler.xpos() * mc.getWindow().getGuiScaledWidth() / Math.max(1, mc.getWindow().getScreenWidth());
+        double mouseY = mc.mouseHandler.ypos() * mc.getWindow().getGuiScaledHeight() / Math.max(1, mc.getWindow().getScreenHeight());
         int top = panelY - DRAG_HEADER_HEIGHT - 4;
         if (mouseX >= panelX - 4 && mouseX <= panelX + panelW + 4
                 && mouseY >= top && mouseY <= panelY + panelH + 4) {
@@ -401,20 +400,20 @@ public final class MapGuiOverlay {
         return false;
     }
 
-    private static boolean hasBundleInScreen(HandledScreen<?> screen, boolean requireMap) {
-        if (screen == null || screen.getScreenHandler() == null)
+    private static boolean hasBundleInScreen(AbstractContainerScreen<?> screen, boolean requireMap) {
+        if (screen == null || screen.getMenu() == null)
             return false;
-        for (Slot slot : screen.getScreenHandler().slots) {
-            ItemStack st = slot.getStack();
+        for (Slot slot : screen.getMenu().slots) {
+            ItemStack st = slot.getItem();
             if (st.isEmpty())
                 continue;
-            BundleContentsComponent contents = st.get(DataComponentTypes.BUNDLE_CONTENTS);
+            BundleContents contents = st.get(DataComponents.BUNDLE_CONTENTS);
             if (contents == null)
                 continue;
             if (!requireMap)
                 return true;
-            for (ItemStack inner : contents.iterate()) {
-                if (inner.isOf(Items.FILLED_MAP))
+            for (ItemStack inner : MultiVersionCompat.bundleItemsList(contents)) {
+                if (inner.is(Items.FILLED_MAP))
                     return true;
             }
         }

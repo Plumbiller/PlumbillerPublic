@@ -1,14 +1,5 @@
 package com.Plumbiller.publicaddon.mapart;
 
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.item.map.MapState;
-import net.minecraft.text.Text;
-import net.minecraft.world.World;
-
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -17,6 +8,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 public final class MapRelationUtils {
     public record RelatedMapsData(int prefixLen, int suffixLen, List<Integer> slots) {
@@ -205,22 +204,22 @@ public final class MapRelationUtils {
     }
 
     public static boolean isMapArtWithCount(ItemStack stack, int count) {
-        return stack.getCount() == count && stack.isOf(Items.FILLED_MAP);
+        return stack.getCount() == count && stack.is(Items.FILLED_MAP);
     }
 
-    private static boolean differentLockedState(Boolean locked, ItemStack item, World world) {
+    private static boolean differentLockedState(Boolean locked, ItemStack item, Level world) {
         if (locked == null || world == null)
             return false;
-        MapIdComponent mapId = item.get(DataComponentTypes.MAP_ID);
+        MapId mapId = item.get(DataComponents.MAP_ID);
         if (mapId == null)
             return false;
-        MapState state = world.getMapState(mapId);
+        MapItemSavedData state = world.getMapData(mapId);
         return state != null && state.locked != locked;
     }
 
     private static List<Integer> getRelatedMapSlotsForBounds(List<ItemStack> slots, String sourceName,
             int prefixLen, int suffixLen, int originalPrefixLen, int originalSuffixLen,
-            int count, Boolean locked, World world,
+            int count, Boolean locked, Level world,
             List<Integer> relatedMapSlots, boolean rejectInvalidPos) {
         String sourcePosStr = simplifyPosStr(sourceName.substring(prefixLen, sourceName.length() - suffixLen));
         boolean sourcePosIs2d = sourcePosStr.indexOf(' ') != -1;
@@ -230,7 +229,7 @@ public final class MapRelationUtils {
 
         for (int i = 0; i < slots.size(); ++i) {
             ItemStack item = slots.get(i);
-            Text nameText = item.get(DataComponentTypes.CUSTOM_NAME);
+            Component nameText = item.get(DataComponents.CUSTOM_NAME);
             if (!isMapArtWithCount(item, count) || nameText == null)
                 continue;
             if (differentLockedState(locked, item, world))
@@ -271,7 +270,7 @@ public final class MapRelationUtils {
     }
 
     public static RelatedMapsData getRelatedMapsByName(List<ItemStack> slots, String sourceName,
-            int count, Boolean locked, World world) {
+            int count, Boolean locked, Level world) {
         List<Integer> relatedMapSlots = new ArrayList<>();
         if (sourceName == null)
             return new RelatedMapsData(-1, -1, relatedMapSlots);
@@ -285,7 +284,7 @@ public final class MapRelationUtils {
 
         for (int i = 0; i < slots.size(); ++i) {
             ItemStack item = slots.get(i);
-            Text nameText = item.get(DataComponentTypes.CUSTOM_NAME);
+            Component nameText = item.get(DataComponents.CUSTOM_NAME);
             if (nameText == null || !isMapArtWithCount(item, count))
                 continue;
             if (differentLockedState(locked, item, world))
@@ -387,14 +386,14 @@ public final class MapRelationUtils {
         return new RelatedMapsData(prefixLen, suffixLen, currentRelatedMapSlots);
     }
 
-    public static RelatedMapsData getRelatedMapsByName0(List<ItemStack> slots, World world) {
+    public static RelatedMapsData getRelatedMapsByName0(List<ItemStack> slots, Level world) {
         if (slots == null || slots.isEmpty())
             return new RelatedMapsData(-1, -1, new ArrayList<>());
-        Text nameText = slots.getFirst().get(DataComponentTypes.CUSTOM_NAME);
+        Component nameText = slots.getFirst().get(DataComponents.CUSTOM_NAME);
         String name = nameText == null ? null : nameText.getString();
         if (name == null)
             return new RelatedMapsData(-1, -1, new ArrayList<>());
-        MapState state = FilledMapItem.getMapState(slots.getFirst(), world);
+        MapItemSavedData state = MapItem.getSavedData(slots.getFirst(), world);
         Boolean locked = state == null ? null : state.locked;
         return getRelatedMapsByName(slots, name, slots.getFirst().getCount(), locked, world);
     }

@@ -3,6 +3,7 @@ package com.Plumbiller.publicaddon;
 import com.Plumbiller.publicaddon.commands.*;
 import com.Plumbiller.publicaddon.hud.*;
 import com.Plumbiller.publicaddon.modules.*;
+import com.Plumbiller.publicaddon.util.future.FutureItemRegistry;
 import com.Plumbiller.publicaddon.util.*;
 import com.mojang.logging.LogUtils;
 import meteordevelopment.meteorclient.addons.GithubRepo;
@@ -37,6 +38,8 @@ public class Main extends MeteorAddon {
         Modules.get().add(new Ignore());
         Modules.get().add(new MapartHelper());
         Modules.get().add(new PlumbillerChat());
+        Modules.get().add(new DisplayFutureItems());
+        FutureItemRegistry.ensureInitialized();
 
         Commands.add(new restrictedarea());
         Commands.add(new IgnoreCommand());

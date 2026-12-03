@@ -3,17 +3,6 @@ package com.Plumbiller.publicaddon.mapart.studio;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GridCell;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.decoration.ItemFrameEntity;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.map.MapState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.World;
-
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -21,6 +10,16 @@ import java.util.List;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import net.minecraft.world.phys.AABB;
 
 /**
  * Armed NxM mapart layout blueprint used by MapPlacementManager to auto-hang and rotate maps
@@ -125,7 +124,7 @@ public final class StudioBlueprint {
     public BlockPos getFramePos(int col, int row) {
         if (!anchored || topLeftFramePos == null)
             return null;
-        return topLeftFramePos.offset(rightDir, col).offset(downDir, row);
+        return topLeftFramePos.relative(rightDir, col).relative(downDir, row);
     }
 
     public void clearAnchor() {
@@ -146,13 +145,13 @@ public final class StudioBlueprint {
                 Direction fwd = (playerHorizFacing != null && playerHorizFacing.getAxis().isHorizontal())
                         ? playerHorizFacing
                         : Direction.NORTH;
-                yield new Direction[] { fwd.rotateYClockwise(), fwd.getOpposite() };
+                yield new Direction[] { fwd.getClockWise(), fwd.getOpposite() };
             }
             case DOWN -> {
                 Direction fwd = (playerHorizFacing != null && playerHorizFacing.getAxis().isHorizontal())
                         ? playerHorizFacing
                         : Direction.NORTH;
-                yield new Direction[] { fwd.rotateYClockwise(), fwd };
+                yield new Direction[] { fwd.getClockWise(), fwd };
             }
         };
     }
@@ -162,7 +161,7 @@ public final class StudioBlueprint {
         Direction[] axes = resolvePlaneAxes(facing, playerHorizFacing);
         this.rightDir = axes[0];
         this.downDir = axes[1];
-        this.topLeftFramePos = framePos.offset(rightDir, -col).offset(downDir, -row);
+        this.topLeftFramePos = framePos.relative(rightDir, -col).relative(downDir, -row);
         this.anchored = true;
     }
 
@@ -182,23 +181,23 @@ public final class StudioBlueprint {
      * Validates that the connected item-frame wall containing {@code refFramePos} has enough room and
      * item frames to fit every non-empty tile of this WxH blueprint before placing the first map.
      */
-    public CanvasValidationResult validateWallRoom(World world, BlockPos refFramePos, int anchorCol, int anchorRow,
+    public CanvasValidationResult validateWallRoom(Level world, BlockPos refFramePos, int anchorCol, int anchorRow,
             Direction facing, Direction playerHorizFacing) {
         Direction[] axes = resolvePlaneAxes(facing, playerHorizFacing);
         Direction rDir = axes[0];
         Direction dDir = axes[1];
-        BlockPos impliedTopLeft = refFramePos.offset(rDir, -anchorCol).offset(dDir, -anchorRow);
+        BlockPos impliedTopLeft = refFramePos.relative(rDir, -anchorCol).relative(dDir, -anchorRow);
 
         int scanRadius = Math.max(width, height) + 64;
-        Box searchBox = new Box(refFramePos).expand(scanRadius);
-        int planeCoord = refFramePos.getComponentAlongAxis(facing.getAxis());
-        List<ItemFrameEntity> planeFrames = world.getEntitiesByClass(ItemFrameEntity.class, searchBox,
-                f -> f.getFacing() == facing
-                        && f.getBlockPos().getComponentAlongAxis(facing.getAxis()) == planeCoord);
+        AABB searchBox = new AABB(refFramePos).inflate(scanRadius);
+        int planeCoord = refFramePos.get(facing.getAxis());
+        List<ItemFrame> planeFrames = world.getEntitiesOfClass(ItemFrame.class, searchBox,
+                f -> f.getNearestViewDirection() == facing
+                        && f.blockPosition().get(facing.getAxis()) == planeCoord);
 
         Set<BlockPos> allPlanePos = new HashSet<>();
-        for (ItemFrameEntity f : planeFrames) {
-            allPlanePos.add(f.getBlockPos());
+        for (ItemFrame f : planeFrames) {
+            allPlanePos.add(f.blockPosition());
         }
 
         // BFS connected component of the target wall canvas (8-connected so 1 missing inner frame still stays in-wall)
@@ -214,7 +213,7 @@ public final class StudioBlueprint {
                 for (int dr = -1; dr <= 1; ++dr) {
                     if (dc == 0 && dr == 0)
                         continue;
-                    BlockPos nb = cur.offset(rDir, dc).offset(dDir, dr);
+                    BlockPos nb = cur.relative(rDir, dc).relative(dDir, dr);
                     if (allPlanePos.contains(nb) && component.add(nb)) {
                         queue.add(nb);
                     }
@@ -238,7 +237,7 @@ public final class StudioBlueprint {
         // If the connected wall matches or is smaller than the blueprint dimensions and anchor is (0,0),
         // align impliedTopLeft to the wall's top-left so warnings/fits frame the exact existing wall cleanly.
         if (anchorCol == 0 && anchorRow == 0 && wallW <= width && wallH <= height && !component.isEmpty()) {
-            BlockPos wallTopLeft = refFramePos.offset(rDir, minH).offset(dDir, minV);
+            BlockPos wallTopLeft = refFramePos.relative(rDir, minH).relative(dDir, minV);
             impliedTopLeft = wallTopLeft;
         }
 
@@ -247,14 +246,14 @@ public final class StudioBlueprint {
             for (int c = 0; c < width; ++c) {
                 if (grid[r][c] == null)
                     continue;
-                BlockPos targetPos = impliedTopLeft.offset(rDir, c).offset(dDir, r);
+                BlockPos targetPos = impliedTopLeft.relative(rDir, c).relative(dDir, r);
                 if (!component.contains(targetPos)) {
                     missing.add(targetPos);
                 }
             }
         }
 
-        BlockPos endCorner = impliedTopLeft.offset(rDir, Math.max(0, width - 1)).offset(dDir, Math.max(0, height - 1));
+        BlockPos endCorner = impliedTopLeft.relative(rDir, Math.max(0, width - 1)).relative(dDir, Math.max(0, height - 1));
         BlockPos areaMin = new BlockPos(
                 Math.min(impliedTopLeft.getX(), endCorner.getX()),
                 Math.min(impliedTopLeft.getY(), endCorner.getY()),
@@ -285,9 +284,9 @@ public final class StudioBlueprint {
     }
 
     private static int projectAxis(BlockPos delta, Direction dir) {
-        return delta.getX() * dir.getOffsetX()
-                + delta.getY() * dir.getOffsetY()
-                + delta.getZ() * dir.getOffsetZ();
+        return delta.getX() * dir.getStepX()
+                + delta.getY() * dir.getStepY()
+                + delta.getZ() * dir.getStepZ();
     }
 
     public boolean containsUuid(UUID uuid) {
@@ -333,10 +332,10 @@ public final class StudioBlueprint {
         return list;
     }
 
-    public boolean isPlaneFrame(ItemFrameEntity ife) {
-        if (!anchored || ife == null || ife.getFacing() != wallFacing)
+    public boolean isPlaneFrame(ItemFrame ife) {
+        if (!anchored || ife == null || ife.getNearestViewDirection() != wallFacing)
             return false;
-        BlockPos bp = ife.getBlockPos();
+        BlockPos bp = ife.blockPosition();
         return switch (wallFacing.getAxis()) {
             case X -> bp.getX() == topLeftFramePos.getX();
             case Y -> bp.getY() == topLeftFramePos.getY();
@@ -344,19 +343,19 @@ public final class StudioBlueprint {
         };
     }
 
-    public int countHungInWorld(MinecraftClient mc) {
-        if (!anchored || mc == null || mc.world == null)
+    public int countHungInWorld(Minecraft mc) {
+        if (!anchored || mc == null || mc.level == null)
             return 0;
         int hung = 0;
         BlockPos end = getFramePos(width - 1, height - 1);
-        Box box = new Box(
+        AABB box = new AABB(
                 Math.min(topLeftFramePos.getX(), end.getX()) - 1,
                 Math.min(topLeftFramePos.getY(), end.getY()) - 1,
                 Math.min(topLeftFramePos.getZ(), end.getZ()) - 1,
                 Math.max(topLeftFramePos.getX(), end.getX()) + 2,
                 Math.max(topLeftFramePos.getY(), end.getY()) + 2,
                 Math.max(topLeftFramePos.getZ(), end.getZ()) + 2);
-        List<ItemFrameEntity> frames = mc.world.getEntitiesByClass(ItemFrameEntity.class, box,
+        List<ItemFrame> frames = mc.level.getEntitiesOfClass(ItemFrame.class, box,
                 this::isPlaneFrame);
         for (int r = 0; r < height; ++r) {
             for (int c = 0; c < width; ++c) {
@@ -364,13 +363,13 @@ public final class StudioBlueprint {
                 if (expected == null)
                     continue;
                 BlockPos targetPos = getFramePos(c, r);
-                for (ItemFrameEntity ife : frames) {
-                    if (!ife.getBlockPos().equals(targetPos))
+                for (ItemFrame ife : frames) {
+                    if (!ife.blockPosition().equals(targetPos))
                         continue;
-                    ItemStack stack = ife.getHeldItemStack();
-                    if (!stack.isOf(Items.FILLED_MAP))
+                    ItemStack stack = ife.getItem();
+                    if (!stack.is(Items.FILLED_MAP))
                         continue;
-                    MapState st = FilledMapItem.getMapState(stack, mc.world);
+                    MapItemSavedData st = MapItem.getSavedData(stack, mc.level);
                     UUID actual = st == null ? null : MapGroupUtils.getIdForMapState(st, false);
                     if (matchesCell(expected, actual)) {
                         ++hung;

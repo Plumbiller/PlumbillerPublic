@@ -1,89 +1,68 @@
-# Multi-Version Build Guide
+# Multi-Version Build & Compatibility Guide
 
-This project is configured to build for multiple Minecraft versions (1.21.4 through 1.21.11) using a single codebase. This is achieved through dynamic Gradle configuration and a compatibility utility class.
+This project uses **Official Mojang Names** (`officialMojangMappings()` on `1.21.11` via `net.fabricmc.fabric-loom-remap`, and unobfuscated Mojang names on `26.1.2+` via `net.fabricmc.fabric-loom`) together with clean source-set compatibility buckets.
 
-## Building the Mod
+Pre-1.21.11 versions are no longer supported.
 
-### Build All Versions
-To build the mod for **all** supported Minecraft versions at once, run the following command in your terminal:
+## Supported Minecraft Versions
 
-**Windows:**
+| Minecraft | Meteor Client | Compat Directories | Java Bytecode Target | Loom Plugin |
+| --- | --- | --- | --- | --- |
+| `1.21.11` *(default)* | `1.21.11-SNAPSHOT` | `v1_21_11` | Java 21 | `net.fabricmc.fabric-loom-remap` |
+| `26.1.2` | `26.1.2-SNAPSHOT` | `v26_base`, `v26_2_pre3`, `v26_1_2` | Java 25 | `net.fabricmc.fabric-loom` |
+| `26.2` | `26.2-SNAPSHOT` | `v26_base`, `v26_2_pre3`, `v26_hud`, `v26_2` | Java 25 | `net.fabricmc.fabric-loom` |
+| `26.3` | `26.3-SNAPSHOT` | `v26_base`, `v26_hud`, `v26_3` | Java 25 | `net.fabricmc.fabric-loom` |
+
+> **Java Requirement:** Gradle 9.8.1 + Fabric Loom 1.19.7 + `26.x` targets require **JDK 25** to run Gradle and compile `26.x` targets (while `1.21.11` uses Java 21 toolchains).
+
+## Building
+
+### Build the default target (`1.21.11`)
 ```powershell
-.\gradlew buildAll
+.\gradlew.bat build
 ```
+Output JAR: `build/libs/`
 
-**Linux/macOS:**
-```bash
-./gradlew buildAll
-```
-
-This task will sequentially build the mod for each defined version to ensure stability.
-
-### Build a Specific Version
-You can also build a specific version using the generated convenience tasks. This is much easier than manually passing parameters.
-
-For example, to build only for **1.21.11**:
+### Build a specific Minecraft version
 ```powershell
-.\gradlew build_v1.21.11
+.\gradlew.bat build_v1.21.11
+.\gradlew.bat build_v26.1.2
+.\gradlew.bat build_v26.2
+.\gradlew.bat build_v26.3
 ```
+*(In PowerShell, if you pass `-PmcVer=...` directly instead of using a `build_v*` task, wrap `-PmcVer=26.3` in quotes so PowerShell does not split on `.`.)*
 
-Or for **1.21.4**:
+### Build all supported versions at once
 ```powershell
-.\gradlew build_v1.21.4
+.\gradlew.bat buildAll
+```
+Outputs per-version JARs into `build/versions/<mc>/libs/`.
+
+### Deploy & back up all versions
+```cmd
+DeployAllVersions.bat <mod_version>
 ```
 
-These tasks automatically set the correct `mcVer`, `yarnVer`, and `meteorVer` for you.
+## Architecture
 
-If you run the regular
-```powershell
-.\gradlew build
-```
-the output artifact (JAR file) will be built for 1.21.7 version which is the main one supported, and it'll be found in 
-`build/libs`
+1. **Shared Code (`src/main/`)**:
+   - Written directly against Mojang names (`GuiGraphics`, `Identifier`, `Component`, `ItemStack`, etc.).
+   - Calls version-safe helpers in `MultiVersionCompat`, `CompatGraphics`, `CompatScreen`, `CompatKeyHandler`, `CompatCommand`, and `FutureItemsCompat`.
+   - Zero Yarn mapping checks and zero reflection-based cross-version adapters.
 
-## Output Artifacts
+2. **Compat Buckets (`src/compat/v1_21_11` and `src/compat/v26`)**:
+   - `CompatGraphics`: wraps `GuiGraphics` (`1.21.11`) vs `GuiGraphicsExtractor` (`26.x`).
+   - `CompatScreen`: abstracts `keyPressed` / `charTyped` / `mouseClicked` / `mouseReleased` / `mouseScrolled` / `mouseDragged` input event records (`KeyEvent`, `CharacterEvent`, `MouseButtonEvent`).
+   - `CompatKeyHandler`: abstracts `InputConstants.isKeyDown(...)` window parameter vs parameterless overload.
+   - `CompatCommand`: bridges `SharedSuggestionProvider` (`1.21.11`) vs `ClientSuggestionProvider` (`26.x`).
+   - `VersionCompat`: abstracts `Screen` access (`mc.screen` vs `mc.gui.screen()`), `Hud` titles & visibility (`mc.gui` vs `mc.gui.hud`), `BundleContents` / `ItemContainerContents`, `ContainerInput` vs `ClickType`, `MultiPlayerGameMode.interact(...)`, and `EditBox` input filtering.
+   - `FutureItemsCompat`: abstracts `LayerRenderState` / `BakedQuad` / `ItemQuads` / `RenderTypes` for diff-only Future Items rendering.
+   - Bucket mixins (`src/compat/<bucket>/java/.../mixin/` and `plumbiller.compat.mixins.json`): handles Screen/GuiGraphics/Interaction mixin signature differences between `1.21.11` and `26.x`.
 
-The build artifacts (JAR files) for each version are stored in separate directories to avoid conflicts:
+## Adding Future Minecraft Versions (`26.4+`)
 
-`build/versions/<minecraft_version>/libs/`
-
-For example:
-- `build/versions/1.21.4/libs/PlumbillerPublic-1.21.4-0.0.6.jar`
-- `build/versions/1.21.11/libs/PlumbillerPublic-1.21.11-0.0.6.jar`
-
-## Adding New Minecraft Versions
-
-To add support for a new Minecraft version:
-
-1.  Open `build.gradle.kts`.
-2.  Locate the `targets` map:
-    ```kotlin
-    val targets = mapOf(
-        "1.21.4" to "1.21.4+build.8",
-        // ...
-        "1.21.11" to "1.21.11+build.1"
-    )
-    ```
-3.  Add the new Minecraft version and its corresponding Yarn mapping version to the map.
-4.  Ensure `gradle/libs.versions.toml` has a compatible `loom` version (currently `1.14-SNAPSHOT` to support newer versions).
-
-## Code Compatibility (`MultiVersionCompat`)
-
-Since different Minecraft versions have different obfuscated names or API changes (e.g., `getWorld` vs `getEntityWorld`), this project uses a utility class `com.Plumbiller.publicaddon.util.MultiVersionCompat`. IF you are planning to add something similar to your own mod:
-
-**Do not call these methods directly:**
-- `GameProfile.getName()`
-- `GameProfile.getId()`
-- `Entity.getWorld()`
-
-**Instead, use:**
-- `MultiVersionCompat.getProfileName(profile)`
-- `MultiVersionCompat.getProfileId(profile)`
-- `MultiVersionCompat.getEntityWorld(entity)`
-
-This class uses reflection to dynamically find the correct method at runtime, ensuring the same JAR works (logic-wise) or at least compiles for the target environment, although strict compilation checks per version are handled by the build script.
-
-## Troubleshooting
-
--   **"Mod was built with a newer version of Loom":** Ensure `gradle/libs.versions.toml` uses a Loom version compatible with the newest Minecraft version you are targeting.
--   **Runtime Crashes (MethodNotFound):** If the mod crashes claiming a method is missing (e.g., `getWorld`), ensure you are using `MultiVersionCompat` for that call. The utility is designed to check for multiple method names (Intermediary, hashed, named) to prevent this.
+Unless an upstream Minecraft or Meteor API breaks:
+1. Add the new version entry to `targets` in `build.gradle.kts` (e.g. `"26.4" to TargetConfig("26.4", "26.4-SNAPSHOT", listOf("v26_base", "v26_hud", "v26_3"), 25, false, toMinecraftCompat("26.4"))`).
+2. Add `<version>` to `VERSIONS` in `DeployAllVersions.bat`.
+3. Update this table and run `.\gradlew.bat buildAll`.
+4. Meanwhile, older clients running on `1.21.11`–`26.3` automatically check Mojang's `version_manifest_v2.json` and download only the asset **diff** for newer items/blocks when connecting to newer servers.

@@ -1,14 +1,13 @@
 package com.Plumbiller.publicaddon.mapart;
 
-import net.minecraft.block.MapColor;
-import net.minecraft.block.MapColor.Brightness;
-import net.minecraft.item.map.MapState;
-
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.stream.IntStream;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.MapColor.Brightness;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 public final class MapColorUtils {
     public enum Palette {
@@ -29,7 +28,7 @@ public final class MapColorUtils {
             boolean noobline) {
     }
 
-    private static final WeakHashMap<MapState, Boolean> semiTransparentMaps = new WeakHashMap<>();
+    private static final WeakHashMap<MapItemSavedData, Boolean> semiTransparentMaps = new WeakHashMap<>();
     private static final HashSet<Byte> transparentColors = new HashSet<>();
     private static final HashSet<Byte> waterColors = new HashSet<>();
     private static final HashSet<Byte> carpetColors = new HashSet<>();
@@ -42,36 +41,36 @@ public final class MapColorUtils {
 
     static {
         for (int i = 0; i < 64; ++i) {
-            MapColor color = MapColor.get(i);
+            MapColor color = MapColor.byId(i);
             if (color == null)
                 continue;
-            if (color.id == MapColor.CLEAR.id) {
-                transparentColors.add(color.getRenderColorByte(Brightness.LOW));
-                transparentColors.add(color.getRenderColorByte(Brightness.NORMAL));
-                transparentColors.add(color.getRenderColorByte(Brightness.HIGH));
-                pistonColors.add(color.getRenderColorByte(Brightness.LOW));
+            if (color.id == MapColor.NONE.id) {
+                transparentColors.add(color.getPackedId(Brightness.LOW));
+                transparentColors.add(color.getPackedId(Brightness.NORMAL));
+                transparentColors.add(color.getPackedId(Brightness.HIGH));
+                pistonColors.add(color.getPackedId(Brightness.LOW));
             }
-            if (color.id == MapColor.WATER_BLUE.id) {
-                waterColors.add(color.getRenderColorByte(Brightness.LOW));
-                waterColors.add(color.getRenderColorByte(Brightness.NORMAL));
-                waterColors.add(color.getRenderColorByte(Brightness.HIGH));
-                pistonColors.add(color.getRenderColorByte(Brightness.HIGH));
+            if (color.id == MapColor.WATER.id) {
+                waterColors.add(color.getPackedId(Brightness.LOW));
+                waterColors.add(color.getPackedId(Brightness.NORMAL));
+                waterColors.add(color.getPackedId(Brightness.HIGH));
+                pistonColors.add(color.getPackedId(Brightness.HIGH));
                 continue;
             }
             if (isCarpetColor(color)) {
-                carpetColors.add(color.getRenderColorByte(Brightness.LOW));
-                carpetColors.add(color.getRenderColorByte(Brightness.NORMAL));
-                carpetColors.add(color.getRenderColorByte(Brightness.HIGH));
+                carpetColors.add(color.getPackedId(Brightness.LOW));
+                carpetColors.add(color.getPackedId(Brightness.NORMAL));
+                carpetColors.add(color.getPackedId(Brightness.HIGH));
             }
             if (isPistonClearableColor(color)) {
-                pistonColors.add(color.getRenderColorByte(Brightness.NORMAL));
-                pistonNooblineColors.add(color.getRenderColorByte(Brightness.HIGH));
+                pistonColors.add(color.getPackedId(Brightness.NORMAL));
+                pistonNooblineColors.add(color.getPackedId(Brightness.HIGH));
             }
-            northLower.add(color.getRenderColorByte(Brightness.HIGH));
-            northHigher.add(color.getRenderColorByte(Brightness.LOW));
+            northLower.add(color.getPackedId(Brightness.HIGH));
+            northHigher.add(color.getPackedId(Brightness.LOW));
         }
 
-        MapState emptyState = MapState.of((byte) 0, true, null);
+        MapItemSavedData emptyState = MapItemSavedData.createForClient((byte) 0, true, null);
         emptyState.colors = new byte[128 * 128];
         FULLY_TRANSPARENT_COLORS_ID = MapGroupUtils.getIdForMapState(emptyState);
     }
@@ -92,13 +91,13 @@ public final class MapColorUtils {
         return trans && notTrans;
     }
 
-    public static boolean isSemiTransparent(MapState state) {
+    public static boolean isSemiTransparent(MapItemSavedData state) {
         if (state == null || state.colors == null)
             return false;
         return semiTransparentMaps.computeIfAbsent(state, s -> isSemiTransparent(s.colors));
     }
 
-    public static void imageChanged(MapState state) {
+    public static void imageChanged(MapItemSavedData state) {
         if (state != null)
             semiTransparentMaps.remove(state);
     }

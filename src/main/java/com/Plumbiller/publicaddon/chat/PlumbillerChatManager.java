@@ -5,28 +5,26 @@ import com.Plumbiller.publicaddon.modules.Ignore;
 import com.Plumbiller.publicaddon.modules.PlumbillerChat;
 import com.Plumbiller.publicaddon.ui.PlumbillerChatScreen;
 import com.Plumbiller.publicaddon.ui.PlumbillerChatSetupScreen;
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.google.gson.*;
 import meteordevelopment.meteorclient.MeteorClient;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.player.ChatUtils;
 import meteordevelopment.orbit.EventHandler;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ServerInfo;
-import net.minecraft.client.sound.PositionedSoundInstance;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import org.lwjgl.BufferUtils;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.DoubleBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.PrivateKey;
@@ -285,14 +283,14 @@ public final class PlumbillerChatManager {
 
     public static void openChatOrSetup(PlumbillerChat mod) {
         init();
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
         PlumbillerChat resolved = mod != null ? mod : getModule();
-        mc.send(() -> {
+        mc.schedule(() -> {
             if (isConfigured()) {
-                mc.setScreen(new PlumbillerChatScreen(resolved));
+                MultiVersionCompat.setScreen(mc, new PlumbillerChatScreen(resolved));
             } else {
-                mc.setScreen(new PlumbillerChatSetupScreen(resolved));
+                MultiVersionCompat.setScreen(mc, new PlumbillerChatSetupScreen(resolved));
             }
         });
     }
@@ -309,7 +307,7 @@ public final class PlumbillerChatManager {
         init();
         if (keygenPhase != KeygenPhase.IDLE) return;
 
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
 
         PlumbillerChat resolved = mod != null ? mod : getModule();
@@ -319,14 +317,14 @@ public final class PlumbillerChatManager {
         entropyCollector = new ChatCrypto.EntropyCollector();
         prevCursorX = Double.NaN;
         prevCursorY = Double.NaN;
-        prevYaw = mc.player != null ? mc.player.getYaw() : Float.NaN;
-        prevPitch = mc.player != null ? mc.player.getPitch() : Float.NaN;
+        prevYaw = mc.player != null ? mc.player.getYRot() : Float.NaN;
+        prevPitch = mc.player != null ? mc.player.getXRot() : Float.NaN;
         keygenSpinnerTick = 0;
         lastTitlePushMs = 0L;
         keygenPhase = KeygenPhase.COLLECTING_ENTROPY;
 
-        mc.send(() -> {
-            mc.setScreen(null);
+        mc.schedule(() -> {
+            MultiVersionCompat.setScreen(mc, null);
             pushKeygenTitle(mc, 0, "Collecting mouse randomness (0/" + keygenTargetSamples + ")");
         });
     }
@@ -335,16 +333,14 @@ public final class PlumbillerChatManager {
     private void onClientTick(TickEvent.Post event) {
         if (keygenPhase == KeygenPhase.IDLE) return;
 
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.getWindow() == null) return;
 
         if (keygenPhase == KeygenPhase.COLLECTING_ENTROPY) {
-            long win = mc.getWindow().getHandle();
-            DoubleBuffer xb = BufferUtils.createDoubleBuffer(1);
-            DoubleBuffer yb = BufferUtils.createDoubleBuffer(1);
-            GLFW.glfwGetCursorPos(win, xb, yb);
-            double cx = xb.get(0);
-            double cy = yb.get(0);
+            double[] cursor = new double[2];
+            MultiVersionCompat.getCursorPos(cursor);
+            double cx = cursor[0];
+            double cy = cursor[1];
 
             if (Double.isNaN(prevCursorX)) {
                 prevCursorX = cx;
@@ -358,8 +354,8 @@ public final class PlumbillerChatManager {
             float yawDelta = 0f;
             float pitchDelta = 0f;
             if (mc.player != null) {
-                float y = mc.player.getYaw();
-                float p = mc.player.getPitch();
+                float y = mc.player.getYRot();
+                float p = mc.player.getXRot();
                 if (!Float.isNaN(prevYaw)) {
                     yawDelta = y - prevYaw;
                     pitchDelta = p - prevPitch;
@@ -410,7 +406,7 @@ public final class PlumbillerChatManager {
         final ChatCrypto.EntropyCollector collector = entropyCollector;
 
         CompletableFuture.runAsync(() -> {
-            MinecraftClient mc = MinecraftClient.getInstance();
+            Minecraft mc = Minecraft.getInstance();
             try {
                 KeyPair kp = ChatCrypto.generateRsaKeyPair(bits, collector.buildSeededRandom());
                 keygenPhase = KeygenPhase.REGISTERING;
@@ -424,11 +420,12 @@ public final class PlumbillerChatManager {
                     keygenPhase = KeygenPhase.IDLE;
                     if (mc != null) {
                         mc.execute(() -> {
-                            mc.inGameHud.setTitleTicks(5, 60, 15);
-                            mc.inGameHud.setTitle(Text.literal("RSA Keygen / Registration Failed").formatted(Formatting.RED));
-                            mc.inGameHud.setSubtitle(Text.literal(regResult.message).formatted(Formatting.GRAY));
+                            MultiVersionCompat.showTitle(mc,
+                                    Component.literal("RSA Keygen / Registration Failed").withStyle(ChatFormatting.RED),
+                                    Component.literal(regResult.message).withStyle(ChatFormatting.GRAY),
+                                    5, 60, 15);
                             ChatUtils.error("PlumbillerChat setup failed: %s", regResult.message);
-                            mc.setScreen(new PlumbillerChatSetupScreen(getModule()));
+                            MultiVersionCompat.setScreen(mc, new PlumbillerChatSetupScreen(getModule()));
                         });
                     }
                     return;
@@ -455,15 +452,16 @@ public final class PlumbillerChatManager {
 
                 if (mc != null) {
                     mc.execute(() -> {
-                        mc.inGameHud.setTitleTicks(5, 35, 10);
-                        mc.inGameHud.setTitle(Text.literal("PlumbillerChat Ready!").formatted(Formatting.GREEN));
-                        mc.inGameHud.setSubtitle(Text.literal(buildProgressBar(100) + " 100% - Keys saved!").formatted(Formatting.AQUA));
+                        MultiVersionCompat.showTitle(mc,
+                                Component.literal("PlumbillerChat Ready!").withStyle(ChatFormatting.GREEN),
+                                Component.literal(buildProgressBar(100) + " 100% - Keys saved!").withStyle(ChatFormatting.AQUA),
+                                5, 35, 10);
                         if (mc.getSoundManager() != null) {
-                            mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 1.1f));
+                            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.1f));
                         }
                         ChatUtils.info("PlumbillerChat configured as (highlight)%s(default) (Fingerprint: (highlight)%s(default))",
                                 newId.username, ChatCrypto.formatSafetyNumber(newId.fingerprint));
-                        mc.setScreen(new PlumbillerChatScreen(getModule()));
+                        MultiVersionCompat.setScreen(mc, new PlumbillerChatScreen(getModule()));
                     });
                 }
             } catch (Exception e) {
@@ -471,9 +469,10 @@ public final class PlumbillerChatManager {
                 keygenPhase = KeygenPhase.IDLE;
                 if (mc != null) {
                     mc.execute(() -> {
-                        mc.inGameHud.setTitleTicks(5, 60, 15);
-                        mc.inGameHud.setTitle(Text.literal("RSA Key Generation Error").formatted(Formatting.RED));
-                        mc.inGameHud.setSubtitle(Text.literal(String.valueOf(e.getMessage())).formatted(Formatting.GRAY));
+                        MultiVersionCompat.showTitle(mc,
+                                Component.literal("RSA Key Generation Error").withStyle(ChatFormatting.RED),
+                                Component.literal(String.valueOf(e.getMessage())).withStyle(ChatFormatting.GRAY),
+                                5, 60, 15);
                         ChatUtils.error("RSA keygen error: %s", e.getMessage());
                     });
                 }
@@ -481,13 +480,14 @@ public final class PlumbillerChatManager {
         });
     }
 
-    private static void pushKeygenTitle(MinecraftClient mc, int pct, String status) {
-        if (mc == null || mc.inGameHud == null) return;
-        mc.inGameHud.setTitleTicks(0, 25, 10);
-        mc.inGameHud.setTitle(Text.literal("Generating RSA keys. Move your mouse to generate randomness")
-                .formatted(Formatting.GOLD));
-        mc.inGameHud.setSubtitle(Text.literal(buildProgressBar(pct) + " " + status)
-                .formatted(Formatting.AQUA));
+    private static void pushKeygenTitle(Minecraft mc, int pct, String status) {
+        if (mc == null || mc.gui == null) return;
+        MultiVersionCompat.showTitle(mc,
+                Component.literal("Generating RSA keys. Move your mouse to generate randomness")
+                        .withStyle(ChatFormatting.GOLD),
+                Component.literal(buildProgressBar(pct) + " " + status)
+                        .withStyle(ChatFormatting.AQUA),
+                0, 25, 10);
     }
 
     private static String buildProgressBar(int pct) {
@@ -652,7 +652,7 @@ public final class PlumbillerChatManager {
                         prev.keyChangedWarning = true;
                         keyStoreDirty = true;
                         String uname = u.username;
-                        MinecraftClient mc = MinecraftClient.getInstance();
+                        Minecraft mc = Minecraft.getInstance();
                         if (mc != null) {
                             mc.execute(() -> ChatUtils.warning(
                                     "[PlumbillerChat] Security Notice: %s's RSA public key changed! Verify fingerprint in profile.",
@@ -894,9 +894,9 @@ public final class PlumbillerChatManager {
             chat.messages.sort(Comparator.comparingLong(m -> m.timestamp));
             chat.lastActivity = Math.max(chat.lastActivity, msg.timestamp);
 
-            MinecraftClient mc = MinecraftClient.getInstance();
+            Minecraft mc = Minecraft.getInstance();
             boolean screenOpenAndViewingThis = mc != null
-                    && mc.currentScreen instanceof PlumbillerChatScreen
+                    && MultiVersionCompat.getScreen(mc) instanceof PlumbillerChatScreen
                     && Objects.equals(activeChatId, msg.chatId);
 
             if (!msg.fromMe && !screenOpenAndViewingThis) {
@@ -1617,7 +1617,7 @@ public final class PlumbillerChatManager {
     // =========================================================================
 
     private static void alertIncomingMessage(ChatStorage.StoredMessage msg) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         PlumbillerChat mod = getModule();
         if (mc == null || mod == null) return;
         if (mod.presenceState.get() == PlumbillerChat.PresenceState.DND) return;
@@ -1635,12 +1635,12 @@ public final class PlumbillerChatManager {
                     ChatUtils.info("[PlumbillerChat] (highlight)%s(default): %s", msg.sender, snippet);
                 }
             }
-            if (mod.soundNotifications.get() && mc.world != null) {
-                mc.world.playSound(
+            if (mod.soundNotifications.get() && mc.level != null) {
+                mc.level.playSound(
                         mc.player,
-                        mc.player.getBlockPos(),
-                        SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP,
-                        SoundCategory.PLAYERS,
+                        mc.player.blockPosition(),
+                        SoundEvents.EXPERIENCE_ORB_PICKUP,
+                        SoundSource.PLAYERS,
                         mod.soundVolume.get().floatValue(),
                         mod.soundPitch.get().floatValue()
                 );
@@ -1649,7 +1649,7 @@ public final class PlumbillerChatManager {
     }
 
     private static void alertFriendRequest(String fromUser) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         PlumbillerChat mod = getModule();
         if (mc == null || mod == null) return;
         if (mod.presenceState.get() == PlumbillerChat.PresenceState.DND) return;
@@ -1659,12 +1659,12 @@ public final class PlumbillerChatManager {
             if (mod.friendRequestAlerts.get()) {
                 ChatUtils.info("[PlumbillerChat] New friend request from (highlight)%s(default)! Open PlumbillerChat to accept.", fromUser);
             }
-            if (mod.soundNotifications.get() && mc.world != null) {
-                mc.world.playSound(
+            if (mod.soundNotifications.get() && mc.level != null) {
+                mc.level.playSound(
                         mc.player,
-                        mc.player.getBlockPos(),
-                        SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(),
-                        SoundCategory.PLAYERS,
+                        mc.player.blockPosition(),
+                        SoundEvents.NOTE_BLOCK_CHIME.value(),
+                        SoundSource.PLAYERS,
                         mod.soundVolume.get().floatValue(),
                         mod.soundPitch.get().floatValue()
                 );
@@ -1673,17 +1673,19 @@ public final class PlumbillerChatManager {
     }
 
     private static String resolveCurrentServerLabel(PlumbillerChat mod) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null) return null;
-        if (mc.isIntegratedServerRunning()) {
+        if (mc.hasSingleplayerServer()) {
             if (mod != null && mod.hideSingleplayerWorld.get()) {
                 return "Singleplayer";
             }
-            return mc.getServer() != null ? "Singleplayer (" + mc.getServer().getSaveProperties().getLevelName() + ")" : "Singleplayer";
+            return mc.getSingleplayerServer() != null
+                    ? "Singleplayer (" + MultiVersionCompat.getSingleplayerWorldName(mc) + ")"
+                    : "Singleplayer";
         }
-        ServerInfo entry = mc.getCurrentServerEntry();
-        if (entry != null && entry.address != null && !entry.address.isBlank()) {
-            return entry.address;
+        ServerData entry = mc.getCurrentServer();
+        if (entry != null && entry.ip != null && !entry.ip.isBlank()) {
+            return entry.ip;
         }
         return null;
     }

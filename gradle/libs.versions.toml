@@ -1,22 +1,16 @@
 [versions]
-mod-version = "0.0.3"
+mod-version = "1.2.1"
 
-minecraft = "1.21.7"
-yarn-mappings = "1.21.7+build.8"
-fabric-loader = "0.16.14"
-
-loom = "1.14-SNAPSHOT"
-
-meteor = "1.21.7-SNAPSHOT"
-
+minecraft = "1.21.11"
+fabric-loader = "0.19.5"
+loom = "1.19.7"
+meteor = "1.21.11-SNAPSHOT"
 
 [libraries]
 minecraft = { module = "com.mojang:minecraft", version.ref = "minecraft" }
-yarn = { module = "net.fabricmc:yarn", version.ref = "yarn-mappings" }
 fabric-loader = { module = "net.fabricmc:fabric-loader", version.ref = "fabric-loader" }
-
 meteor-client = { module = "meteordevelopment:meteor-client", version.ref = "meteor" }
 
-
 [plugins]
-fabric-loom = { id = "fabric-loom", version.ref = "loom" }
+fabric-loom-remap = { id = "net.fabricmc.fabric-loom-remap", version.ref = "loom" }
+fabric-loom = { id = "net.fabricmc.fabric-loom", version.ref = "loom" }

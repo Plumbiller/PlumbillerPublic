@@ -15,11 +15,6 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioSession;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.text.Text;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -27,6 +22,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import com.Plumbiller.publicaddon.compat.CompatGraphics;
 
 /**
  * Left sidebar of MapArt Studio: searchable/filterable map browser, .group manager, and walls/server cache sources.
@@ -336,7 +334,7 @@ public final class BrowserPanel {
         return hoveredHint;
     }
 
-    public void render(DrawContext ctx, MinecraftClient mc, TextRenderer tr, int mouseX, int mouseY,
+    public void render(CompatGraphics ctx, Minecraft mc, Font tr, int mouseX, int mouseY,
             StudioMapEntry activeEntry, int searchFieldYOffset) {
         hitRects.clear();
         hoveredEntry = null;
@@ -382,7 +380,7 @@ public final class BrowserPanel {
         }
     }
 
-    private int renderMapFilters(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int pad, int curY) {
+    private int renderMapFilters(CompatGraphics ctx, Font tr, int mouseX, int mouseY, int pad, int curY) {
         int innerW = w - pad * 2;
         int third = (innerW - 4) / 3;
 
@@ -452,12 +450,12 @@ public final class BrowserPanel {
         return curY + 2;
     }
 
-    private void renderMapsScrollArea(DrawContext ctx, MinecraftClient mc, TextRenderer tr, int mouseX, int mouseY,
+    private void renderMapsScrollArea(CompatGraphics ctx, Minecraft mc, Font tr, int mouseX, int mouseY,
             int top, int bottom, StudioMapEntry activeEntry) {
         if (bottom <= top)
             return;
         if (loading && catalog == null) {
-            ctx.drawText(tr, "Loading world & caches...", x + 8, top + 10, 0xFF38BDF8, false);
+            ctx.drawString(tr, "Loading world & caches...", x + 8, top + 10, 0xFF38BDF8, false);
             contentHeight = 0;
             return;
         }
@@ -475,7 +473,7 @@ public final class BrowserPanel {
         renderScrollbar(ctx, top, bottom);
     }
 
-    private int renderFlatGrid(DrawContext ctx, MinecraftClient mc, TextRenderer tr, int mouseX, int mouseY,
+    private int renderFlatGrid(CompatGraphics ctx, Minecraft mc, Font tr, int mouseX, int mouseY,
             int listX, int listW, int top, int bottom, StudioMapEntry activeEntry) {
         int cols = Math.max(2, listW / 54);
         int gap = 4;
@@ -498,7 +496,7 @@ public final class BrowserPanel {
         return totalH;
     }
 
-    private int renderClusteredGrid(DrawContext ctx, MinecraftClient mc, TextRenderer tr, int mouseX, int mouseY,
+    private int renderClusteredGrid(CompatGraphics ctx, Minecraft mc, Font tr, int mouseX, int mouseY,
             int listX, int listW, int top, int bottom, StudioMapEntry activeEntry) {
         Set<UUID> visibleSet = new LinkedHashSet<>();
         for (StudioMapEntry e : filteredEntries) {
@@ -532,7 +530,7 @@ public final class BrowserPanel {
                 int fillW = 30;
                 String label = arrow + trimToWidth(tr, cluster.title(), listW - selW - fillW - 14)
                         + " (" + members.size() + ")";
-                ctx.drawText(tr, label, listX + 3, hdrY + 4, 0xFFE2E8F0, false);
+                ctx.drawString(tr, label, listX + 3, hdrY + 4, 0xFFE2E8F0, false);
 
                 // Quick [Sel] and [Grid] pills on cluster header
                 int sx = listX + listW - selW - fillW - 4;
@@ -583,7 +581,7 @@ public final class BrowserPanel {
         if (!singles.isEmpty()) {
             if (curY + 16 >= top && curY <= bottom) {
                 ctx.fill(listX, curY, listX + listW, curY + 15, 0xFF1F2433);
-                ctx.drawText(tr, "Individual / Unclustered (" + singles.size() + ")", listX + 3, curY + 4, 0xFF94A3B8,
+                ctx.drawString(tr, "Individual / Unclustered (" + singles.size() + ")", listX + 3, curY + 4, 0xFF94A3B8,
                         false);
             }
             curY += 17;
@@ -604,7 +602,7 @@ public final class BrowserPanel {
         return totalH;
     }
 
-    private void renderMapTile(DrawContext ctx, MinecraftClient mc, TextRenderer tr, StudioMapEntry entry,
+    private void renderMapTile(CompatGraphics ctx, Minecraft mc, Font tr, StudioMapEntry entry,
             int tx, int ty, int tileSize, int mouseX, int mouseY, int clipTop, int clipBottom,
             StudioMapEntry activeEntry) {
         boolean isSelected = multiSelection.contains(entry.colorsId);
@@ -659,26 +657,26 @@ public final class BrowserPanel {
             boolean blurredNsfw = tags.stream().anyMatch(t -> MapTag.NSFW.label.equalsIgnoreCase(t))
                     && MapartHelper.isBlurNsfwActive();
             if (blurredNsfw) {
-                int bw = tr.getWidth("NSFW") + 4;
+                int bw = tr.width("NSFW") + 4;
                 int bx = tx + (tileSize - bw) / 2;
                 int by = ty + (tileSize - 10) / 2;
                 ctx.fill(bx, by, bx + bw, by + 10, 0xCC7F1D1D);
-                ctx.drawText(tr, "NSFW", bx + 2, by + 1, 0xFFFCA5A5, false);
+                ctx.drawString(tr, "NSFW", bx + 2, by + 1, 0xFFFCA5A5, false);
             } else {
                 int px = tx + 2;
                 for (String tag : tags) {
-                    int tw = tr.getWidth(tag) + 3;
+                    int tw = tr.width(tag) + 3;
                     if (px + tw > tx + tileSize - 2)
                         break;
                     ctx.fill(px, ty + tileSize - 10, px + tw, ty + tileSize - 1, 0xCC0F172A);
-                    ctx.drawText(tr, tag, px + 2, ty + tileSize - 9, MapTagManager.getTagAccentColor(tag), false);
+                    ctx.drawString(tr, tag, px + 2, ty + tileSize - 9, MapTagManager.getTagAccentColor(tag), false);
                     px += tw + 2;
                 }
             }
         }
 
         String label = trimToWidth(tr, entry.getPrimaryName(), tileSize);
-        ctx.drawText(tr, label, tx, ty + tileSize + 2, isSelected ? 0xFF38BDF8 : 0xFFCBD5E1, false);
+        ctx.drawString(tr, label, tx, ty + tileSize + 2, isSelected ? 0xFF38BDF8 : 0xFFCBD5E1, false);
     }
 
     private static int getTileStatusBorderColor(StudioMapEntry e) {
@@ -700,16 +698,16 @@ public final class BrowserPanel {
         return ((c.r & 0xFF) << 16) | ((c.g & 0xFF) << 8) | (c.b & 0xFF);
     }
 
-    private void renderMapsFooter(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int fy, int footerH) {
+    private void renderMapsFooter(CompatGraphics ctx, Font tr, int mouseX, int mouseY, int fy, int footerH) {
         if (loading && catalog == null) {
-            ctx.drawText(tr, "Scanning caches in background...", x + 5, fy + 3, 0xFF94A3B8, false);
+            ctx.drawString(tr, "Scanning caches in background...", x + 5, fy + 3, 0xFF94A3B8, false);
             return;
         }
         int total = catalog == null ? 0 : catalog.allEntries.size();
         if (multiSelection.isEmpty()) {
             int selBtnW = 58;
             String countStr = String.format("%d / %d maps", filteredEntries.size(), total);
-            ctx.drawText(tr, trimToWidth(tr, countStr, w - selBtnW - 14), x + 5, fy + 5, 0xFF94A3B8, false);
+            ctx.drawString(tr, trimToWidth(tr, countStr, w - selBtnW - 14), x + 5, fy + 5, 0xFF94A3B8, false);
             drawChip(ctx, tr, x + w - selBtnW - 5, fy + 1, selBtnW, 15, "Select All", false, mouseX, mouseY,
                     this::selectAllFiltered, "Select all " + filteredEntries.size() + " visible maps (Ctrl+A)");
             return;
@@ -741,7 +739,7 @@ public final class BrowserPanel {
         }
     }
 
-    private void renderGroupsTab(DrawContext ctx, MinecraftClient mc, TextRenderer tr, int mouseX, int mouseY,
+    private void renderGroupsTab(CompatGraphics ctx, Minecraft mc, Font tr, int mouseX, int mouseY,
             int startY) {
         int pad = 5;
         int innerW = w - pad * 2;
@@ -759,7 +757,7 @@ public final class BrowserPanel {
         ctx.enableScissor(x + 1, top, x + w - 1, bottom);
 
         if (catalog == null || catalog.groups.isEmpty()) {
-            ctx.drawText(tr, "No .group files saved yet.", x + pad, top + 6, 0xFF94A3B8, false);
+            ctx.drawString(tr, "No .group files saved yet.", x + pad, top + 6, 0xFF94A3B8, false);
             contentHeight = 20;
             ctx.disableScissor();
             return;
@@ -795,11 +793,11 @@ public final class BrowserPanel {
 
                 int textMaxW = Math.max(40, cardInnerW - collageW - 6);
                 String title = (isActive ? "* " : "") + g.name();
-                ctx.drawText(tr, trimToWidth(tr, title, textMaxW), x + pad + 4, curY + 4,
+                ctx.drawString(tr, trimToWidth(tr, title, textMaxW), x + pad + 4, curY + 4,
                         isActive ? 0xFF38BDF8 : 0xFFF1F5F9, false);
                 String counts = String.format("%d/%d loaded%s", g.resolved().size(), g.uuids().size(),
                         g.missing().isEmpty() ? "" : " (" + g.missing().size() + " uncached)");
-                ctx.drawText(tr, trimToWidth(tr, counts, textMaxW), x + pad + 4, curY + 15, 0xFF94A3B8, false);
+                ctx.drawString(tr, trimToWidth(tr, counts, textMaxW), x + pad + 4, curY + 15, 0xFF94A3B8, false);
 
                 // Row 1: Use | Select All | Browse
                 int bx = x + pad + 4;
@@ -838,12 +836,12 @@ public final class BrowserPanel {
         renderScrollbar(ctx, top, bottom);
     }
 
-    private void renderSourcesTab(DrawContext ctx, TextRenderer tr, int mouseX, int mouseY, int startY) {
+    private void renderSourcesTab(CompatGraphics ctx, Font tr, int mouseX, int mouseY, int startY) {
         int pad = 5;
         int innerW = w - pad * 2;
         int curY = startY;
 
-        ctx.drawText(tr, "Server Cache Source:", x + pad, curY, 0xFF94A3B8, false);
+        ctx.drawString(tr, "Server Cache Source:", x + pad, curY, 0xFF94A3B8, false);
         curY += 11;
         List<String> servers = new ArrayList<>(MapStateCacher.listCachedServers());
         String liveKey = InvUtils.getServerKey();
@@ -860,12 +858,12 @@ public final class BrowserPanel {
                 }, "Cycle between current server and other cached server folders (read-only)");
         curY += 20;
 
-        ctx.drawText(tr, "Nearby Item-Frame Walls:", x + pad, curY, 0xFF94A3B8, false);
+        ctx.drawString(tr, "Nearby Item-Frame Walls:", x + pad, curY, 0xFF94A3B8, false);
         curY += 12;
         int bottom = y + h - 4;
         ctx.enableScissor(x + 1, curY, x + w - 1, bottom);
         if (catalog == null || catalog.walls.isEmpty()) {
-            ctx.drawText(tr, "No hung map walls loaded nearby.", x + pad, curY + 4, 0xFF64748B, false);
+            ctx.drawString(tr, "No hung map walls loaded nearby.", x + pad, curY + 4, 0xFF64748B, false);
             contentHeight = 20;
             ctx.disableScissor();
             return;
@@ -877,7 +875,7 @@ public final class BrowserPanel {
             if (wy + cardH >= curY && wy <= bottom) {
                 ctx.fill(x + pad, wy, x + w - 10, wy + cardH - 4, 0xFF202532);
                 MapStudioRenderUtils.drawBorder(ctx, x + pad, wy, x + w - 10, wy + cardH - 4, 0xFF2E3648, 1);
-                ctx.drawText(tr, trimToWidth(tr, wall.label(), innerW - 10), x + pad + 4, wy + 4, 0xFFE2E8F0, false);
+                ctx.drawString(tr, trimToWidth(tr, wall.label(), innerW - 10), x + pad + 4, wy + 4, 0xFFE2E8F0, false);
                 drawSmallBtn(ctx, tr, x + pad + 4, wy + 18, 86, 14, "Import to Grid", false, mouseX, mouseY,
                         () -> host.onImportWallToCanvas(wall, false),
                         "Import this wall's tiles and rotations into the NxM canvas");
@@ -892,7 +890,7 @@ public final class BrowserPanel {
         renderScrollbar(ctx, curY, bottom);
     }
 
-    private void renderScrollbar(DrawContext ctx, int top, int bottom) {
+    private void renderScrollbar(CompatGraphics ctx, int top, int bottom) {
         int viewH = bottom - top;
         if (contentHeight <= viewH || viewH <= 0)
             return;
@@ -1008,7 +1006,7 @@ public final class BrowserPanel {
         scrollY = Math.clamp(scrollY, 0, maxScroll);
     }
 
-    private void drawChip(DrawContext ctx, TextRenderer tr, int cx, int cy, int cw, int ch, String text,
+    private void drawChip(CompatGraphics ctx, Font tr, int cx, int cy, int cw, int ch, String text,
             boolean active, int mx, int my, Runnable onClick, String hint) {
         boolean hov = mx >= cx && mx < cx + cw && my >= cy && my < cy + ch;
         if (hov)
@@ -1020,27 +1018,27 @@ public final class BrowserPanel {
         hitRects.add(new HitRect(cx, cy, cw, ch, onClick));
     }
 
-    private void drawSmallBtn(DrawContext ctx, TextRenderer tr, int bx, int by, int bw, int bh, String text,
+    private void drawSmallBtn(CompatGraphics ctx, Font tr, int bx, int by, int bw, int bh, String text,
             boolean active, int mx, int my, Runnable onClick, String hint) {
         drawChip(ctx, tr, bx, by, bw, bh, text, active, mx, my, onClick, hint);
     }
 
-    private static void drawCenteredText(DrawContext ctx, TextRenderer tr, String s, int cx, int y, int color) {
-        int tw = tr.getWidth(s);
-        ctx.drawText(tr, s, cx - tw / 2, y, color, false);
+    private static void drawCenteredText(CompatGraphics ctx, Font tr, String s, int cx, int y, int color) {
+        int tw = tr.width(s);
+        ctx.drawString(tr, s, cx - tw / 2, y, color, false);
     }
 
-    private static String trimToWidth(TextRenderer tr, String s, int maxW) {
+    private static String trimToWidth(Font tr, String s, int maxW) {
         if (s == null || maxW <= 6)
             return "";
-        if (tr.getWidth(s) <= maxW)
+        if (tr.width(s) <= maxW)
             return s;
         String ell = "..";
-        int ew = tr.getWidth(ell);
+        int ew = tr.width(ell);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < s.length(); ++i) {
             char c = s.charAt(i);
-            if (tr.getWidth(sb.toString() + c) + ew > maxW)
+            if (tr.width(sb.toString() + c) + ew > maxW)
                 break;
             sb.append(c);
         }

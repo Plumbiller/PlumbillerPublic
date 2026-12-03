@@ -9,16 +9,14 @@ import com.Plumbiller.publicaddon.util.FileManager;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import net.minecraft.block.MapColor;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.item.map.MapState;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.util.Identifier;
-import net.minecraft.world.World;
-
+import com.Plumbiller.publicaddon.compat.CompatGraphics;
 import javax.imageio.ImageIO;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -40,7 +38,7 @@ public final class MapStudioRenderUtils {
     private record TextureKey(UUID colorsId, int rotSteps, boolean locked) {
     }
 
-    private record SyntheticTextureEntry(MapIdComponent mapId, MapState state) {
+    private record SyntheticTextureEntry(MapId mapId, MapItemSavedData state) {
     }
 
     private final Map<TextureKey, SyntheticTextureEntry> syntheticTextures = new HashMap<>();
@@ -51,34 +49,34 @@ public final class MapStudioRenderUtils {
         nextSyntheticId = -10000;
     }
 
-    public Identifier getTextureId(MinecraftClient mc, StudioMapEntry entry, int rotSteps) {
+    public Identifier getTextureId(Minecraft mc, StudioMapEntry entry, int rotSteps) {
         if (mc == null || entry == null || entry.state == null || entry.state.colors == null)
             return null;
         int rot = Math.floorMod(rotSteps, 4);
-        if (rot == 0 && entry.hasLiveState && entry.getPrimaryMapId() != null && mc.world != null) {
-            MapIdComponent realId = new MapIdComponent(entry.getPrimaryMapId());
-            MapState worldState = mc.world.getMapState(realId);
+        if (rot == 0 && entry.hasLiveState && entry.getPrimaryMapId() != null && mc.level != null) {
+            MapId realId = new MapId(entry.getPrimaryMapId());
+            MapItemSavedData worldState = mc.level.getMapData(realId);
             if (worldState == entry.state) {
-                return mc.getMapTextureManager().getTextureId(realId, worldState);
+                return mc.getMapTextureManager().prepareMapTexture(realId, worldState);
             }
         }
         TextureKey key = new TextureKey(entry.colorsId, rot, entry.isLocked());
         SyntheticTextureEntry cached = syntheticTextures.get(key);
         if (cached == null) {
-            MapState src = entry.state;
+            MapItemSavedData src = entry.state;
             byte[] colors = rot == 0 ? src.colors : rotatedCopy(src.colors, rot);
-            MapState copy = MapState.of(src.scale, src.locked,
+            MapItemSavedData copy = MapItemSavedData.createForClient(src.scale, src.locked,
                     src.dimension != null ? src.dimension
-                            : net.minecraft.registry.RegistryKey.of(RegistryKeys.WORLD,
-                                    Identifier.ofVanilla("overworld")));
+                            : net.minecraft.resources.ResourceKey.create(Registries.DIMENSION,
+                                    Identifier.withDefaultNamespace("overworld")));
             copy.colors = colors;
-            cached = new SyntheticTextureEntry(new MapIdComponent(nextSyntheticId--), copy);
+            cached = new SyntheticTextureEntry(new MapId(nextSyntheticId--), copy);
             syntheticTextures.put(key, cached);
         }
-        return mc.getMapTextureManager().getTextureId(cached.mapId(), cached.state());
+        return mc.getMapTextureManager().prepareMapTexture(cached.mapId(), cached.state());
     }
 
-    public static void drawMapEntry(MinecraftClient mc, MapStudioRenderUtils texCache, DrawContext context,
+    public static void drawMapEntry(Minecraft mc, MapStudioRenderUtils texCache, CompatGraphics context,
             StudioMapEntry entry, int rotSteps, int x, int y, int width, int height) {
         Identifier tex = texCache.getTextureId(mc, entry, rotSteps);
         if (tex != null) {
@@ -86,7 +84,7 @@ public final class MapStudioRenderUtils {
         }
     }
 
-    public static void drawCheckerboard(DrawContext ctx, int x, int y, int w, int h, int cellSize) {
+    public static void drawCheckerboard(CompatGraphics ctx, int x, int y, int w, int h, int cellSize) {
         int cs = Math.max(2, cellSize);
         ctx.fill(x, y, x + w, y + h, 0xFF23262E);
         for (int cy = 0; cy < h; cy += cs) {
@@ -99,7 +97,7 @@ public final class MapStudioRenderUtils {
         }
     }
 
-    public static void drawBorder(DrawContext ctx, int x1, int y1, int x2, int y2, int color, int t) {
+    public static void drawBorder(CompatGraphics ctx, int x1, int y1, int x2, int y2, int color, int t) {
         if (x2 <= x1 || y2 <= y1 || t <= 0)
             return;
         ctx.fill(x1, y1, x2, y1 + t, color);
@@ -184,7 +182,7 @@ public final class MapStudioRenderUtils {
         for (int i = 4; i < 256; ++i) {
             if (counts[i] == 0)
                 continue;
-            int abgr = MapColor.getRenderColor(i);
+            int abgr = MapColor.getColorFromPackedId(i);
             list.add(new ColorSwatch(abgrToArgb(abgr), counts[i], i / 4, i % 4));
         }
         list.sort((a, b) -> Integer.compare(b.count(), a.count()));
@@ -208,7 +206,7 @@ public final class MapStudioRenderUtils {
                 int yo = r * 128;
                 for (int py = 0; py < 128; ++py) {
                     for (int px = 0; px < 128; ++px) {
-                        img.setRGB(xo + px, yo + py, MapColor.getRenderColor(colors[px + py * 128] & 0xFF));
+                        img.setRGB(xo + px, yo + py, MapColor.getColorFromPackedId(colors[px + py * 128] & 0xFF));
                     }
                 }
             }

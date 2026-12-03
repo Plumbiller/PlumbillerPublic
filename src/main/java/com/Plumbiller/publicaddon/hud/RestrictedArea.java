@@ -7,11 +7,11 @@ import meteordevelopment.meteorclient.systems.hud.HudElementInfo;
 import meteordevelopment.meteorclient.systems.hud.HudRenderer;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.render.color.Color;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ServerInfo;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
 
 public class RestrictedArea extends HudElement {
-    private static final MinecraftClient mc = MinecraftClient.getInstance();
+    private static final Minecraft mc = Minecraft.getInstance();
 
     public static final HudElementInfo<RestrictedArea> INFO = new HudElementInfo<>(
             Main.HUD_GROUP,
@@ -30,7 +30,7 @@ public class RestrictedArea extends HudElement {
         com.Plumbiller.publicaddon.modules.RestrictedAreas module = Modules.get()
                 .get(com.Plumbiller.publicaddon.modules.RestrictedAreas.class);
 
-        if (module == null || !module.shouldShowHud() || mc.player == null || mc.world == null) {
+        if (module == null || !module.shouldShowHud() || mc.player == null || mc.level == null) {
             return;
         }
 
@@ -45,7 +45,7 @@ public class RestrictedArea extends HudElement {
         }
 
         String currentDimension = com.Plumbiller.publicaddon.util.MultiVersionCompat.getEntityWorld(mc.player)
-                .getRegistryKey().getValue().toString();
+                .dimension().identifier().toString();
         double playerX = mc.player.getX();
         double playerY = mc.player.getY();
         double playerZ = mc.player.getZ();
@@ -103,13 +103,13 @@ public class RestrictedArea extends HudElement {
     }
 
     private String getServerIp() {
-        if (mc.isIntegratedServerRunning()) {
+        if (mc.hasSingleplayerServer()) {
             return "singleplayer";
         }
 
-        ServerInfo serverInfo = mc.getCurrentServerEntry();
+        ServerData serverInfo = mc.getCurrentServer();
         if (serverInfo != null) {
-            return serverInfo.address;
+            return serverInfo.ip;
         }
 
         return null;

@@ -1,15 +1,12 @@
 package com.Plumbiller.publicaddon.commands;
 
+import com.Plumbiller.publicaddon.compat.CompatCommand;
 import com.Plumbiller.publicaddon.mapart.MapStateTracker;
 import com.Plumbiller.publicaddon.util.FileManager;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import meteordevelopment.meteorclient.commands.Command;
-import net.minecraft.command.CommandSource;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,7 +19,7 @@ import java.util.Set;
 /**
  * Exports all custom map names observed during the current session to a text file.
  */
-public class ExportMapNamesCommand extends Command {
+public class ExportMapNamesCommand extends CompatCommand {
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
 
     public ExportMapNamesCommand() {
@@ -30,7 +27,7 @@ public class ExportMapNamesCommand extends Command {
     }
 
     @Override
-    public void build(LiteralArgumentBuilder<CommandSource> builder) {
+    public void buildCompat(CompatLiteral builder) {
         builder.executes(ctx -> {
             Set<String> names = MapStateTracker.getSeenMapNames();
             if (names.isEmpty()) {
@@ -50,19 +47,19 @@ public class ExportMapNamesCommand extends Command {
             }
 
             if (mc.player != null) {
-                MutableText msg = Text.literal("Exported " + sorted.size() + " map name(s) to ")
-                        .formatted(Formatting.GREEN)
-                        .append(Text.literal(outFile.getFileName().toString()).formatted(Formatting.AQUA));
+                MutableComponent msg = Component.literal("Exported " + sorted.size() + " map name(s) to ")
+                        .withStyle(ChatFormatting.GREEN)
+                        .append(Component.literal(outFile.getFileName().toString()).withStyle(ChatFormatting.AQUA));
                 var click = MultiVersionCompat.openFile(outFile.toAbsolutePath().toString());
-                var hover = MultiVersionCompat.showText(Text.literal("Open " + outFile));
-                msg = msg.styled(s -> {
+                var hover = MultiVersionCompat.showText(Component.literal("Open " + outFile));
+                msg = msg.withStyle(s -> {
                     if (click != null)
                         s = s.withClickEvent(click);
                     if (hover != null)
                         s = s.withHoverEvent(hover);
                     return s;
                 });
-                mc.player.sendMessage(msg, false);
+                MultiVersionCompat.displayClientMessage(mc.player, msg, false);
             } else {
                 info("Exported " + sorted.size() + " map name(s) to " + outFile.getFileName());
             }

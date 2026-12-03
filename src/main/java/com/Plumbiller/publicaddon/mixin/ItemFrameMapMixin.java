@@ -8,17 +8,17 @@ import com.Plumbiller.publicaddon.mapart.MapStateTracker.FrameHighlight;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.modules.MapartHelper.InvisibleIframeMode;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.entity.ItemFrameEntityRenderer;
-import net.minecraft.client.render.entity.state.ItemFrameEntityRenderState;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.entity.decoration.ItemFrameEntity;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.map.MapState;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.ItemFrameRenderer;
+import net.minecraft.client.renderer.entity.state.ItemFrameRenderState;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -28,10 +28,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * Handles invisible item frames for semi-transparent/all maps and status-highlighted item frame labels.
  */
-@Mixin(ItemFrameEntityRenderer.class)
-public abstract class ItemFrameMapMixin<T extends ItemFrameEntity> {
-    @Inject(method = "updateRenderState(Lnet/minecraft/entity/decoration/ItemFrameEntity;Lnet/minecraft/client/render/entity/state/ItemFrameEntityRenderState;F)V", at = @At("TAIL"))
-    private void plumbiller$applyInvisibleIframe(T entity, ItemFrameEntityRenderState state, float tickDelta,
+@Mixin(ItemFrameRenderer.class)
+public abstract class ItemFrameMapMixin<T extends ItemFrame> {
+    @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/decoration/ItemFrame;Lnet/minecraft/client/renderer/entity/state/ItemFrameRenderState;F)V", at = @At("TAIL"))
+    private void plumbiller$applyInvisibleIframe(T entity, ItemFrameRenderState state, float tickDelta,
             CallbackInfo ci) {
         MapartHelper module = MapartHelper.get();
         if (module == null)
@@ -41,34 +41,34 @@ public abstract class ItemFrameMapMixin<T extends ItemFrameEntity> {
             return;
 
         if (mode == InvisibleIframeMode.ALL) {
-            if (!entity.getHeldItemStack().isEmpty()) {
-                state.invisible = true;
+            if (!entity.getItem().isEmpty()) {
+                state.isInvisible = true;
             }
             return;
         }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (state.mapId != null && mc != null && mc.world != null) {
-            MapState mapState = FilledMapItem.getMapState(state.mapId, mc.world);
+        Minecraft mc = Minecraft.getInstance();
+        if (state.mapId != null && mc != null && mc.level != null) {
+            MapItemSavedData mapState = MapItem.getSavedData(state.mapId, mc.level);
             if (MapColorUtils.isSemiTransparent(mapState)) {
-                state.invisible = true;
+                state.isInvisible = true;
             }
         }
     }
 
-    @Inject(method = "hasLabel(Lnet/minecraft/entity/decoration/ItemFrameEntity;D)Z", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "shouldShowName(Lnet/minecraft/world/entity/decoration/ItemFrame;D)Z", at = @At("HEAD"), cancellable = true)
     private void plumbiller$modifyFrameHasLabel(T entity, double squaredDistanceToCamera,
             CallbackInfoReturnable<Boolean> cir) {
         MapartHelper module = MapartHelper.get();
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (module == null || !module.isActive() || !module.highlightIframes.get()
-                || mc == null || mc.player == null || mc.options.hudHidden) {
+                || mc == null || mc.player == null || MultiVersionCompat.isHudHidden(mc)) {
             return;
         }
-        ItemStack stack = entity.getHeldItemStack();
+        ItemStack stack = entity.getItem();
         if (stack.isEmpty())
             return;
-        MapIdComponent id = stack.get(DataComponentTypes.MAP_ID);
-        MapState mapState = id == null ? null : FilledMapItem.getMapState(id, MultiVersionCompat.getEntityWorld(entity));
+        MapId id = stack.get(DataComponents.MAP_ID);
+        MapItemSavedData mapState = id == null ? null : MapItem.getSavedData(id, MultiVersionCompat.getEntityWorld(entity));
         if (mapState == null)
             return;
 
@@ -90,15 +90,15 @@ public abstract class ItemFrameMapMixin<T extends ItemFrameEntity> {
             cir.setReturnValue(true);
             show = true;
         } else if (isLookingNear(mc, entity)) {
-            double distSq = mc.player.squaredDistanceTo(entity);
-            if (distSq <= 16.0 && stack.get(DataComponentTypes.CUSTOM_NAME) != null) {
+            double distSq = mc.player.distanceToSqr(entity);
+            if (distSq <= 16.0 && stack.get(DataComponents.CUSTOM_NAME) != null) {
                 if (!mapState.locked) {
                     MapGroupUtils.getIdForMapState(mapState, true);
                 }
             } else if (hl == FrameHighlight.NOT_IN_CURR_GROUP) {
                 cir.setReturnValue(true);
                 show = true;
-            } else if (distSq <= 400.0 && mc.player.canSee(entity)) {
+            } else if (distSq <= 400.0 && mc.player.hasLineOfSight(entity)) {
                 cir.setReturnValue(true);
                 show = true;
             }
@@ -106,8 +106,8 @@ public abstract class ItemFrameMapMixin<T extends ItemFrameEntity> {
         MapStateTracker.putCachedHasLabel(entity.getId(), cir.isCancelled() ? show : null);
     }
 
-    @Inject(method = "getDisplayName(Lnet/minecraft/entity/decoration/ItemFrameEntity;)Lnet/minecraft/text/Text;", at = @At("RETURN"), cancellable = true)
-    private void plumbiller$modifyFrameDisplayName(T entity, CallbackInfoReturnable<Text> cir) {
+    @Inject(method = "getNameTag(Lnet/minecraft/world/entity/decoration/ItemFrame;)Lnet/minecraft/network/chat/Component;", at = @At("RETURN"), cancellable = true)
+    private void plumbiller$modifyFrameDisplayName(T entity, CallbackInfoReturnable<Component> cir) {
         MapartHelper module = MapartHelper.get();
         if (module == null || !module.isActive() || !module.highlightIframes.get())
             return;
@@ -115,36 +115,36 @@ public abstract class ItemFrameMapMixin<T extends ItemFrameEntity> {
         if (hl == null)
             return;
 
-        Text cached = MapStateTracker.getCachedDisplayName(entity.getId());
+        Component cached = MapStateTracker.getCachedDisplayName(entity.getId());
         if (cached != null) {
             cir.setReturnValue(cached);
             return;
         }
 
-        ItemStack stack = entity.getHeldItemStack();
-        MapIdComponent id = stack.get(DataComponentTypes.MAP_ID);
-        MapState state = id == null ? null : FilledMapItem.getMapState(id, MultiVersionCompat.getEntityWorld(entity));
-        if (state != null && module.cacheByName.get() && stack.get(DataComponentTypes.CUSTOM_NAME) != null) {
+        ItemStack stack = entity.getItem();
+        MapId id = stack.get(DataComponents.MAP_ID);
+        MapItemSavedData state = id == null ? null : MapItem.getSavedData(id, MultiVersionCompat.getEntityWorld(entity));
+        if (state != null && module.cacheByName.get() && stack.get(DataComponents.CUSTOM_NAME) != null) {
             MapStateCacher.addMapStateByName(stack, state);
         }
 
-        Text styled = module.getFrameHighlightDisplayName(entity, cir.getReturnValue());
+        Component styled = module.getFrameHighlightDisplayName(entity, cir.getReturnValue());
         if (styled != null) {
             MapStateTracker.putCachedDisplayName(entity.getId(), styled);
             cir.setReturnValue(styled);
         }
     }
 
-    private static boolean isLookingNear(MinecraftClient mc, ItemFrameEntity entity) {
-        Vec3d look = mc.player.getRotationVec(1.0F).normalize();
-        Vec3d delta = new Vec3d(entity.getX() - mc.player.getX(),
+    private static boolean isLookingNear(Minecraft mc, ItemFrame entity) {
+        Vec3 look = mc.player.getViewVector(1.0F).normalize();
+        Vec3 delta = new Vec3(entity.getX() - mc.player.getX(),
                 entity.getEyeY() - mc.player.getEyeY(),
                 entity.getZ() - mc.player.getZ());
         double len = delta.length();
         if (len < 1e-4)
             return true;
-        double dot = look.dotProduct(delta.multiply(1.0 / len));
-        double threshold = delta.lengthSquared() > 25.0 ? 0.3 : 0.1;
+        double dot = look.dot(delta.scale(1.0 / len));
+        double threshold = delta.lengthSqr() > 25.0 ? 0.3 : 0.1;
         return dot > 1.0 - threshold / len;
     }
 }

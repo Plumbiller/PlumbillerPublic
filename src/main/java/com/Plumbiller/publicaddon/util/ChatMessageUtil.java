@@ -1,8 +1,7 @@
 package com.Plumbiller.publicaddon.util;
 
-import net.minecraft.util.Formatting;
-
 import java.util.regex.Pattern;
+import net.minecraft.ChatFormatting;
 
 public final class ChatMessageUtil {
     private static final Pattern LEADING_TIMESTAMP_PATTERN = Pattern.compile(
@@ -16,7 +15,7 @@ public final class ChatMessageUtil {
      * Strips Minecraft formatting codes, leading chat timestamps, and inline player head tokens.
      */
     public static String normalizeChatMessage(String rawMessage) {
-        String stripped = Formatting.strip(rawMessage);
+        String stripped = ChatFormatting.stripFormatting(rawMessage);
         if (stripped == null) {
             return null;
         }

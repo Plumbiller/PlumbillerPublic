@@ -1,0 +1,19 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.Plumbiller.publicaddon.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "BetterTabFixMixin",
+    "ClientInteractionClickMixin",
+    "HandledScreenTitleMixin",
+    "InGameHudMapMixin",
+    "MapInSlotMixin",
+    "ScreenHandlerMapMixin",
+    "ScreenMapOverlayMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

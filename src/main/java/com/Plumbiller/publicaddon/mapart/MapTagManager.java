@@ -9,12 +9,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.block.MapColor;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.item.map.MapState;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.util.Identifier;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,6 +23,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 /**
  * Stores persistent map tags (built-in NSFW, SFW, 1x1 plus user-defined custom tags)
@@ -63,7 +62,7 @@ public final class MapTagManager {
         }
     }
 
-    private record BlurEntry(MapIdComponent mapId, MapState blurredState, byte[] sourceColorsRef) {
+    private record BlurEntry(MapId mapId, MapItemSavedData blurredState, byte[] sourceColorsRef) {
     }
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -80,7 +79,7 @@ public final class MapTagManager {
     private static boolean loaded = false;
     private static final LinkedHashSet<String> customTagCatalog = new LinkedHashSet<>();
     private static final Map<UUID, LinkedHashSet<String>> tagsByUuid = new HashMap<>();
-    private static final Set<MapState> syntheticBlurStates = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<MapItemSavedData> syntheticBlurStates = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Map<UUID, BlurEntry> blurCache = new HashMap<>();
     private static int nextBlurId = BLUR_ID_BASE;
 
@@ -90,7 +89,7 @@ public final class MapTagManager {
 
     static {
         for (int i = 4; i < 256; ++i) {
-            int abgr = MapColor.getRenderColor(i);
+            int abgr = MapColor.getColorFromPackedId(i);
             int a = (abgr >>> 24) & 0xFF;
             if (a > 0) {
                 PALETTE_VALID[i] = true;
@@ -458,7 +457,7 @@ public final class MapTagManager {
         return CUSTOM_BGS[idx];
     }
 
-    public static boolean isNsfw(MapState state) {
+    public static boolean isNsfw(MapItemSavedData state) {
         if (state == null || state.colors == null || state.colors.length != 128 * 128)
             return false;
         if (isSyntheticBlur(state))
@@ -467,11 +466,11 @@ public final class MapTagManager {
         return id != null && isNsfw(id);
     }
 
-    public static boolean isSyntheticBlur(MapState state) {
+    public static boolean isSyntheticBlur(MapItemSavedData state) {
         return state != null && syntheticBlurStates.contains(state);
     }
 
-    private static UUID computeColorsIdReadOnly(MapState state) {
+    private static UUID computeColorsIdReadOnly(MapItemSavedData state) {
         UUID cached = MapGroupUtils.getCachedIdForMapStateOrNull(state);
         if (cached != null)
             return cached;
@@ -489,17 +488,17 @@ public final class MapTagManager {
         return new UUID(InvUtils.setLsb(uuid.getMostSignificantBits(), true), uuid.getLeastSignificantBits());
     }
 
-    public static MapIdComponent getBlurredMapId(MapState source) {
+    public static MapId getBlurredMapId(MapItemSavedData source) {
         BlurEntry entry = getOrCreateBlurEntry(source);
         return entry != null ? entry.mapId() : null;
     }
 
-    public static MapState getBlurredMapState(MapState source) {
+    public static MapItemSavedData getBlurredMapState(MapItemSavedData source) {
         BlurEntry entry = getOrCreateBlurEntry(source);
         return entry != null ? entry.blurredState() : null;
     }
 
-    private static BlurEntry getOrCreateBlurEntry(MapState source) {
+    private static BlurEntry getOrCreateBlurEntry(MapItemSavedData source) {
         if (source == null || source.colors == null || source.colors.length != 128 * 128)
             return null;
         UUID key = normalizeKey(computeColorsIdReadOnly(source));
@@ -511,13 +510,13 @@ public final class MapTagManager {
                 return existing;
             }
             byte[] blurred = createBlurredColors(source.colors);
-            MapState copy = MapState.of(source.scale, source.locked,
+            MapItemSavedData copy = MapItemSavedData.createForClient(source.scale, source.locked,
                     source.dimension != null ? source.dimension
-                            : net.minecraft.registry.RegistryKey.of(RegistryKeys.WORLD,
-                                    Identifier.ofVanilla("overworld")));
+                            : net.minecraft.resources.ResourceKey.create(Registries.DIMENSION,
+                                    Identifier.withDefaultNamespace("overworld")));
             copy.colors = blurred;
             syntheticBlurStates.add(copy);
-            MapIdComponent syntheticId = new MapIdComponent(nextBlurId--);
+            MapId syntheticId = new MapId(nextBlurId--);
             BlurEntry entry = new BlurEntry(syntheticId, copy, source.colors);
             blurCache.put(key, entry);
             return entry;
@@ -543,7 +542,7 @@ public final class MapTagManager {
                         int raw = src[rowOff + dx] & 0xFF;
                         if (raw < 4)
                             continue;
-                        int abgr = MapColor.getRenderColor(raw);
+                        int abgr = MapColor.getColorFromPackedId(raw);
                         sumR += abgr & 0xFF;
                         sumG += (abgr >>> 8) & 0xFF;
                         sumB += (abgr >>> 16) & 0xFF;

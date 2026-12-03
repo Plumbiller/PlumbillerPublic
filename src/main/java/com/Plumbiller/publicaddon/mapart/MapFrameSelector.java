@@ -8,25 +8,23 @@ import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.modules.MapartHelper.SelectorDisplayMode;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.decoration.ItemFrameEntity;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.map.MapState;
-import net.minecraft.text.ClickEvent;
-import net.minecraft.text.HoverEvent;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.World;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import net.minecraft.world.phys.AABB;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -110,14 +108,14 @@ public final class MapFrameSelector {
         return corner1 != null || corner2 != null || !savedBoxes.isEmpty();
     }
 
-    public static synchronized boolean hasCompleteSelection(World world) {
+    public static synchronized boolean hasCompleteSelection(Level world) {
         if (world == null)
             return false;
         String dim = MultiVersionCompat.getWorldDimensionId(world);
         return !getAllBoxes(dim).isEmpty();
     }
 
-    public static synchronized int getBoxCount(World world) {
+    public static synchronized int getBoxCount(Level world) {
         if (world == null)
             return 0;
         return getAllBoxes(MultiVersionCompat.getWorldDimensionId(world)).size();
@@ -131,7 +129,7 @@ public final class MapFrameSelector {
         return corner2;
     }
 
-    public static synchronized boolean commitCurrentBox(World world) {
+    public static synchronized boolean commitCurrentBox(Level world) {
         if (world == null || corner1 == null || corner2 == null)
             return false;
         String dim = MultiVersionCompat.getWorldDimensionId(world);
@@ -145,12 +143,12 @@ public final class MapFrameSelector {
         return true;
     }
 
-    public static synchronized void onCornerSelected(MinecraftClient mc, ItemFrameEntity ife, boolean isCorner1,
+    public static synchronized void onCornerSelected(Minecraft mc, ItemFrame ife, boolean isCorner1,
             boolean shiftHeld) {
-        if (mc == null || mc.player == null || mc.world == null || ife == null)
+        if (mc == null || mc.player == null || mc.level == null || ife == null)
             return;
 
-        BlockPos pos = ife.getBlockPos();
+        BlockPos pos = ife.blockPosition();
         long now = System.currentTimeMillis();
         if (pos.equals(lastClickedPos) && lastClickedWasLeft == isCorner1 && (now - lastCornerSelectMs) < 120L) {
             return;
@@ -159,7 +157,7 @@ public final class MapFrameSelector {
         lastClickedPos = pos;
         lastClickedWasLeft = isCorner1;
 
-        String dim = MultiVersionCompat.getWorldDimensionId(mc.world);
+        String dim = MultiVersionCompat.getWorldDimensionId(mc.level);
         if (activeDimensionId != null && !activeDimensionId.equals(dim)) {
             savedBoxes.clear();
             corner1 = null;
@@ -182,8 +180,8 @@ public final class MapFrameSelector {
         sendCornerFeedback(mc, pos, isCorner1);
     }
 
-    private static void sendCornerFeedback(MinecraftClient mc, BlockPos pos, boolean isCorner1) {
-        if (mc.player == null || mc.world == null)
+    private static void sendCornerFeedback(Minecraft mc, BlockPos pos, boolean isCorner1) {
+        if (mc.player == null || mc.level == null)
             return;
 
         String cornerLabel = isCorner1 ? "Corner 1 (L)" : "Corner 2 (R)";
@@ -192,12 +190,12 @@ public final class MapFrameSelector {
             String extra = savedCount > 0 ? " [" + savedCount + " saved box(es)]" : "";
             String hoverCoords = String.format("%s: %d, %d, %d", cornerLabel, pos.getX(), pos.getY(), pos.getZ());
 
-            MutableText msg = Text.literal("§b[Selector]§r " + cornerLabel + " set ")
+            MutableComponent msg = Component.literal("§b[Selector]§r " + cornerLabel + " set ")
                     .append(makeCoordsChip(hoverCoords))
-                    .append(Text.literal(extra + " — " + (isCorner1
+                    .append(Component.literal(extra + " — " + (isCorner1
                             ? "Right-click Corner 2 (Shift+Click adds box)"
                             : "Left-click Corner 1 (Shift+Click adds box)")));
-            mc.player.sendMessage(msg, false);
+            MultiVersionCompat.displayClientMessage(mc.player, msg, false);
             return;
         }
 
@@ -214,46 +212,46 @@ public final class MapFrameSelector {
             coordsHover.append("\nBoxes: ").append(boxes.size());
         }
 
-        MutableText msg = Text.literal("§b[Selector]§r " + cornerLabel + " set ")
+        MutableComponent msg = Component.literal("§b[Selector]§r " + cornerLabel + " set ")
                 .append(makeCoordsChip(coordsHover.toString()))
-                .append(Text.literal(String.format(
+                .append(Component.literal(String.format(
                         " | Box %s%s → §a%d map(s)§r (%d frame(s)) ",
                         cur.dimensionsLabel(),
                         boxes.size() > 1 ? " [" + boxes.size() + " boxes]" : "",
                         info.uuids().size(), info.filledMapFrames())));
 
-        msg.append(makeActionChip("[+Group]", Formatting.GREEN, ".mapartgroup create ",
+        msg.append(makeActionChip("[+Group]", ChatFormatting.GREEN, ".mapartgroup create ",
                 "Create a .group from this selection"));
-        msg.append(Text.literal(" "));
-        msg.append(makeActionChip("[Append]", Formatting.AQUA, ".mapartgroup append ",
+        msg.append(Component.literal(" "));
+        msg.append(makeActionChip("[Append]", ChatFormatting.AQUA, ".mapartgroup append ",
                 "Add selected maps to an existing .group"));
         if (boxes.size() > 1) {
-            msg.append(Text.literal(" "));
-            msg.append(makeActionChip("[Multi]", Formatting.GOLD, ".mapartgroup createmulti ",
+            msg.append(Component.literal(" "));
+            msg.append(makeActionChip("[Multi]", ChatFormatting.GOLD, ".mapartgroup createmulti ",
                     "Create one group per selected box (<prefix>_1, <prefix>_2...)"));
         }
-        msg.append(Text.literal(" "));
-        msg.append(makeActionChip("[Deselect]", Formatting.YELLOW, ".mapartgroup deselect",
+        msg.append(Component.literal(" "));
+        msg.append(makeActionChip("[Deselect]", ChatFormatting.YELLOW, ".mapartgroup deselect",
                 "Clear corner selection"));
-        msg.append(Text.literal(" "));
-        msg.append(makeActionChip("[Cancel]", Formatting.RED, ".mapartgroup cancel",
+        msg.append(Component.literal(" "));
+        msg.append(makeActionChip("[Cancel]", ChatFormatting.RED, ".mapartgroup cancel",
                 "Clear selection and exit selector mode"));
 
-        mc.player.sendMessage(msg, false);
+        MultiVersionCompat.displayClientMessage(mc.player, msg, false);
     }
 
-    private static MutableText makeCoordsChip(String coordsHoverText) {
-        MutableText chip = Text.literal("[Coords]").formatted(Formatting.YELLOW, Formatting.UNDERLINE);
-        return chip.styled(style -> style
-                .withHoverEvent(new HoverEvent.ShowText(Text.literal(coordsHoverText))));
+    private static MutableComponent makeCoordsChip(String coordsHoverText) {
+        MutableComponent chip = Component.literal("[Coords]").withStyle(ChatFormatting.YELLOW, ChatFormatting.UNDERLINE);
+        return chip.withStyle(style -> style
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal(coordsHoverText))));
     }
 
-    private static MutableText makeActionChip(String label, Formatting color, String commandSuggestion,
+    private static MutableComponent makeActionChip(String label, ChatFormatting color, String commandSuggestion,
             String hoverText) {
-        MutableText chip = Text.literal(label).formatted(color, Formatting.UNDERLINE);
-        chip = chip.styled(style -> style
+        MutableComponent chip = Component.literal(label).withStyle(color, ChatFormatting.UNDERLINE);
+        chip = chip.withStyle(style -> style
                 .withClickEvent(new ClickEvent.SuggestCommand(commandSuggestion))
-                .withHoverEvent(new HoverEvent.ShowText(Text.literal(hoverText))));
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal(hoverText))));
         return chip;
     }
 
@@ -272,7 +270,7 @@ public final class MapFrameSelector {
         return out;
     }
 
-    public static List<ItemFrameEntity> getSelectedFrames(World world) {
+    public static List<ItemFrame> getSelectedFrames(Level world) {
         if (world == null)
             return List.of();
         List<SelectionBox> boxes = getAllBoxes(MultiVersionCompat.getWorldDimensionId(world));
@@ -290,12 +288,12 @@ public final class MapFrameSelector {
             maxZ = Math.max(maxZ, box.max().getZ() + 1.0);
         }
 
-        Box query = new Box(minX, minY, minZ, maxX, maxY, maxZ).expand(0.5);
-        List<ItemFrameEntity> candidates = world.getEntitiesByClass(ItemFrameEntity.class, query, e -> true);
-        List<ItemFrameEntity> result = new ArrayList<>();
+        AABB query = new AABB(minX, minY, minZ, maxX, maxY, maxZ).inflate(0.5);
+        List<ItemFrame> candidates = world.getEntitiesOfClass(ItemFrame.class, query, e -> true);
+        List<ItemFrame> result = new ArrayList<>();
         Set<Integer> seenIds = new HashSet<>();
-        for (ItemFrameEntity ife : candidates) {
-            BlockPos bp = ife.getBlockPos();
+        for (ItemFrame ife : candidates) {
+            BlockPos bp = ife.blockPosition();
             for (SelectionBox box : boxes) {
                 if (box.contains(bp) && seenIds.add(ife.getId())) {
                     result.add(ife);
@@ -306,16 +304,16 @@ public final class MapFrameSelector {
         return result;
     }
 
-    public static SelectionExtraction extractUuidsFromSelection(MinecraftClient mc, boolean skipUnlocked) {
-        if (mc == null || mc.world == null) {
+    public static SelectionExtraction extractUuidsFromSelection(Minecraft mc, boolean skipUnlocked) {
+        if (mc == null || mc.level == null) {
             return new SelectionExtraction(0, 0, 0, 0, Set.of(), List.of());
         }
-        List<SelectionBox> boxes = getAllBoxes(MultiVersionCompat.getWorldDimensionId(mc.world));
+        List<SelectionBox> boxes = getAllBoxes(MultiVersionCompat.getWorldDimensionId(mc.level));
         if (boxes.isEmpty()) {
             return new SelectionExtraction(0, 0, 0, 0, Set.of(), List.of());
         }
 
-        List<ItemFrameEntity> frames = getSelectedFrames(mc.world);
+        List<ItemFrame> frames = getSelectedFrames(mc.level);
         Set<UUID> union = new LinkedHashSet<>();
         List<Set<UUID>> perBox = new ArrayList<>(boxes.size());
         for (int i = 0; i < boxes.size(); ++i) {
@@ -326,21 +324,21 @@ public final class MapFrameSelector {
         int skippedUnlocked = 0;
         int unloadedMaps = 0;
 
-        for (ItemFrameEntity ife : frames) {
-            ItemStack stack = ife.getHeldItemStack();
-            if (!stack.isOf(Items.FILLED_MAP))
+        for (ItemFrame ife : frames) {
+            ItemStack stack = ife.getItem();
+            if (!stack.is(Items.FILLED_MAP))
                 continue;
             filledMapFrames++;
 
-            MapIdComponent idComp = stack.get(DataComponentTypes.MAP_ID);
+            MapId idComp = stack.get(DataComponents.MAP_ID);
             if (idComp == null) {
                 unloadedMaps++;
                 continue;
             }
-            MapState state = FilledMapItem.getMapState(idComp, mc.world);
+            MapItemSavedData state = MapItem.getSavedData(idComp, mc.level);
             if (state == null) {
-                MapStateCacher.loadMapStateByName(stack, mc.world);
-                state = FilledMapItem.getMapState(idComp, mc.world);
+                MapStateCacher.loadMapStateByName(stack, mc.level);
+                state = MapItem.getSavedData(idComp, mc.level);
             }
             if (state == null || state.colors == null) {
                 unloadedMaps++;
@@ -354,7 +352,7 @@ public final class MapFrameSelector {
             if (uuid == null)
                 continue;
             union.add(uuid);
-            BlockPos bp = ife.getBlockPos();
+            BlockPos bp = ife.blockPosition();
             for (int b = 0; b < boxes.size(); ++b) {
                 if (boxes.get(b).contains(bp)) {
                     perBox.get(b).add(uuid);
@@ -368,12 +366,12 @@ public final class MapFrameSelector {
      * Saves the exact WxH relative grid coordinates & rotations for the latest selected wall
      * under the same name in mapart_layouts/ so Studio ToGrid restores it without guessing.
      */
-    public static boolean saveWallLayoutForGroup(MinecraftClient mc, String groupName) {
+    public static boolean saveWallLayoutForGroup(Minecraft mc, String groupName) {
         WallInfo wall = extractWallInfo(mc);
         return saveWallLayout(wall, groupName);
     }
 
-    public static boolean saveWallLayoutForBox(MinecraftClient mc, SelectionBox box, String groupName) {
+    public static boolean saveWallLayoutForBox(Minecraft mc, SelectionBox box, String groupName) {
         WallInfo wall = extractWallInfoForBox(mc, box);
         return saveWallLayout(wall, groupName);
     }
@@ -401,29 +399,29 @@ public final class MapFrameSelector {
     /**
      * Converts the latest completed flat wall selection into an ordered WallInfo for Studio or PNG export.
      */
-    public static WallInfo extractWallInfo(MinecraftClient mc) {
-        if (mc == null || mc.world == null)
+    public static WallInfo extractWallInfo(Minecraft mc) {
+        if (mc == null || mc.level == null)
             return null;
-        List<SelectionBox> boxes = getAllBoxes(MultiVersionCompat.getWorldDimensionId(mc.world));
+        List<SelectionBox> boxes = getAllBoxes(MultiVersionCompat.getWorldDimensionId(mc.level));
         if (boxes.isEmpty())
             return null;
         return extractWallInfoForBox(mc, boxes.getLast());
     }
 
-    public static WallInfo extractWallInfoForBox(MinecraftClient mc, SelectionBox box) {
-        if (mc == null || mc.world == null || box == null)
+    public static WallInfo extractWallInfoForBox(Minecraft mc, SelectionBox box) {
+        if (mc == null || mc.level == null || box == null)
             return null;
-        List<ItemFrameEntity> frames = mc.world.getEntitiesByClass(ItemFrameEntity.class,
-                new Box(box.min().getX(), box.min().getY(), box.min().getZ(),
-                        box.max().getX() + 1.0, box.max().getY() + 1.0, box.max().getZ() + 1.0).expand(0.5),
-                ife -> box.contains(ife.getBlockPos()) && ife.getHeldItemStack().isOf(Items.FILLED_MAP));
+        List<ItemFrame> frames = mc.level.getEntitiesOfClass(ItemFrame.class,
+                new AABB(box.min().getX(), box.min().getY(), box.min().getZ(),
+                        box.max().getX() + 1.0, box.max().getY() + 1.0, box.max().getZ() + 1.0).inflate(0.5),
+                ife -> box.contains(ife.blockPosition()) && ife.getItem().is(Items.FILLED_MAP));
         if (frames.isEmpty())
             return null;
 
         // Pick dominant wall facing
         Map<Direction, Integer> facingCounts = new HashMap<>();
-        for (ItemFrameEntity ife : frames) {
-            facingCounts.merge(ife.getHorizontalFacing(), 1, Integer::sum);
+        for (ItemFrame ife : frames) {
+            facingCounts.merge(ife.getDirection(), 1, Integer::sum);
         }
         Direction facing = Direction.NORTH;
         int bestCount = -1;
@@ -436,11 +434,11 @@ public final class MapFrameSelector {
 
         // Only vertical walls fit cleanly into WallInfo N x M
         if (facing.getAxis().isVertical()) {
-            facing = frames.getFirst().getFacing();
+            facing = frames.getFirst().getNearestViewDirection();
         }
         Direction wallDir = facing;
-        List<ItemFrameEntity> wallFrames = frames.stream()
-                .filter(f -> f.getFacing() == wallDir)
+        List<ItemFrame> wallFrames = frames.stream()
+                .filter(f -> f.getNearestViewDirection() == wallDir)
                 .toList();
         if (wallFrames.isEmpty())
             wallFrames = frames;
@@ -449,10 +447,10 @@ public final class MapFrameSelector {
         int minH = Integer.MAX_VALUE, maxH = Integer.MIN_VALUE;
         int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
-        Map<Long, ItemFrameEntity> byGrid = new HashMap<>();
+        Map<Long, ItemFrame> byGrid = new HashMap<>();
 
         if (wallDir == Direction.UP || wallDir == Direction.DOWN) {
-            for (ItemFrameEntity f : wallFrames) {
+            for (ItemFrame f : wallFrames) {
                 minH = Math.min(minH, f.getBlockX());
                 maxH = Math.max(maxH, f.getBlockX());
                 minZ = Math.min(minZ, f.getBlockZ());
@@ -462,7 +460,7 @@ public final class MapFrameSelector {
             int h = maxZ - minZ + 1;
             if (w <= 0 || h <= 0 || w * h > 65536)
                 return null;
-            for (ItemFrameEntity f : wallFrames) {
+            for (ItemFrame f : wallFrames) {
                 long k = (((long) (f.getBlockX() - minH)) << 20) | (f.getBlockZ() - minZ);
                 byGrid.put(k, f);
             }
@@ -470,9 +468,9 @@ public final class MapFrameSelector {
             List<GridCell> cells = new ArrayList<>(w * h);
             for (int r = 0; r < h; ++r) {
                 for (int c = 0; c < w; ++c) {
-                    ItemFrameEntity frame = byGrid.get((((long) c) << 20) | r);
-                    positions.add(frame != null ? frame.getBlockPos() : new BlockPos(minH + c, wallFrames.getFirst().getBlockY(), minZ + r));
-                    cells.add(toCell(mc.world, frame));
+                    ItemFrame frame = byGrid.get((((long) c) << 20) | r);
+                    positions.add(frame != null ? frame.blockPosition() : new BlockPos(minH + c, wallFrames.getFirst().getBlockY(), minZ + r));
+                    cells.add(toCell(mc.level, frame));
                 }
             }
             String label = String.format("World Selection (%dx%d @ %d,%d,%d)", w, h, minH,
@@ -480,7 +478,7 @@ public final class MapFrameSelector {
             return new WallInfo(label, wallDir, w, h, positions, cells);
         }
 
-        for (ItemFrameEntity f : wallFrames) {
+        for (ItemFrame f : wallFrames) {
             int hCoord = horizontalWallCoord(f, wallDir);
             minH = Math.min(minH, hCoord);
             maxH = Math.max(maxH, hCoord);
@@ -491,19 +489,19 @@ public final class MapFrameSelector {
         int h = maxY - minY + 1;
         if (w <= 0 || h <= 0 || w * h > 65536)
             return null;
-        for (ItemFrameEntity f : wallFrames) {
+        for (ItemFrame f : wallFrames) {
             int col = horizontalWallCoord(f, wallDir) - minH;
             int row = maxY - f.getBlockY();
             byGrid.put((((long) col) << 20) | row, f);
         }
         List<BlockPos> positions = new ArrayList<>(w * h);
         List<GridCell> cells = new ArrayList<>(w * h);
-        ItemFrameEntity rep = wallFrames.getFirst();
+        ItemFrame rep = wallFrames.getFirst();
         for (int r = 0; r < h; ++r) {
             for (int c = 0; c < w; ++c) {
-                ItemFrameEntity frame = byGrid.get((((long) c) << 20) | r);
-                positions.add(frame != null ? frame.getBlockPos() : new BlockPos(rep.getBlockX(), maxY - r, rep.getBlockZ()));
-                cells.add(toCell(mc.world, frame));
+                ItemFrame frame = byGrid.get((((long) c) << 20) | r);
+                positions.add(frame != null ? frame.blockPosition() : new BlockPos(rep.getBlockX(), maxY - r, rep.getBlockZ()));
+                cells.add(toCell(mc.level, frame));
             }
         }
         String label = String.format("World Selection (%dx%d @ %d,%d,%d)",
@@ -511,7 +509,7 @@ public final class MapFrameSelector {
         return new WallInfo(label, wallDir, w, h, positions, cells);
     }
 
-    private static int horizontalWallCoord(ItemFrameEntity f, Direction facing) {
+    private static int horizontalWallCoord(ItemFrame f, Direction facing) {
         return switch (facing) {
             case NORTH -> -f.getBlockX();
             case SOUTH -> f.getBlockX();
@@ -521,46 +519,46 @@ public final class MapFrameSelector {
         };
     }
 
-    private static GridCell toCell(World world, ItemFrameEntity f) {
+    private static GridCell toCell(Level world, ItemFrame f) {
         if (f == null)
             return null;
-        ItemStack stack = f.getHeldItemStack();
-        if (!stack.isOf(Items.FILLED_MAP))
+        ItemStack stack = f.getItem();
+        if (!stack.is(Items.FILLED_MAP))
             return null;
-        MapIdComponent id = stack.get(DataComponentTypes.MAP_ID);
-        MapState state = id == null ? null : FilledMapItem.getMapState(id, world);
+        MapId id = stack.get(DataComponents.MAP_ID);
+        MapItemSavedData state = id == null ? null : MapItem.getSavedData(id, world);
         if (state == null)
             return null;
         UUID uuid = MapGroupUtils.getIdForMapState(state, false);
         if (uuid == null)
             return null;
-        return new GridCell(uuid, Math.floorMod(f.getRotation(), 4), stack.getName().getString(), id.id());
+        return new GridCell(uuid, Math.floorMod(f.getRotation(), 4), stack.getHoverName().getString(), id.id());
     }
 
-    public static void render(Render3DEvent event, MinecraftClient mc, MapartHelper cfg) {
-        if (mc == null || mc.player == null || mc.world == null || cfg == null)
+    public static void render(Render3DEvent event, Minecraft mc, MapartHelper cfg) {
+        if (mc == null || mc.player == null || mc.level == null || cfg == null)
             return;
 
         SelectorDisplayMode mode = cfg.selectorDisplayMode.get();
         if (mode == SelectorDisplayMode.OFF)
             return;
 
-        String dim = MultiVersionCompat.getWorldDimensionId(mc.world);
+        String dim = MultiVersionCompat.getWorldDimensionId(mc.level);
         List<SelectionBox> boxes = getAllBoxes(dim);
 
         if (mode == SelectorDisplayMode.HIGHLIGHT_FRAMES) {
             if (!boxes.isEmpty()) {
-                List<ItemFrameEntity> frames = getSelectedFrames(mc.world);
-                for (ItemFrameEntity ife : frames) {
-                    Box b = ife.getBoundingBox();
+                List<ItemFrame> frames = getSelectedFrames(mc.level);
+                for (ItemFrame ife : frames) {
+                    AABB b = ife.getBoundingBox();
                     event.renderer.box(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ,
                             cfg.selectorFrameSideColor.get(), cfg.selectorFrameLineColor.get(),
                             cfg.selectorFrameShapeMode.get(), 0);
                 }
             }
             if (dim.equals(activeDimensionId)) {
-                renderPendingCornerFrame(event, mc.world, corner1, boxes, cfg);
-                renderPendingCornerFrame(event, mc.world, corner2, boxes, cfg);
+                renderPendingCornerFrame(event, mc.level, corner1, boxes, cfg);
+                renderPendingCornerFrame(event, mc.level, corner2, boxes, cfg);
             }
             return;
         }
@@ -585,7 +583,7 @@ public final class MapFrameSelector {
         }
     }
 
-    private static void renderPendingCornerFrame(Render3DEvent event, World world, BlockPos corner,
+    private static void renderPendingCornerFrame(Render3DEvent event, Level world, BlockPos corner,
             List<SelectionBox> existingBoxes, MapartHelper cfg) {
         if (corner == null)
             return;
@@ -593,11 +591,11 @@ public final class MapFrameSelector {
             if (b.contains(corner))
                 return; // already highlighted as part of completed box
         }
-        List<ItemFrameEntity> atCorner = world.getEntitiesByClass(ItemFrameEntity.class,
-                new Box(corner).expand(0.25), e -> e.getBlockPos().equals(corner));
+        List<ItemFrame> atCorner = world.getEntitiesOfClass(ItemFrame.class,
+                new AABB(corner).inflate(0.25), e -> e.blockPosition().equals(corner));
         if (!atCorner.isEmpty()) {
-            for (ItemFrameEntity ife : atCorner) {
-                Box b = ife.getBoundingBox();
+            for (ItemFrame ife : atCorner) {
+                AABB b = ife.getBoundingBox();
                 event.renderer.box(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ,
                         cfg.selectorFrameSideColor.get(), cfg.selectorFrameLineColor.get(),
                         cfg.selectorFrameShapeMode.get(), 0);

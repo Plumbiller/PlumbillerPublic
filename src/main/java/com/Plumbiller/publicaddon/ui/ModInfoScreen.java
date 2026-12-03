@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.ui;
 
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import meteordevelopment.meteorclient.gui.GuiThemes;
 import meteordevelopment.meteorclient.gui.WidgetScreen;
 import meteordevelopment.meteorclient.gui.widgets.containers.WContainer;
@@ -20,14 +21,12 @@ import meteordevelopment.meteorclient.gui.widgets.WWidget;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.systems.modules.Modules;
-
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -175,26 +174,26 @@ public class ModInfoScreen extends WidgetScreen {
 
     private void addFormattedLabel(String textString) {
         int maxWidth = 1100;
-        List<Text> wrappedLines = wrapTextWithFormatting(textString, maxWidth);
+        List<Component> wrappedLines = wrapTextWithFormatting(textString, maxWidth);
 
-        for (Text line : wrappedLines) {
-            content.add(new WFormattedLabel(line.asOrderedText(), maxWidth)).expandX();
+        for (Component line : wrappedLines) {
+            content.add(new WFormattedLabel(line.getVisualOrderText(), maxWidth)).expandX();
         }
     }
 
-    private List<Text> wrapTextWithFormatting(String textString, int maxWidth) {
-        if (client == null || client.textRenderer == null) {
+    private List<Component> wrapTextWithFormatting(String textString, int maxWidth) {
+        if (minecraft == null || minecraft.font == null) {
             return List.of(parseText(textString));
         }
 
-        List<Text> lines = new java.util.ArrayList<>();
+        List<Component> lines = new java.util.ArrayList<>();
         String[] words = textString.split(" ");
         StringBuilder currentLine = new StringBuilder();
 
         for (String word : words) {
             String testLine = currentLine.length() == 0 ? word : currentLine + " " + word;
-            Text testText = parseText(testLine);
-            int lineWidth = client.textRenderer.getWidth(testText);
+            Component testText = parseText(testLine);
+            int lineWidth = minecraft.font.width(testText);
 
             if (lineWidth <= maxWidth) {
                 if (currentLine.length() > 0) {
@@ -215,11 +214,11 @@ public class ModInfoScreen extends WidgetScreen {
             lines.add(parseText(currentLine.toString()));
         }
 
-        return lines.isEmpty() ? List.of(Text.literal("")) : lines;
+        return lines.isEmpty() ? List.of(Component.literal("")) : lines;
     }
 
-    private Text parseText(String text) {
-        MutableText root = Text.literal("");
+    private Component parseText(String text) {
+        MutableComponent root = Component.literal("");
         StringBuilder buffer = new StringBuilder();
         Style style = Style.EMPTY;
 
@@ -227,18 +226,18 @@ public class ModInfoScreen extends WidgetScreen {
             char c = text.charAt(i);
             if (c == '&' && i + 1 < text.length()) {
                 char code = text.charAt(i + 1);
-                Formatting formatting = Formatting.byCode(code);
+                ChatFormatting formatting = ChatFormatting.getByCode(code);
                 if (formatting != null) {
                     if (buffer.length() > 0) {
-                        root.append(Text.literal(buffer.toString()).setStyle(style));
+                        root.append(Component.literal(buffer.toString()).setStyle(style));
                         buffer.setLength(0);
                     }
-                    if (formatting == Formatting.RESET) {
+                    if (formatting == ChatFormatting.RESET) {
                         style = Style.EMPTY;
-                    } else if (formatting.isColor()) {
+                    } else if (MultiVersionCompat.isColorFormatting(formatting)) {
                         style = style.withColor(formatting);
-                    } else if (formatting.isModifier()) {
-                        style = style.withFormatting(formatting);
+                    } else if (MultiVersionCompat.isFormatFormatting(formatting)) {
+                        style = style.applyFormat(formatting);
                     }
                     i++;
                     continue;
@@ -247,16 +246,16 @@ public class ModInfoScreen extends WidgetScreen {
             buffer.append(c);
         }
         if (buffer.length() > 0) {
-            root.append(Text.literal(buffer.toString()).setStyle(style));
+            root.append(Component.literal(buffer.toString()).setStyle(style));
         }
         return root;
     }
 
     private class WFormattedLabel extends WWidget {
-        private final OrderedText text;
+        private final FormattedCharSequence text;
         private final int maxWidth;
 
-        public WFormattedLabel(OrderedText text, int maxWidth) {
+        public WFormattedLabel(FormattedCharSequence text, int maxWidth) {
             this.text = text;
             this.maxWidth = maxWidth;
         }
@@ -265,9 +264,9 @@ public class ModInfoScreen extends WidgetScreen {
         protected void onCalculateSize() {
             double w = 0;
             double h = 12;
-            if (mc.textRenderer != null) {
-                w = Math.min(mc.textRenderer.getWidth(text), maxWidth);
-                h = mc.textRenderer.fontHeight + 3;
+            if (mc.font != null) {
+                w = Math.min(mc.font.width(text), maxWidth);
+                h = mc.font.lineHeight + 3;
             }
             width = w;
             height = h;
@@ -289,7 +288,7 @@ public class ModInfoScreen extends WidgetScreen {
                         255, 255, 255);
                 if (style != null && style.getColor() != null) {
                     styleColor = new meteordevelopment.meteorclient.utils.render.color.Color(
-                            style.getColor().getRgb() | 0xFF000000);
+                            style.getColor().getValue() | 0xFF000000);
                 }
 
                 if (!state.empty && !styleColor.equals(state.color)) {
@@ -461,7 +460,7 @@ public class ModInfoScreen extends WidgetScreen {
         WButton editButton = row.add(theme.button("Edit")).widget();
         editButton.action = () -> {
             saveScrollPosition();
-            mc.setScreen(new meteordevelopment.meteorclient.gui.screens.settings.ColorSettingScreen(theme, setting));
+            MultiVersionCompat.setScreen(mc, new meteordevelopment.meteorclient.gui.screens.settings.ColorSettingScreen(theme, setting));
         };
 
         row.add(theme.label("")).expandX();
@@ -507,7 +506,7 @@ public class ModInfoScreen extends WidgetScreen {
         WButton selectButton = row.add(theme.button("Select")).expandCellX().widget();
         selectButton.action = () -> {
             saveScrollPosition();
-            mc.setScreen(new meteordevelopment.meteorclient.gui.screens.settings.ItemListSettingScreen(theme, setting));
+            MultiVersionCompat.setScreen(mc, new meteordevelopment.meteorclient.gui.screens.settings.ItemListSettingScreen(theme, setting));
         };
 
         row.add(theme.label("")).expandX();
@@ -634,9 +633,9 @@ public class ModInfoScreen extends WidgetScreen {
     }
 
     @Override
-    public void close() {
-        if (client != null) {
-            client.setScreen(parent);
+    public void onClose() {
+        if (minecraft != null) {
+            com.Plumbiller.publicaddon.util.MultiVersionCompat.setScreen(minecraft, parent);
         }
     }
 }

@@ -4,16 +4,15 @@ import com.Plumbiller.publicaddon.mapart.MapColorUtils;
 import com.Plumbiller.publicaddon.mapart.MapColorUtils.MapColorData;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
-import net.minecraft.item.map.MapState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 /**
  * Shared data models for the MapArt Studio catalog, NxM grid canvas, groups, walls, and layouts.
@@ -82,7 +81,7 @@ public final class MapStudioModels {
     public static final class StudioMapEntry {
         public final UUID colorsId;
         public final UUID toggledLockId;
-        public MapState state;
+        public MapItemSavedData state;
         public final LinkedHashSet<Integer> knownMapIds = new LinkedHashSet<>();
         public final LinkedHashSet<String> knownNames = new LinkedHashSet<>();
         public final EnumSet<MapSource> sources = EnumSet.noneOf(MapSource.class);
@@ -98,7 +97,7 @@ public final class MapStudioModels {
 
         private MapColorData colorData;
 
-        public StudioMapEntry(UUID colorsId, MapState state) {
+        public StudioMapEntry(UUID colorsId, MapItemSavedData state) {
             this.colorsId = colorsId;
             this.toggledLockId = new UUID(
                     InvUtils.toggleLsb(colorsId.getMostSignificantBits()),

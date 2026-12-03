@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.commands;
 
+import com.Plumbiller.publicaddon.compat.CompatCommand;
 import com.Plumbiller.publicaddon.commands.arguments.AllowedPlayerArgumentType;
 import com.Plumbiller.publicaddon.commands.arguments.RestrictedAreaArgumentType;
 import com.Plumbiller.publicaddon.modules.RestrictedAreas;
@@ -8,53 +9,51 @@ import com.Plumbiller.publicaddon.util.RestrictedAreaManager.Coordinates;
 import com.Plumbiller.publicaddon.util.RestrictedAreaManager.RestrictedArea;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import meteordevelopment.meteorclient.commands.Command;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 
 import meteordevelopment.meteorclient.systems.modules.Modules;
-import net.minecraft.client.network.ServerInfo;
-import net.minecraft.command.CommandSource;
-import net.minecraft.text.Text;
-import net.minecraft.text.MutableText;
-import net.minecraft.util.Formatting;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
-public class restrictedarea extends Command {
+public class restrictedarea extends CompatCommand {
 
     public restrictedarea() {
         super("restrictedarea", "Manage restricted areas on servers.", "ra");
     }
 
     @Override
-    public void build(LiteralArgumentBuilder<CommandSource> builder) {
-        builder.then(literal("create")
-                .then(argument("name", StringArgumentType.word())
+    public void buildCompat(CompatLiteral builder) {
+        builder.then(compatLiteral("create")
+                .then(compatArgument("name", StringArgumentType.word())
                         .executes(context -> {
                             String name = context.getArgument("name", String.class);
                             return createArea(name, 100);
                         })
-                        .then(argument("area", IntegerArgumentType.integer(1))
+                        .then(compatArgument("area", IntegerArgumentType.integer(1))
                                 .executes(context -> {
                                     String name = context.getArgument("name", String.class);
                                     int area = context.getArgument("area", Integer.class);
                                     return createArea(name, area);
                                 }))));
 
-        builder.then(literal("delete")
-                .then(argument("area", RestrictedAreaArgumentType.create())
+        builder.then(compatLiteral("delete")
+                .then(compatArgument("area", RestrictedAreaArgumentType.create())
                         .executes(context -> {
                             String name = RestrictedAreaArgumentType.get(context);
                             return deleteArea(name);
                         })));
 
-        builder.then(literal("allow")
-                .then(argument("area", RestrictedAreaArgumentType.create())
-                        .then(argument("player", StringArgumentType.word())
+        builder.then(compatLiteral("allow")
+                .then(compatArgument("area", RestrictedAreaArgumentType.create())
+                        .then(compatArgument("player", StringArgumentType.word())
                                 .suggests((context, suggestionsBuilder) -> {
-                                    if (mc.getNetworkHandler() != null) {
-                                        return CommandSource.suggestMatching(mc.getNetworkHandler().getPlayerList()
+                                    if (mc.getConnection() != null) {
+                                        return SharedSuggestionProvider.suggest(mc.getConnection().getOnlinePlayers()
                                                 .stream().map(p -> MultiVersionCompat.getProfileName(p.getProfile())),
                                                 suggestionsBuilder);
                                     }
@@ -66,52 +65,52 @@ public class restrictedarea extends Command {
                                     return allowPlayer(player, area);
                                 }))));
 
-        builder.then(literal("revoke")
-                .then(argument("area", RestrictedAreaArgumentType.create())
-                        .then(argument("player", AllowedPlayerArgumentType.create())
+        builder.then(compatLiteral("revoke")
+                .then(compatArgument("area", RestrictedAreaArgumentType.create())
+                        .then(compatArgument("player", AllowedPlayerArgumentType.create())
                                 .executes(context -> {
                                     String area = RestrictedAreaArgumentType.get(context);
                                     String player = AllowedPlayerArgumentType.get(context);
                                     return revokePlayer(player, area);
                                 }))));
 
-        builder.then(literal("list")
+        builder.then(compatLiteral("list")
                 .executes(context -> {
                     return listAreas();
                 }));
 
-        builder.then(literal("players")
-                .then(argument("area", RestrictedAreaArgumentType.create())
+        builder.then(compatLiteral("players")
+                .then(compatArgument("area", RestrictedAreaArgumentType.create())
                         .executes(context -> {
                             String area = RestrictedAreaArgumentType.get(context);
                             return listPlayers(area);
                         })));
 
-        builder.then(literal("cancel")
+        builder.then(compatLiteral("cancel")
                 .executes(context -> {
                     return cancelPendingAccept();
                 }));
 
-        builder.then(literal("modify")
-                .then(literal("name")
-                        .then(argument("area", RestrictedAreaArgumentType.create())
-                                .then(argument("new_name", StringArgumentType.word())
+        builder.then(compatLiteral("modify")
+                .then(compatLiteral("name")
+                        .then(compatArgument("area", RestrictedAreaArgumentType.create())
+                                .then(compatArgument("new_name", StringArgumentType.word())
                                         .executes(context -> {
                                             String area = RestrictedAreaArgumentType.get(context);
                                             String newName = context.getArgument("new_name", String.class);
                                             return renameArea(area, newName);
                                         }))))
-                .then(literal("area")
-                        .then(argument("area", RestrictedAreaArgumentType.create())
-                                .then(argument("size", IntegerArgumentType.integer(1))
+                .then(compatLiteral("area")
+                        .then(compatArgument("area", RestrictedAreaArgumentType.create())
+                                .then(compatArgument("size", IntegerArgumentType.integer(1))
                                         .executes(context -> {
                                             String area = RestrictedAreaArgumentType.get(context);
                                             int size = context.getArgument("size", Integer.class);
                                             return resizeArea(area, size);
                                         }))))
-                .then(literal("position")
-                        .then(argument("area", RestrictedAreaArgumentType.create())
-                                .then(argument("pos", StringArgumentType.greedyString())
+                .then(compatLiteral("position")
+                        .then(compatArgument("area", RestrictedAreaArgumentType.create())
+                                .then(compatArgument("pos", StringArgumentType.greedyString())
                                         .executes(context -> {
                                             String area = RestrictedAreaArgumentType.get(context);
                                             return repositionArea(context, area);
@@ -130,8 +129,8 @@ public class restrictedarea extends Command {
             return SINGLE_SUCCESS;
         }
 
-        String dimension = com.Plumbiller.publicaddon.util.MultiVersionCompat.getEntityWorld(mc.player).getRegistryKey()
-                .getValue().toString();
+        String dimension = com.Plumbiller.publicaddon.util.MultiVersionCompat.getEntityWorld(mc.player).dimension()
+                .identifier().toString();
 
         Coordinates coords = new Coordinates(
                 mc.player.getX(),
@@ -274,13 +273,13 @@ public class restrictedarea extends Command {
     }
 
     private String getServerIp() {
-        if (mc.isIntegratedServerRunning()) {
+        if (mc.hasSingleplayerServer()) {
             return "singleplayer";
         }
 
-        ServerInfo serverInfo = mc.getCurrentServerEntry();
+        ServerData serverInfo = mc.getCurrentServer();
         if (serverInfo != null) {
-            return serverInfo.address;
+            return serverInfo.ip;
         }
 
         return null;
@@ -292,10 +291,10 @@ public class restrictedarea extends Command {
             String playerName = module.cancelPendingAccept();
             if (playerName != null) {
                 if (mc.player != null) {
-                    MutableText message = Text.literal("");
-                    message.append(Text.literal(playerName).formatted(Formatting.AQUA));
-                    message.append(Text.literal(" request will be ignored.").formatted(Formatting.WHITE));
-                    mc.player.sendMessage(message, false);
+                    MutableComponent message = Component.literal("");
+                    message.append(Component.literal(playerName).withStyle(ChatFormatting.AQUA));
+                    message.append(Component.literal(" request will be ignored.").withStyle(ChatFormatting.WHITE));
+                    MultiVersionCompat.displayClientMessage(mc.player, message, false);
                 }
             } else {
                 error("No pending teleport accept to cancel.");
@@ -346,7 +345,7 @@ public class restrictedarea extends Command {
         return SINGLE_SUCCESS;
     }
 
-    private int repositionArea(CommandContext<CommandSource> context, String name) throws CommandSyntaxException {
+    private int repositionArea(CommandContext<?> context, String name) throws CommandSyntaxException {
         String serverIp = getServerIp();
         if (serverIp == null) {
             error("Could not determine server IP.");
@@ -369,7 +368,7 @@ public class restrictedarea extends Command {
             double z = parseCoord(parts[2], mc.player.getZ());
 
             String dimension = com.Plumbiller.publicaddon.util.MultiVersionCompat.getEntityWorld(mc.player)
-                    .getRegistryKey().getValue().toString();
+                    .dimension().identifier().toString();
             Coordinates coords = new Coordinates(x, y, z, dimension);
 
             if (RestrictedAreaManager.repositionRestrictedArea(serverIp, name, coords)) {

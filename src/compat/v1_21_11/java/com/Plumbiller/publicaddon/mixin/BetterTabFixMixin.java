@@ -1,10 +1,13 @@
 package com.Plumbiller.publicaddon.mixin;
 
 import com.Plumbiller.publicaddon.modules.BetterTabFix;
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import meteordevelopment.meteorclient.systems.modules.Modules;
-import net.minecraft.client.gui.hud.PlayerListHud;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.PlayerTabOverlay;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.GameType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
@@ -13,15 +16,16 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
-@Mixin(PlayerListHud.class)
+@Mixin(PlayerTabOverlay.class)
 public class BetterTabFixMixin {
 
-    @Inject(method = "getPlayerName", at = @At("HEAD"), cancellable = true)
-    private void onGetPlayerName(PlayerListEntry entry, CallbackInfoReturnable<Text> info) {
+    @Inject(method = "getNameForDisplay", at = @At("HEAD"), cancellable = true)
+    private void onGetPlayerName(PlayerInfo entry, CallbackInfoReturnable<Component> info) {
         BetterTabFix module = Modules.get().get(BetterTabFix.class);
         if (module != null && module.isActive()) {
             info.setReturnValue(module.getPlayerName(entry));
@@ -29,21 +33,21 @@ public class BetterTabFixMixin {
     }
 
     @ModifyVariable(method = "render", at = @At("STORE"), ordinal = 0)
-    private List<PlayerListEntry> modifyPlayerList(List<PlayerListEntry> visibleEntries) {
+    private List<PlayerInfo> modifyPlayerList(List<PlayerInfo> visibleEntries) {
         BetterTabFix module = Modules.get().get(BetterTabFix.class);
         if (module != null && module.isActive()) {
-            net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
-            if (mc.player == null || mc.player.networkHandler == null)
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player == null || mc.player.connection == null)
                 return visibleEntries;
 
-            List<PlayerListEntry> allEntries = new java.util.ArrayList<>(mc.player.networkHandler.getPlayerList());
+            List<PlayerInfo> allEntries = new ArrayList<>(mc.player.connection.getOnlinePlayers());
 
             allEntries.sort(Comparator.comparingInt(
-                    (PlayerListEntry entry) -> entry.getGameMode() == net.minecraft.world.GameMode.SPECTATOR ? 1 : 0)
+                    (PlayerInfo entry) -> entry.getGameMode() == GameType.SPECTATOR ? 1 : 0)
                     .thenComparing(
-                            entry -> entry.getScoreboardTeam() != null ? entry.getScoreboardTeam().getName() : "")
-                    .thenComparing(entry -> com.Plumbiller.publicaddon.util.MultiVersionCompat
-                            .getProfileName(entry.getProfile()), String::compareToIgnoreCase));
+                            entry -> entry.getTeam() != null ? entry.getTeam().getName() : "")
+                    .thenComparing(entry -> MultiVersionCompat.getProfileName(entry.getProfile()),
+                            String::compareToIgnoreCase));
 
             module.totalPlayerCount = allEntries.size();
 
@@ -58,12 +62,10 @@ public class BetterTabFixMixin {
                 }
             }
 
-            List<PlayerListEntry> list = allEntries.stream()
+            return allEntries.stream()
                     .skip(offset)
                     .limit(limit)
                     .collect(Collectors.toList());
-
-            return list;
         }
         return visibleEntries;
     }

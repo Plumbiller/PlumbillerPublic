@@ -1,22 +1,62 @@
+import net.fabricmc.loom.api.LoomGradleExtensionAPI
 import org.gradle.api.tasks.Exec
 
 plugins {
-    alias(libs.plugins.fabric.loom)
+    java
+    alias(libs.plugins.fabric.loom.remap) apply false
+    alias(libs.plugins.fabric.loom) apply false
 }
 
-val mcVer = project.findProperty("mcVer") as? String ?: libs.versions.minecraft.get()
-val yarnVer = project.findProperty("yarnVer") as? String ?: libs.versions.yarn.mappings.get()
-val meteorVer = project.findProperty("meteorVer") as? String ?: libs.versions.meteor.get()
+data class TargetConfig(
+    val mc: String,
+    val meteor: String,
+    val compatDirs: List<String>,
+    val javaVersion: Int,
+    val remap: Boolean,
+    val mcCompat: String
+)
+
+fun toMinecraftCompat(version: String): String {
+    val stable26Plus = Regex("""^(\d{2})\.([1-9]\d*)(?:\.(\d+))?$""")
+    stable26Plus.matchEntire(version)?.let {
+        val (year, drop, _) = it.destructured
+        return "~$year.$drop"
+    }
+    return version
+}
+
+val targets = linkedMapOf(
+    "1.21.11" to TargetConfig("1.21.11", "1.21.11-SNAPSHOT", listOf("v1_21_11"), 21, true, "1.21.11"),
+    "26.1.2" to TargetConfig("26.1.2", "26.1.2-SNAPSHOT", listOf("v26_base", "v26_2_pre3", "v26_1_2"), 25, false, toMinecraftCompat("26.1.2")),
+    "26.2" to TargetConfig("26.2", "26.2-SNAPSHOT", listOf("v26_base", "v26_2_pre3", "v26_hud", "v26_2"), 25, false, toMinecraftCompat("26.2")),
+    "26.3" to TargetConfig("26.3", "26.3-SNAPSHOT", listOf("v26_base", "v26_hud", "v26_3"), 25, false, toMinecraftCompat("26.3"))
+)
+
+val mcVer = providers.gradleProperty("mcVer").orNull ?: libs.versions.minecraft.get()
+val targetConfig = targets[mcVer] ?: TargetConfig(
+    mc = mcVer,
+    meteor = "$mcVer-SNAPSHOT",
+    compatDirs = if (mcVer.startsWith("1.21.")) listOf("v1_21_11") else listOf("v26_base", "v26_hud", "v26_3"),
+    javaVersion = if (mcVer.startsWith("1.21.")) 21 else 25,
+    remap = mcVer.startsWith("1.21."),
+    mcCompat = toMinecraftCompat(mcVer)
+)
+val meteorVer = providers.gradleProperty("meteorVer").orNull ?: targetConfig.meteor
+
+apply(plugin = if (targetConfig.remap) "net.fabricmc.fabric-loom-remap" else "net.fabricmc.fabric-loom")
+
+val archivesBaseName = providers.gradleProperty("archives_base_name").get()
+val rawModVersion = providers.gradleProperty("mod_version").getOrElse("1.0.0")
+val mavenGroup = providers.gradleProperty("maven_group").get()
 
 base {
-    archivesName = properties["archives_base_name"] as String
-    val rawVersion = properties["mod_version"] as String
-    version = rawVersion.replace("{mc_version}", mcVer)
-    group = properties["maven_group"] as String
+    archivesName = archivesBaseName
+    version = rawModVersion.replace("{mc_version}", mcVer)
+    group = mavenGroup
 }
 
-if (project.hasProperty("targetBuildDir")) {
-    layout.buildDirectory.set(file(project.property("targetBuildDir") as String))
+providers.gradleProperty("targetBuildDir").orNull?.let {
+    layout.buildDirectory.set(file(it))
 }
 
 repositories {
@@ -31,26 +71,47 @@ repositories {
     mavenCentral()
 }
 
-
-
-dependencies {
-    minecraft("com.mojang:minecraft:$mcVer")
-    mappings("net.fabricmc:yarn:$yarnVer:v2")
-    
-    modImplementation(libs.fabric.loader)
-    modImplementation("meteordevelopment:meteor-client:$meteorVer")
+sourceSets {
+    main {
+        targetConfig.compatDirs.forEach { dir ->
+            java.srcDir("src/compat/$dir/java")
+            resources.srcDir("src/compat/$dir/resources")
+        }
+    }
 }
 
+dependencies {
+    add("minecraft", "com.mojang:minecraft:$mcVer")
+    if (targetConfig.remap) {
+        val loomExt = project.extensions.getByType(LoomGradleExtensionAPI::class.java)
+        add("mappings", loomExt.officialMojangMappings())
+        add("modImplementation", libs.fabric.loader)
+        add("modImplementation", "meteordevelopment:meteor-client:$meteorVer")
+    } else {
+        add("implementation", libs.fabric.loader)
+        add("implementation", "meteordevelopment:meteor-client:$meteorVer")
+        add("compileOnly", "net.fabricmc.fabric-api:fabric-resource-loader-v1:3.0.4+ba0d6c0d5d")
+    }
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(targetConfig.javaVersion))
+    }
+    sourceCompatibility = JavaVersion.toVersion(targetConfig.javaVersion)
+    targetCompatibility = JavaVersion.toVersion(targetConfig.javaVersion)
+}
 
 tasks {
     processResources {
         val propertyMap = mapOf(
             "version" to project.version,
-            "mc_version" to mcVer
+            "mc_version" to mcVer,
+            "mc_compat" to targetConfig.mcCompat,
+            "jdk_version" to targetConfig.javaVersion.toString()
         )
 
         inputs.properties(propertyMap)
-
         filteringCharset = "UTF-8"
 
         filesMatching("fabric.mod.json") {
@@ -59,62 +120,46 @@ tasks {
     }
 
     jar {
-        inputs.property("archivesName", project.base.archivesName.get())
+        inputs.property("archivesName", archivesBaseName)
 
         from("LICENSE") {
-            rename { "${it}_${inputs.properties["archivesName"]}" }
+            rename { "${it}_$archivesBaseName" }
         }
     }
 
-    java {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
-
-    withType<JavaCompile> {
+    withType<JavaCompile>().configureEach {
         options.encoding = "UTF-8"
-        options.release = 21
+        options.release.set(targetConfig.javaVersion)
         options.compilerArgs.add("-Xlint:deprecation")
         options.compilerArgs.add("-Xlint:unchecked")
     }
-    
 }
-
-val targets = mapOf(
-    "1.21.4" to "1.21.4+build.8",
-    "1.21.5" to "1.21.5+build.1",
-    "1.21.6" to "1.21.6+build.1",
-    "1.21.7" to "1.21.7+build.8",
-    "1.21.8" to "1.21.8+build.1",
-    "1.21.10" to "1.21.10+build.3",
-    "1.21.11" to "1.21.11+build.1"
-)
-
-val rawModVersion = project.properties["mod_version"] as? String ?: "1.0.0"
 
 val buildTaskProviders = ArrayList<TaskProvider<Exec>>()
 
-targets.forEach { (mc, yarn) ->
+targets.forEach { (mc, cfg) ->
     val t = tasks.register<Exec>("build_v$mc") {
         group = "build versions"
         description = "Builds release for Minecraft $mc"
-        
+
         val versionBuildDir = "build/versions/$mc"
-        val meteor = "$mc-SNAPSHOT"
         val computedVersion = rawModVersion.replace("{mc_version}", mc)
-        
-        val gradleCmd = if (System.getProperty("os.name").lowercase().contains("win")) "gradlew.bat" else "./gradlew"
-        
+        val isWin = System.getProperty("os.name").lowercase().contains("win")
+        val gradleCmd = rootProject.file(if (isWin) "gradlew.bat" else "gradlew").absolutePath
+
         executable = gradleCmd
-        args(
-            "build", 
-            "-PmcVer=$mc", 
-            "-PyarnVer=$yarn", 
-            "-PmeteorVer=$meteor", 
-            "-Pmod_version=$computedVersion", 
+        val execArgs = mutableListOf(
+            "build",
+            "-PmcVer=$mc",
+            "-PmeteorVer=${cfg.meteor}",
+            "-Pmod_version=$computedVersion",
             "-PtargetBuildDir=$versionBuildDir"
         )
-        
+        System.getProperty("java.home")?.takeIf { it.isNotBlank() }?.let {
+            execArgs.add("-Dorg.gradle.java.home=$it")
+        }
+        args(execArgs)
+
         doFirst {
             println("Building $computedVersion for MC $mc...")
         }
@@ -131,9 +176,9 @@ for (i in 1 until buildTaskProviders.size) {
 tasks.register("buildAll") {
     group = "build"
     description = "Builds the mod for all targeted Minecraft versions sequentially"
-    
+
     dependsOn(buildTaskProviders)
-    
+
     doLast {
         println("All builds completed. Check 'build/versions/' for artifacts.")
     }

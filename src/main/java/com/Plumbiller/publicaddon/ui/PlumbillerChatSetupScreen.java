@@ -4,16 +4,16 @@ import com.Plumbiller.publicaddon.chat.PlumbillerChatManager;
 import com.Plumbiller.publicaddon.chat.PlumbillerChatManager.UsernameCheckResult;
 import com.Plumbiller.publicaddon.chat.PlumbillerChatTheme;
 import com.Plumbiller.publicaddon.chat.PlumbillerChatTheme.Palette;
+import com.Plumbiller.publicaddon.compat.CompatGraphics;
+import com.Plumbiller.publicaddon.compat.CompatScreen;
 import com.Plumbiller.publicaddon.modules.PlumbillerChat;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.sound.PositionedSoundInstance;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
 
 /**
  * First-time setup screen for PlumbillerChat:
@@ -23,12 +23,12 @@ import org.lwjgl.glfw.GLFW;
  * - Shows "Continue" button only when username is valid & available, then
  * triggers mouse-entropy RSA keygen
  */
-public class PlumbillerChatSetupScreen extends Screen {
-    private static final MinecraftClient mc = MinecraftClient.getInstance();
+public class PlumbillerChatSetupScreen extends CompatScreen {
+    private static final Minecraft mc = Minecraft.getInstance();
 
     private final PlumbillerChat module;
-    private TextFieldWidget relayUrlBox;
-    private TextFieldWidget usernameBox;
+    private EditBox relayUrlBox;
+    private EditBox usernameBox;
 
     private String statusMessage = "Enter a username to check availability.";
     private boolean checking = false;
@@ -41,12 +41,12 @@ public class PlumbillerChatSetupScreen extends Screen {
     private boolean lastEnterDown = false;
 
     public PlumbillerChatSetupScreen(PlumbillerChat module) {
-        super(Text.literal("PlumbillerChat Setup"));
+        super(Component.literal("PlumbillerChat Setup"));
         this.module = module;
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
@@ -57,8 +57,8 @@ public class PlumbillerChatSetupScreen extends Screen {
         String suggestedName = "";
         if (mc != null && mc.player != null) {
             suggestedName = MultiVersionCompat.getProfileName(mc.player.getGameProfile());
-        } else if (mc != null && mc.getSession() != null) {
-            suggestedName = mc.getSession().getUsername();
+        } else if (mc != null && mc.getUser() != null) {
+            suggestedName = mc.getUser().getName();
         }
         if (suggestedName == null)
             suggestedName = "";
@@ -72,39 +72,39 @@ public class PlumbillerChatSetupScreen extends Screen {
         int cardX = (this.width - cardW) / 2;
         int cardY = Math.max(24, (this.height - 290) / 2);
 
-        this.relayUrlBox = new TextFieldWidget(this.textRenderer, cardX + 26, cardY + 78, cardW - 52, 18,
-                Text.literal("Relay URL"));
+        this.relayUrlBox = new EditBox(this.font, cardX + 26, cardY + 78, cardW - 52, 18,
+                Component.literal("Relay URL"));
         this.relayUrlBox.setMaxLength(180);
-        this.relayUrlBox.setDrawsBackground(false);
-        this.relayUrlBox.setText(currentRelay != null ? currentRelay : "");
-        this.relayUrlBox.setChangedListener(val -> {
+        this.relayUrlBox.setBordered(false);
+        this.relayUrlBox.setValue(currentRelay != null ? currentRelay : "");
+        this.relayUrlBox.setResponder(val -> {
             if (module != null) {
                 module.relayUrl.set(val.trim());
             }
             usernameAvailable = false;
             pendingCheckAtMs = System.currentTimeMillis() + 450L;
         });
-        this.addDrawableChild(this.relayUrlBox);
+        this.addRenderableWidget(this.relayUrlBox);
 
-        this.usernameBox = new TextFieldWidget(this.textRenderer, cardX + 26, cardY + 144, cardW - 134, 18,
-                Text.literal("Username"));
+        this.usernameBox = new EditBox(this.font, cardX + 26, cardY + 144, cardW - 134, 18,
+                Component.literal("Username"));
         this.usernameBox.setMaxLength(20);
-        this.usernameBox.setDrawsBackground(false);
-        this.usernameBox.setText(suggestedName);
-        this.usernameBox.setChangedListener(val -> {
+        this.usernameBox.setBordered(false);
+        this.usernameBox.setValue(suggestedName);
+        this.usernameBox.setResponder(val -> {
             usernameAvailable = false;
             statusMessage = "Checking username...";
             pendingCheckAtMs = System.currentTimeMillis() + 350L;
         });
-        this.addDrawableChild(this.usernameBox);
+        this.addRenderableWidget(this.usernameBox);
 
         this.setFocused(this.usernameBox);
         triggerAvailabilityCheck();
     }
 
     private void triggerAvailabilityCheck() {
-        String relay = relayUrlBox != null ? relayUrlBox.getText().trim() : "";
-        String uname = usernameBox != null ? usernameBox.getText().trim() : "";
+        String relay = relayUrlBox != null ? relayUrlBox.getValue().trim() : "";
+        String uname = usernameBox != null ? usernameBox.getValue().trim() : "";
 
         if (module != null) {
             module.relayUrl.set(relay);
@@ -132,8 +132,8 @@ public class PlumbillerChatSetupScreen extends Screen {
         PlumbillerChatManager.checkUsernameAvailability(uname).thenAccept(res -> {
             if (mc != null) {
                 mc.execute(() -> {
-                    String curName = usernameBox != null ? usernameBox.getText().trim() : "";
-                    String curRelay = relayUrlBox != null ? relayUrlBox.getText().trim() : "";
+                    String curName = usernameBox != null ? usernameBox.getValue().trim() : "";
+                    String curRelay = relayUrlBox != null ? relayUrlBox.getValue().trim() : "";
                     if (!curName.equals(uname) || !curRelay.equals(relay)) {
                         return;
                     }
@@ -152,11 +152,11 @@ public class PlumbillerChatSetupScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    protected void renderCompat(CompatGraphics context, int mouseX, int mouseY, float delta) {
         if (pendingCheckAtMs > 0L && System.currentTimeMillis() >= pendingCheckAtMs) {
             pendingCheckAtMs = 0L;
-            String curName = usernameBox != null ? usernameBox.getText().trim() : "";
-            String curRelay = relayUrlBox != null ? relayUrlBox.getText().trim() : "";
+            String curName = usernameBox != null ? usernameBox.getValue().trim() : "";
+            String curRelay = relayUrlBox != null ? relayUrlBox.getValue().trim() : "";
             if (!curName.equals(lastCheckedUsername) || !curRelay.equals(lastCheckedRelay)) {
                 triggerAvailabilityCheck();
             }
@@ -184,31 +184,31 @@ public class PlumbillerChatSetupScreen extends Screen {
         int closeY = cardY + 10;
         boolean hClose = mouseX >= closeX && mouseX <= closeX + 20 && mouseY >= closeY && mouseY <= closeY + 20;
         context.fill(closeX, closeY, closeX + 20, closeY + 20, hClose ? pal.danger : pal.cardBg);
-        context.drawText(this.textRenderer, "✕", closeX + 7, closeY + 6, 0xFFFFFFFF, false);
+        context.drawString(this.font, "✕", closeX + 7, closeY + 6, 0xFFFFFFFF, false);
 
         // Title & Subtitle
-        context.drawText(this.textRenderer, "PLUMBILLERCHAT FIRST-TIME SETUP", cardX + 20, cardY + 14, pal.textPrimary,
+        context.drawString(this.font, "PLUMBILLERCHAT FIRST-TIME SETUP", cardX + 20, cardY + 14, pal.textPrimary,
                 false);
-        context.drawText(this.textRenderer, "End-to-End Encrypted P2P-Style Chat (RSA + AES-GCM)", cardX + 20,
+        context.drawString(this.font, "End-to-End Encrypted P2P-Style Chat (RSA + AES-GCM)", cardX + 20,
                 cardY + 30, pal.textMuted, false);
         context.fill(cardX + 20, cardY + 46, cardX + cardW - 20, cardY + 47, pal.divider);
 
         // Relay URL Field
-        context.drawText(this.textRenderer, "Cloudflare Worker Relay URL:", cardX + 20, cardY + 56, pal.textSecondary,
+        context.drawString(this.font, "Cloudflare Worker Relay URL:", cardX + 20, cardY + 56, pal.textSecondary,
                 false);
         context.fill(cardX + 20, cardY + 72, cardX + cardW - 20, cardY + 96, pal.inputBg);
         if (relayUrlBox != null) {
             relayUrlBox.setX(cardX + 26);
             relayUrlBox.setY(cardY + 79);
             relayUrlBox.setWidth(cardW - 52);
-            if (!relayUrlBox.isFocused() && relayUrlBox.getText().isEmpty()) {
-                context.drawText(this.textRenderer, "https://plumbiller-chat-worker.plumbiller-chat.workers.dev",
+            if (!relayUrlBox.isFocused() && relayUrlBox.getValue().isEmpty()) {
+                context.drawString(this.font, "https://plumbiller-chat-worker.plumbiller-chat.workers.dev",
                         cardX + 26, cardY + 80, pal.textMuted, false);
             }
         }
 
         // Username Field + Check Button
-        context.drawText(this.textRenderer, "Choose Your Username (suggested from IGN):", cardX + 20, cardY + 122,
+        context.drawString(this.font, "Choose Your Username (suggested from IGN):", cardX + 20, cardY + 122,
                 pal.textSecondary, false);
         int checkBtnW = 74;
         int unameBoxW = cardW - 40 - checkBtnW - 8;
@@ -225,18 +225,18 @@ public class PlumbillerChatSetupScreen extends Screen {
                 && mouseY <= checkBtnY + 24;
         context.fill(checkBtnX, checkBtnY, checkBtnX + checkBtnW, checkBtnY + 24,
                 hCheck ? pal.cardSelectedBg : pal.cardHoverBg);
-        context.drawText(this.textRenderer, "Check", checkBtnX + 22, checkBtnY + 8, pal.textPrimary, false);
+        context.drawString(this.font, "Check", checkBtnX + 22, checkBtnY + 8, pal.textPrimary, false);
 
         // Status Feedback
         int statusCol = checking ? pal.warning : (usernameAvailable ? pal.success : pal.danger);
-        String clippedStatus = this.textRenderer.trimToWidth(statusMessage, cardW - 40);
-        context.drawText(this.textRenderer, clippedStatus, cardX + 20, cardY + 174, statusCol, false);
+        String clippedStatus = this.font.plainSubstrByWidth(statusMessage, cardW - 40);
+        context.drawString(this.font, clippedStatus, cardX + 20, cardY + 174, statusCol, false);
 
         // Info text about RSA keygen
         int bits = module != null ? module.rsaKeySize.get().getBits() : 2048;
-        context.drawText(this.textRenderer, "Next: Generate your " + bits + "-bit RSA keys in-game.", cardX + 20,
+        context.drawString(this.font, "Next: Generate your " + bits + "-bit RSA keys in-game.", cardX + 20,
                 cardY + 200, pal.textMuted, false);
-        context.drawText(this.textRenderer, "Saved in PlumbillerAddon/PlumbillerChat/identity.json", cardX + 20,
+        context.drawString(this.font, "Saved in PlumbillerAddon/PlumbillerChat/identity.json", cardX + 20,
                 cardY + 214, pal.textMuted, false);
 
         // Continue Button (ONLY shown when username is confirmed not taken!)
@@ -248,19 +248,18 @@ public class PlumbillerChatSetupScreen extends Screen {
             boolean hCont = mouseX >= contX && mouseX <= contX + contW && mouseY >= contY && mouseY <= contY + contH;
             context.fill(contX, contY, contX + contW, contY + contH, hCont ? pal.accentHover : pal.accent);
             String label = "Continue -> Generate RSA Keys";
-            int lw = this.textRenderer.getWidth(label);
-            context.drawText(this.textRenderer, label, contX + (contW - lw) / 2, contY + 11, 0xFFFFFFFF, false);
+            int lw = this.font.width(label);
+            context.drawString(this.font, label, contX + (contW - lw) / 2, contY + 11, 0xFFFFFFFF, false);
         }
 
-        super.render(context, mouseX, mouseY, delta);
+        renderSuper(context, mouseX, mouseY, delta);
     }
 
     private void handleKeyboardInput() {
-        if (this.client == null)
+        if (this.minecraft == null)
             return;
-        long win = this.client.getWindow().getHandle();
-        boolean enterDown = GLFW.glfwGetKey(win, GLFW.GLFW_KEY_ENTER) == GLFW.GLFW_PRESS
-                || GLFW.glfwGetKey(win, GLFW.GLFW_KEY_KP_ENTER) == GLFW.GLFW_PRESS;
+        boolean enterDown = MultiVersionCompat.isKeyDown(InputConstants.KEY_RETURN)
+                || MultiVersionCompat.isKeyDown(InputConstants.KEY_NUMPADENTER);
         if (enterDown && !lastEnterDown) {
             if (usernameAvailable && !checking) {
                 startContinue();
@@ -272,10 +271,9 @@ public class PlumbillerChatSetupScreen extends Screen {
     }
 
     private void handleMouseInput(int mouseX, int mouseY) {
-        if (this.client == null)
+        if (this.minecraft == null)
             return;
-        boolean leftDown = GLFW.glfwGetMouseButton(this.client.getWindow().getHandle(),
-                GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        boolean leftDown = MultiVersionCompat.isLeftMouseDown();
         if (leftDown && !lastMouseLeftDown) {
             onLeftClick(mouseX, mouseY);
         }
@@ -293,7 +291,7 @@ public class PlumbillerChatSetupScreen extends Screen {
         int closeY = cardY + 10;
         if (mouseX >= closeX && mouseX <= closeX + 20 && mouseY >= closeY && mouseY <= closeY + 20) {
             playClickSound();
-            this.close();
+            this.onClose();
             return;
         }
 
@@ -341,15 +339,15 @@ public class PlumbillerChatSetupScreen extends Screen {
     }
 
     private void startContinue() {
-        String uname = usernameBox != null ? usernameBox.getText().trim() : "";
+        String uname = usernameBox != null ? usernameBox.getValue().trim() : "";
         if (!usernameAvailable || uname.isEmpty())
             return;
         PlumbillerChatManager.beginMouseEntropyKeygen(uname, module);
     }
 
     private void playClickSound() {
-        if (this.client != null) {
-            this.client.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+        if (this.minecraft != null) {
+            this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
         }
     }
 }

@@ -15,15 +15,14 @@ import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.scoreboard.Team;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.text.TextColor;
-import net.minecraft.util.Formatting;
-import net.minecraft.world.GameMode;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Scoreboard;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -137,7 +136,8 @@ public class BetterTabFix extends Module {
 
     private final Setting<List<String>> rankHierarchy = sgGeneral.add(new StringListSetting.Builder()
             .name("rank-hierarchy")
-            .description("Order of ranks from highest to lowest. Use # for custom icon prefixes.")
+            .description(
+                    "Order of ranks from highest to lowest. Use # for custom icons  and prefixes liek for Legend Ultra ranks.")
             .defaultValue(new ArrayList<>(Arrays.asList(
                     "Friends", "#", "LEGEND", "LGND", "LEG", "APX", "APEX", "APE",
                     "Elite Ultra", "Elite", "Prime Ultra", "Prime", "YouTuber", "TikTok", "Bot")))
@@ -161,7 +161,7 @@ public class BetterTabFix extends Module {
             .build());
 
     private final Map<String, Integer> rankPriority = new HashMap<>();
-    private final Map<UUID, Text> originalDisplayNames = new HashMap<>();
+    private final Map<UUID, Component> originalDisplayNames = new HashMap<>();
     private List<Pattern> botPatterns = new ArrayList<>();
     private final Pattern rankPattern = Pattern.compile("\\[(.*?)\\]");
     private static final String TEAM_PREFIX = "TF_";
@@ -191,25 +191,26 @@ public class BetterTabFix extends Module {
         scrollOffset = 0;
         totalPlayerCount = 0;
 
-        if (mc.world == null)
+        if (mc.level == null)
             return;
-        Scoreboard scoreboard = mc.world.getScoreboard();
+        Scoreboard scoreboard = mc.level.getScoreboard();
 
-        List<Team> teamsToRemove = new ArrayList<>();
-        for (Team team : scoreboard.getTeams()) {
+        List<PlayerTeam> teamsToRemove = new ArrayList<>();
+        for (PlayerTeam team : scoreboard.getPlayerTeams()) {
             if (team.getName().startsWith(TEAM_PREFIX)) {
                 teamsToRemove.add(team);
             }
         }
 
-        for (Team team : teamsToRemove) {
-            scoreboard.removeTeam(team);
+        for (PlayerTeam team : teamsToRemove) {
+            scoreboard.removePlayerTeam(team);
         }
 
-        if (mc.player != null && mc.player.networkHandler != null) {
-            for (PlayerListEntry entry : mc.player.networkHandler.getPlayerList()) {
+        if (mc.player != null && mc.player.connection != null) {
+            for (PlayerInfo entry : mc.player.connection.getOnlinePlayers()) {
                 if (originalDisplayNames.containsKey(MultiVersionCompat.getProfileId(entry.getProfile()))) {
-                    entry.setDisplayName(originalDisplayNames.get(MultiVersionCompat.getProfileId(entry.getProfile())));
+                    entry.setTabListDisplayName(
+                            originalDisplayNames.get(MultiVersionCompat.getProfileId(entry.getProfile())));
                 }
             }
         }
@@ -221,7 +222,7 @@ public class BetterTabFix extends Module {
         if (!scrollableTab.get())
             return;
 
-        if (mc.options.playerListKey.isPressed()) {
+        if (mc.options.keyPlayerList.isDown()) {
             int step = 1;
             switch (scrollMode.get()) {
                 case ByColumns -> step = tabHeight.get();
@@ -297,13 +298,13 @@ public class BetterTabFix extends Module {
             error("BetterTab and BetterTabFix are not compatible, please disable BetterTabFix if you want to use BetterTab.");
         }
 
-        if (mc.world == null || mc.player == null || mc.player.networkHandler == null)
+        if (mc.level == null || mc.player == null || mc.player.connection == null)
             return;
 
-        Scoreboard scoreboard = mc.world.getScoreboard();
-        Collection<PlayerListEntry> entries = mc.player.networkHandler.getPlayerList();
+        Scoreboard scoreboard = mc.level.getScoreboard();
+        Collection<PlayerInfo> entries = mc.player.connection.getOnlinePlayers();
 
-        for (PlayerListEntry entry : entries) {
+        for (PlayerInfo entry : entries) {
             String name = MultiVersionCompat.getProfileName(entry.getProfile());
 
             if (originalDisplayNames.containsKey(MultiVersionCompat.getProfileId(entry.getProfile()))) {
@@ -319,12 +320,13 @@ public class BetterTabFix extends Module {
                 }
 
                 if (!matchesBot) {
-                    entry.setDisplayName(
+                    entry.setTabListDisplayName(
                             originalDisplayNames.remove(MultiVersionCompat.getProfileId(entry.getProfile())));
                 }
             }
 
-            String displayName = entry.getDisplayName() != null ? entry.getDisplayName().getString() : null;
+            String displayName = entry.getTabListDisplayName() != null ? entry.getTabListDisplayName().getString()
+                    : null;
 
             if (displayName == null) {
                 displayName = name;
@@ -333,7 +335,7 @@ public class BetterTabFix extends Module {
             int priority = 999;
 
             if (displayName != null && sortMode.get() == SortMode.ByRank) {
-                String stripped = Formatting.strip(displayName);
+                String stripped = ChatFormatting.stripFormatting(displayName);
                 String cleanName = (stripped != null ? stripped : displayName).replaceAll("§.", "").trim();
                 int nameIdx = cleanName.lastIndexOf(name);
                 if (nameIdx > 0) {
@@ -384,14 +386,14 @@ public class BetterTabFix extends Module {
 
                 if (!originalDisplayNames.containsKey(MultiVersionCompat.getProfileId(entry.getProfile()))) {
                     originalDisplayNames.put(MultiVersionCompat.getProfileId(entry.getProfile()),
-                            entry.getDisplayName());
+                            entry.getTabListDisplayName());
                 }
 
-                Text currentDisplay = entry.getDisplayName();
+                Component currentDisplay = entry.getTabListDisplayName();
                 if (currentDisplay == null || !currentDisplay.getString().startsWith("[Bot]")) {
-                    Text newDisplayName = Text.literal("[Bot] ").formatted(Formatting.DARK_GREEN)
-                            .append(Text.literal(name).formatted(Formatting.GREEN));
-                    entry.setDisplayName(newDisplayName);
+                    Component newDisplayName = Component.literal("[Bot] ").withStyle(ChatFormatting.DARK_GREEN)
+                            .append(Component.literal(name).withStyle(ChatFormatting.GREEN));
+                    entry.setTabListDisplayName(newDisplayName);
                 }
             }
 
@@ -403,24 +405,24 @@ public class BetterTabFix extends Module {
 
             String teamName = String.format("%s%03d", TEAM_PREFIX, priority);
 
-            Team team = scoreboard.getTeam(teamName);
+            PlayerTeam team = scoreboard.getPlayerTeam(teamName);
             if (team == null) {
-                team = scoreboard.addTeam(teamName);
+                team = scoreboard.addPlayerTeam(teamName);
             }
 
-            if (!team.getPlayerList().contains(name)) {
-                scoreboard.addScoreHolderToTeam(name, team);
+            if (!team.getPlayers().contains(name)) {
+                scoreboard.addPlayerToTeam(name, team);
             }
         }
     }
 
-    public Text getPlayerName(PlayerListEntry playerListEntry) {
-        Text name;
+    public Component getPlayerName(PlayerInfo playerListEntry) {
+        Component name;
         Color color = null;
 
-        name = playerListEntry.getDisplayName();
+        name = playerListEntry.getTabListDisplayName();
         if (name == null)
-            name = Text.literal(MultiVersionCompat.getProfileName(playerListEntry.getProfile()));
+            name = Component.literal(MultiVersionCompat.getProfileName(playerListEntry.getProfile()));
 
         if (MultiVersionCompat.getProfileId(playerListEntry.getProfile()).toString()
                 .equals(MultiVersionCompat.getProfileId(mc.player.getGameProfile()).toString())
@@ -435,16 +437,17 @@ public class BetterTabFix extends Module {
         if (color != null) {
             String nameString = name.getString();
 
-            for (Formatting format : Formatting.values()) {
-                if (format.isColor())
+            for (ChatFormatting format : ChatFormatting.values()) {
+                if (MultiVersionCompat.isColorFormatting(format))
                     nameString = nameString.replace(format.toString(), "");
             }
 
-            name = Text.literal(nameString).setStyle(name.getStyle().withColor(TextColor.fromRgb(color.getPacked())));
+            name = Component.literal(nameString)
+                    .setStyle(name.getStyle().withColor(TextColor.fromRgb(color.getPacked())));
         }
 
         if (gamemode.get()) {
-            GameMode gm = playerListEntry.getGameMode();
+            GameType gm = playerListEntry.getGameMode();
             String gmText = "?";
             if (gm != null) {
                 gmText = switch (gm) {
@@ -454,7 +457,7 @@ public class BetterTabFix extends Module {
                     case ADVENTURE -> "A";
                 };
             }
-            MutableText text = Text.literal("");
+            MutableComponent text = Component.literal("");
             text.append(name);
             text.append(" [" + gmText + "]");
             name = text;

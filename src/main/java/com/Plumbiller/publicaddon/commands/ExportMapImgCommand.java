@@ -1,6 +1,7 @@
 package com.Plumbiller.publicaddon.commands;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.compat.CompatCommand;
 import com.Plumbiller.publicaddon.mapart.MapFrameSelector;
 import com.Plumbiller.publicaddon.mapart.MapRelationUtils;
 import com.Plumbiller.publicaddon.mapart.MapRelationUtils.RelatedMapsData;
@@ -9,31 +10,27 @@ import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import meteordevelopment.meteorclient.commands.Command;
-import net.minecraft.block.MapColor;
-import net.minecraft.command.CommandSource;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.BundleContentsComponent;
-import net.minecraft.component.type.ContainerComponent;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.decoration.ItemFrameEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.map.MapState;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Direction.Axis;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.Vec3i;
-
+import com.mojang.brigadier.context.CommandContext;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Direction.Axis;
+import net.minecraft.core.Vec3i;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -59,9 +56,9 @@ import java.util.stream.Collectors;
 /**
  * Exports mapart PNG images (and optional tile TSV metadata) from inventory, shulkers, bundles, or item frame walls.
  */
-public class ExportMapImgCommand extends Command {
+public class ExportMapImgCommand extends CompatCommand {
     private static final Pattern SHAPE_PATTERN = Pattern.compile("(?:as_)?([1-9][0-9]*)[x*]([1-9][0-9]*)");
-    private static final BinaryOperator<ItemFrameEntity> PICK_FIRST = (a, b) -> a;
+    private static final BinaryOperator<ItemFrame> PICK_FIRST = (a, b) -> a;
 
     private record Shape(int w, int h) {
     }
@@ -76,36 +73,36 @@ public class ExportMapImgCommand extends Command {
     }
 
     @Override
-    public void build(LiteralArgumentBuilder<CommandSource> builder) {
+    public void buildCompat(CompatLiteral builder) {
         builder.executes(ctx -> runNoArg(null));
 
-        builder.then(literal("help").executes(ctx -> printHelp()));
-        builder.then(literal("inv").executes(ctx -> runInInventory()));
-        builder.then(literal("in_inv").executes(ctx -> runInInventory()));
+        builder.then(compatLiteral("help").executes(ctx -> printHelp()));
+        builder.then(compatLiteral("inv").executes(ctx -> runInInventory()));
+        builder.then(compatLiteral("in_inv").executes(ctx -> runInInventory()));
 
-        builder.then(literal("all_walls")
+        builder.then(compatLiteral("all_walls")
                 .executes(ctx -> runAllWalls(null))
-                .then(argument("as_NxM", StringArgumentType.word())
+                .then(compatArgument("as_NxM", StringArgumentType.word())
                         .executes(ctx -> runAllWalls(parseShape(StringArgumentType.getString(ctx, "as_NxM"))))));
 
-        builder.then(literal("all_names").executes(ctx -> runAllNames()));
+        builder.then(compatLiteral("all_names").executes(ctx -> runAllNames()));
 
-        builder.then(literal("by_name")
-                .then(argument("map_name", StringArgumentType.greedyString())
+        builder.then(compatLiteral("by_name")
+                .then(compatArgument("map_name", StringArgumentType.greedyString())
                         .executes(ctx -> runByName(StringArgumentType.getString(ctx, "map_name")))));
 
-        builder.then(argument("x1", IntegerArgumentType.integer())
-                .then(argument("y1", IntegerArgumentType.integer())
-                        .then(argument("z1", IntegerArgumentType.integer())
-                                .then(argument("x2", IntegerArgumentType.integer())
-                                        .then(argument("y2", IntegerArgumentType.integer())
-                                                .then(argument("z2", IntegerArgumentType.integer())
+        builder.then(compatArgument("x1", IntegerArgumentType.integer())
+                .then(compatArgument("y1", IntegerArgumentType.integer())
+                        .then(compatArgument("z1", IntegerArgumentType.integer())
+                                .then(compatArgument("x2", IntegerArgumentType.integer())
+                                        .then(compatArgument("y2", IntegerArgumentType.integer())
+                                                .then(compatArgument("z2", IntegerArgumentType.integer())
                                                         .executes(ctx -> runArea(ctx, null))
-                                                        .then(argument("as_NxM", StringArgumentType.word())
+                                                        .then(compatArgument("as_NxM", StringArgumentType.word())
                                                                 .executes(ctx -> runArea(ctx, parseShape(
                                                                         StringArgumentType.getString(ctx, "as_NxM")))))))))));
 
-        builder.then(argument("as_NxM", StringArgumentType.word())
+        builder.then(compatArgument("as_NxM", StringArgumentType.word())
                 .executes(ctx -> {
                     String arg = StringArgumentType.getString(ctx, "as_NxM");
                     Shape shape = parseShape(arg);
@@ -137,12 +134,12 @@ public class ExportMapImgCommand extends Command {
         return new Shape(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
     }
 
-    private static List<ItemFrameEntity> getItemFramesWithMaps() {
+    private static List<ItemFrame> getItemFramesWithMaps() {
         if (MinecraftWorldHelper.notReady(mc))
             return List.of();
-        List<ItemFrameEntity> out = new ArrayList<>();
-        for (Entity e : mc.world.getEntities()) {
-            if (e instanceof ItemFrameEntity ife && ife.getHeldItemStack().isOf(Items.FILLED_MAP)) {
+        List<ItemFrame> out = new ArrayList<>();
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (e instanceof ItemFrame ife && ife.getItem().is(Items.FILLED_MAP)) {
                 out.add(ife);
             }
         }
@@ -189,10 +186,10 @@ public class ExportMapImgCommand extends Command {
         rotate90(matrix);
     }
 
-    private static BufferedImage renderGrid(List<MapState> states, int width) {
+    private static BufferedImage renderGrid(List<MapItemSavedData> states, int width) {
         int height = (states.size() - 1) / width + 1;
         BufferedImage img = new BufferedImage(128 * width, 128 * height, BufferedImage.TYPE_INT_ARGB);
-        Iterator<MapState> it = states.iterator();
+        Iterator<MapItemSavedData> it = states.iterator();
         for (int y = 0; y < height; ++y) {
             for (int x = 0; x < width; ++x) {
                 if (!it.hasNext())
@@ -202,7 +199,7 @@ public class ExportMapImgCommand extends Command {
                 int yo = y * 128;
                 for (int px = 0; px < 128; ++px) {
                     for (int py = 0; py < 128; ++py) {
-                        img.setRGB(xo + px, yo + py, MapColor.getRenderColor(colors[px + py * 128] & 0xFF));
+                        img.setRGB(xo + px, yo + py, MapColor.getColorFromPackedId(colors[px + py * 128] & 0xFF));
                     }
                 }
             }
@@ -211,12 +208,12 @@ public class ExportMapImgCommand extends Command {
     }
 
     private int exportInventoryList(List<ItemStack> stacks, String name, int width, boolean combine, List<Path> savedOut) {
-        List<MapState> directMaps = stacks.stream()
-                .map(s -> FilledMapItem.getMapState(s.get(DataComponentTypes.MAP_ID), mc.world))
+        List<MapItemSavedData> directMaps = stacks.stream()
+                .map(s -> MapItem.getSavedData(s.get(DataComponents.MAP_ID), mc.level))
                 .filter(Objects::nonNull)
                 .toList();
-        List<MapState> allMaps = InvUtils.getAllNestedItems(stacks.stream())
-                .map(s -> FilledMapItem.getMapState(s.get(DataComponentTypes.MAP_ID), mc.world))
+        List<MapItemSavedData> allMaps = InvUtils.getAllNestedItems(stacks.stream())
+                .map(s -> MapItem.getSavedData(s.get(DataComponents.MAP_ID), mc.level))
                 .filter(Objects::nonNull)
                 .toList();
 
@@ -237,18 +234,18 @@ public class ExportMapImgCommand extends Command {
 
         for (int i = 0; i < stacks.size(); ++i) {
             ItemStack stack = stacks.get(i);
-            ContainerComponent container = stack.get(DataComponentTypes.CONTAINER);
-            BundleContentsComponent bundle = stack.get(DataComponentTypes.BUNDLE_CONTENTS);
+            ItemContainerContents container = stack.get(DataComponents.CONTAINER);
+            BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
             if (container == null && bundle == null)
                 continue;
 
-            Text customName = stack.get(DataComponentTypes.CUSTOM_NAME);
+            Component customName = stack.get(DataComponents.CUSTOM_NAME);
             String containerName = customName != null ? customName.getString()
-                    : name + "-slot" + i + "-" + stack.getItem().getName().getString();
+                    : name + "-slot" + i + "-" + stack.getItem().getName(stack).getString();
             if (container != null) {
                 List<ItemStack> sub = InvUtils.containerNonEmptyItems(container).toList();
                 boolean subCombine = sub.stream()
-                        .noneMatch(s -> FilledMapItem.getMapState(s.get(DataComponentTypes.MAP_ID), mc.world) != null);
+                        .noneMatch(s -> MapItem.getSavedData(s.get(DataComponents.MAP_ID), mc.level) != null);
                 int w = subCombine ? (int) Math.ceil(Math.sqrt(Math.max(1, sub.size()))) : 9;
                 count += exportInventoryList(sub, containerName, w, subCombine, savedOut);
             } else {
@@ -261,7 +258,7 @@ public class ExportMapImgCommand extends Command {
     }
 
     private int runInInventory() {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
@@ -278,33 +275,33 @@ public class ExportMapImgCommand extends Command {
     }
 
     private int runNoArg(Shape shape) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
-        if (MapFrameSelector.hasCompleteSelection(mc.world)) {
-            List<ItemFrameEntity> selected = MapFrameSelector.getSelectedFrames(mc.world).stream()
-                    .filter(f -> f.getHeldItemStack().isOf(Items.FILLED_MAP))
+        if (MapFrameSelector.hasCompleteSelection(mc.level)) {
+            List<ItemFrame> selected = MapFrameSelector.getSelectedFrames(mc.level).stream()
+                    .filter(f -> f.getItem().is(Items.FILLED_MAP))
                     .toList();
             if (!selected.isEmpty()) {
                 exportWallFrames(selected, shape, "selection_");
                 return SINGLE_SUCCESS;
             }
         }
-        ItemFrameEntity target = null;
+        ItemFrame target = null;
         double bestScore = 0.0;
-        Vec3d look = mc.player.getRotationVec(1.0F).normalize();
-        List<ItemFrameEntity> frames = getItemFramesWithMaps();
-        for (ItemFrameEntity ife : frames) {
-            if (!mc.player.canSee(ife))
+        Vec3 look = mc.player.getViewVector(1.0F).normalize();
+        List<ItemFrame> frames = getItemFramesWithMaps();
+        for (ItemFrame ife : frames) {
+            if (!mc.player.hasLineOfSight(ife))
                 continue;
-            Vec3d delta = new Vec3d(ife.getX() - mc.player.getX(),
+            Vec3 delta = new Vec3(ife.getX() - mc.player.getX(),
                     ife.getEyeY() - mc.player.getEyeY(),
                     ife.getZ() - mc.player.getZ());
             double dist = delta.length();
             if (dist < 1e-4)
                 continue;
-            double dot = look.dotProduct(delta.multiply(1.0 / dist));
+            double dot = look.dot(delta.scale(1.0 / dist));
             double score = (1.0 - 0.1 / dist) - dot;
             if (score < bestScore) {
                 bestScore = score;
@@ -317,35 +314,35 @@ public class ExportMapImgCommand extends Command {
             return status;
         }
 
-        Direction facing = target.getFacing();
+        Direction facing = target.getNearestViewDirection();
         Axis axis = facing.getAxis();
-        int axisCoord = target.getBlockPos().getComponentAlongAxis(axis);
-        Map<Vec3i, ItemFrameEntity> lookup = frames.stream()
-                .filter(f -> f.getFacing() == facing && f.getBlockPos().getComponentAlongAxis(axis) == axisCoord)
-                .collect(Collectors.toMap(ItemFrameEntity::getBlockPos, Function.identity(), PICK_FIRST));
-        List<ItemFrameEntity> wall = getConnectedFrames(lookup, target);
+        int axisCoord = target.blockPosition().get(axis);
+        Map<Vec3i, ItemFrame> lookup = frames.stream()
+                .filter(f -> f.getNearestViewDirection() == facing && f.blockPosition().get(axis) == axisCoord)
+                .collect(Collectors.toMap(ItemFrame::blockPosition, Function.identity(), PICK_FIRST));
+        List<ItemFrame> wall = getConnectedFrames(lookup, target);
         exportWallFrames(wall, shape, "");
         return SINGLE_SUCCESS;
     }
 
     private int runAllWalls(Shape shape) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
         overwritten = 0;
-        Map<MapWall, List<ItemFrameEntity>> walls = getItemFramesWithMaps().stream()
+        Map<MapWall, List<ItemFrame>> walls = getItemFramesWithMaps().stream()
                 .collect(Collectors.groupingBy(ife -> new MapWall(
-                        ife.getFacing(), ife.getBlockPos().getComponentAlongAxis(ife.getFacing().getAxis()))));
+                        ife.getNearestViewDirection(), ife.blockPosition().get(ife.getNearestViewDirection().getAxis()))));
         int saved = 0;
-        for (List<ItemFrameEntity> group : walls.values()) {
-            Map<Vec3i, ItemFrameEntity> lookup = group.stream()
-                    .collect(Collectors.toMap(ItemFrameEntity::getBlockPos, Function.identity(), PICK_FIRST, HashMap::new));
+        for (List<ItemFrame> group : walls.values()) {
+            Map<Vec3i, ItemFrame> lookup = group.stream()
+                    .collect(Collectors.toMap(ItemFrame::blockPosition, Function.identity(), PICK_FIRST, HashMap::new));
             while (!lookup.isEmpty()) {
-                List<ItemFrameEntity> section = getConnectedFrames(lookup, lookup.values().iterator().next());
+                List<ItemFrame> section = getConnectedFrames(lookup, lookup.values().iterator().next());
                 int n = exportWallFrames(section, shape, "wall_");
                 saved += n;
-                section.stream().map(ItemFrameEntity::getBlockPos).forEach(lookup::remove);
+                section.stream().map(ItemFrame::blockPosition).forEach(lookup::remove);
             }
         }
         info("Exported %d map wall image(s) (%d overwritten).", saved, overwritten);
@@ -353,33 +350,33 @@ public class ExportMapImgCommand extends Command {
     }
 
     private int runAllNames() {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
         HashSet<String> seen = new HashSet<>();
-        Map<MapWall, List<ItemFrameEntity>> walls = getItemFramesWithMaps().stream()
-                .filter(ife -> ife.getHeldItemStack().get(DataComponentTypes.CUSTOM_NAME) != null)
-                .filter(ife -> seen.add(ife.getHeldItemStack().get(DataComponentTypes.CUSTOM_NAME).getString()))
+        Map<MapWall, List<ItemFrame>> walls = getItemFramesWithMaps().stream()
+                .filter(ife -> ife.getItem().get(DataComponents.CUSTOM_NAME) != null)
+                .filter(ife -> seen.add(ife.getItem().get(DataComponents.CUSTOM_NAME).getString()))
                 .collect(Collectors.groupingBy(ife -> new MapWall(
-                        ife.getFacing(), ife.getBlockPos().getComponentAlongAxis(ife.getFacing().getAxis()))));
+                        ife.getNearestViewDirection(), ife.blockPosition().get(ife.getNearestViewDirection().getAxis()))));
         int saved = 0;
-        for (List<ItemFrameEntity> group : walls.values()) {
-            Map<Vec3i, ItemFrameEntity> lookup = group.stream()
-                    .collect(Collectors.toMap(ItemFrameEntity::getBlockPos, Function.identity(), PICK_FIRST, HashMap::new));
+        for (List<ItemFrame> group : walls.values()) {
+            Map<Vec3i, ItemFrame> lookup = group.stream()
+                    .collect(Collectors.toMap(ItemFrame::blockPosition, Function.identity(), PICK_FIRST, HashMap::new));
             while (!lookup.isEmpty()) {
-                List<ItemFrameEntity> section = getConnectedFrames(lookup, lookup.values().iterator().next());
-                IdentityHashMap<ItemStack, ItemFrameEntity> stackToIfe = new IdentityHashMap<>();
-                for (ItemFrameEntity ife : section) {
-                    stackToIfe.put(ife.getHeldItemStack(), ife);
+                List<ItemFrame> section = getConnectedFrames(lookup, lookup.values().iterator().next());
+                IdentityHashMap<ItemStack, ItemFrame> stackToIfe = new IdentityHashMap<>();
+                for (ItemFrame ife : section) {
+                    stackToIfe.put(ife.getItem(), ife);
                 }
                 List<ItemStack> remaining = new LinkedList<>(stackToIfe.keySet());
                 while (!remaining.isEmpty()) {
                     ItemStack first = remaining.getFirst();
-                    String name = first.getName().getString();
-                    MapState state = FilledMapItem.getMapState(first.get(DataComponentTypes.MAP_ID), mc.world);
+                    String name = first.getHoverName().getString();
+                    MapItemSavedData state = MapItem.getSavedData(first.get(DataComponents.MAP_ID), mc.level);
                     Boolean locked = state == null ? null : state.locked;
-                    RelatedMapsData data = MapRelationUtils.getRelatedMapsByName(remaining, name, 1, locked, mc.world);
+                    RelatedMapsData data = MapRelationUtils.getRelatedMapsByName(remaining, name, 1, locked, mc.level);
                     if (data.slots().size() <= 1) {
                         saved += exportWallFrames(List.of(stackToIfe.get(first)), null, "named_");
                         remaining.removeFirst();
@@ -397,7 +394,7 @@ public class ExportMapImgCommand extends Command {
                         saved += exportWallFrames(related.stream().map(stackToIfe::get).toList(), null, "named_");
                     }
                 }
-                section.stream().map(ItemFrameEntity::getBlockPos).forEach(lookup::remove);
+                section.stream().map(ItemFrame::blockPosition).forEach(lookup::remove);
             }
         }
         info("Exported %d named mapart image(s).", saved);
@@ -405,27 +402,27 @@ public class ExportMapImgCommand extends Command {
     }
 
     private int runByName(String mapName) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
-        IdentityHashMap<ItemStack, ItemFrameEntity> stackToIfe = new IdentityHashMap<>();
-        for (ItemFrameEntity ife : getItemFramesWithMaps()) {
-            stackToIfe.put(ife.getHeldItemStack(), ife);
+        IdentityHashMap<ItemStack, ItemFrame> stackToIfe = new IdentityHashMap<>();
+        for (ItemFrame ife : getItemFramesWithMaps()) {
+            stackToIfe.put(ife.getItem(), ife);
         }
         List<ItemStack> slots = new ArrayList<>(stackToIfe.keySet());
-        RelatedMapsData data = MapRelationUtils.getRelatedMapsByName(slots, mapName, 1, null, mc.world);
+        RelatedMapsData data = MapRelationUtils.getRelatedMapsByName(slots, mapName, 1, null, mc.level);
         if (data.slots().isEmpty()) {
             error("Unable to find map frames matching name: " + mapName);
             return SINGLE_SUCCESS;
         }
-        List<ItemFrameEntity> matching = data.slots().stream().map(i -> stackToIfe.get(slots.get(i))).toList();
+        List<ItemFrame> matching = data.slots().stream().map(i -> stackToIfe.get(slots.get(i))).toList();
         exportWallFrames(matching, null, "named_");
         return SINGLE_SUCCESS;
     }
 
-    private int runArea(com.mojang.brigadier.context.CommandContext<CommandSource> ctx, Shape shape) {
-        if (mc.player == null || mc.world == null) {
+    private int runArea(CommandContext<?> ctx, Shape shape) {
+        if (mc.player == null || mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
@@ -439,11 +436,11 @@ public class ExportMapImgCommand extends Command {
             error("Selection box must be flat along one axis.");
             return SINGLE_SUCCESS;
         }
-        Box box = new Box(
+        AABB box = new AABB(
                 Math.min(p1.getX(), p2.getX()), Math.min(p1.getY(), p2.getY()), Math.min(p1.getZ(), p2.getZ()),
                 Math.max(p1.getX(), p2.getX()) + 1, Math.max(p1.getY(), p2.getY()) + 1,
                 Math.max(p1.getZ(), p2.getZ()) + 1);
-        List<ItemFrameEntity> frames = getItemFramesWithMaps().stream()
+        List<ItemFrame> frames = getItemFramesWithMaps().stream()
                 .filter(ife -> box.contains(ife.getX(), ife.getY(), ife.getZ()))
                 .collect(Collectors.toCollection(ArrayList::new));
         if (frames.isEmpty()) {
@@ -451,33 +448,33 @@ public class ExportMapImgCommand extends Command {
             return SINGLE_SUCCESS;
         }
         Direction facing = frames.stream()
-                .collect(Collectors.groupingBy(ItemFrameEntity::getFacing, Collectors.counting()))
+                .collect(Collectors.groupingBy(ItemFrame::getNearestViewDirection, Collectors.counting()))
                 .entrySet().stream().max(Map.Entry.comparingByValue()).get().getKey();
-        frames.removeIf(ife -> ife.getFacing() != facing);
+        frames.removeIf(ife -> ife.getNearestViewDirection() != facing);
         exportWallFrames(frames, shape, "area_");
         return SINGLE_SUCCESS;
     }
 
-    private int exportWallFrames(List<ItemFrameEntity> frames, Shape shape, String prefix) {
-        if (frames.isEmpty() || mc.world == null)
+    private int exportWallFrames(List<ItemFrame> frames, Shape shape, String prefix) {
+        if (frames.isEmpty() || mc.level == null)
             return 0;
-        Direction facing = frames.getFirst().getFacing();
+        Direction facing = frames.getFirst().getNearestViewDirection();
         Axis axis = facing.getAxis();
         int minX = axis == Axis.X ? frames.getFirst().getBlockX()
-                : frames.stream().mapToInt(ItemFrameEntity::getBlockX).min().getAsInt();
+                : frames.stream().mapToInt(ItemFrame::getBlockX).min().getAsInt();
         int maxX = axis == Axis.X ? frames.getFirst().getBlockX()
-                : frames.stream().mapToInt(ItemFrameEntity::getBlockX).max().getAsInt();
+                : frames.stream().mapToInt(ItemFrame::getBlockX).max().getAsInt();
         int minY = axis == Axis.Y ? frames.getFirst().getBlockY()
-                : frames.stream().mapToInt(ItemFrameEntity::getBlockY).min().getAsInt();
+                : frames.stream().mapToInt(ItemFrame::getBlockY).min().getAsInt();
         int maxY = axis == Axis.Y ? frames.getFirst().getBlockY()
-                : frames.stream().mapToInt(ItemFrameEntity::getBlockY).max().getAsInt();
+                : frames.stream().mapToInt(ItemFrame::getBlockY).max().getAsInt();
         int minZ = axis == Axis.Z ? frames.getFirst().getBlockZ()
-                : frames.stream().mapToInt(ItemFrameEntity::getBlockZ).min().getAsInt();
+                : frames.stream().mapToInt(ItemFrame::getBlockZ).min().getAsInt();
         int maxZ = axis == Axis.Z ? frames.getFirst().getBlockZ()
-                : frames.stream().mapToInt(ItemFrameEntity::getBlockZ).max().getAsInt();
+                : frames.stream().mapToInt(ItemFrame::getBlockZ).max().getAsInt();
 
-        Map<Vec3i, ItemFrameEntity> lookup = frames.stream()
-                .collect(Collectors.toMap(ItemFrameEntity::getBlockPos, Function.identity(), PICK_FIRST));
+        Map<Vec3i, ItemFrame> lookup = frames.stream()
+                .collect(Collectors.toMap(ItemFrame::blockPosition, Function.identity(), PICK_FIRST));
         ArrayList<Vec3i> mapWall = new ArrayList<>();
         int w;
         switch (facing) {
@@ -555,18 +552,18 @@ public class ExportMapImgCommand extends Command {
         return 1;
     }
 
-    private void buildWallImage(Map<Vec3i, ItemFrameEntity> lookup, ArrayList<Vec3i> wall, int w, int h, String prefix) {
+    private void buildWallImage(Map<Vec3i, ItemFrame> lookup, ArrayList<Vec3i> wall, int w, int h, String prefix) {
         BufferedImage img = new BufferedImage(128 * w, 128 * h, BufferedImage.TYPE_INT_ARGB);
         StringBuilder tiles = new StringBuilder("tile_x\ttile_y\tname\tmap_id\thas_image\trotation\n");
         for (int row = 0; row < h; ++row) {
             for (int col = 0; col < w; ++col) {
-                ItemFrameEntity ife = lookup.get(wall.get(row * w + col));
+                ItemFrame ife = lookup.get(wall.get(row * w + col));
                 if (ife == null)
                     continue;
-                ItemStack stack = ife.getHeldItemStack();
-                MapIdComponent idComp = stack.get(DataComponentTypes.MAP_ID);
-                MapState state = idComp == null ? null : FilledMapItem.getMapState(idComp, mc.world);
-                Text name = stack.get(DataComponentTypes.CUSTOM_NAME);
+                ItemStack stack = ife.getItem();
+                MapId idComp = stack.get(DataComponents.MAP_ID);
+                MapItemSavedData state = idComp == null ? null : MapItem.getSavedData(idComp, mc.level);
+                Component name = stack.get(DataComponents.CUSTOM_NAME);
                 tiles.append(col).append('\t').append(row).append('\t')
                         .append(name == null ? "" : name.getString().replaceAll("[\\t\\r\\n]", " ")).append('\t')
                         .append(idComp == null ? -1 : idComp.id()).append('\t')
@@ -586,25 +583,25 @@ public class ExportMapImgCommand extends Command {
                 int yo = row * 128;
                 for (int px = 0; px < 128; ++px) {
                     for (int py = 0; py < 128; ++py) {
-                        img.setRGB(xo + px, yo + py, MapColor.getRenderColor(colors[px + py * 128] & 0xFF));
+                        img.setRGB(xo + px, yo + py, MapColor.getColorFromPackedId(colors[px + py * 128] & 0xFF));
                     }
                 }
             }
         }
 
-        ItemFrameEntity firstIfe = wall.stream().map(lookup::get).filter(Objects::nonNull).findFirst().orElse(null);
+        ItemFrame firstIfe = wall.stream().map(lookup::get).filter(Objects::nonNull).findFirst().orElse(null);
         String rawName = "mapwall";
         if (firstIfe != null) {
-            ItemStack tl = firstIfe.getHeldItemStack();
-            Text tlName = tl.get(DataComponentTypes.CUSTOM_NAME);
+            ItemStack tl = firstIfe.getItem();
+            Component tlName = tl.get(DataComponents.CUSTOM_NAME);
             if (wall.size() == 1 || tlName == null) {
-                MapIdComponent mid = tl.get(DataComponentTypes.MAP_ID);
+                MapId mid = tl.get(DataComponents.MAP_ID);
                 rawName = tlName != null ? tlName.getString() : (mid != null ? String.valueOf(mid.id()) : "map");
             } else {
-                ItemFrameEntity brIfe = wall.reversed().stream().map(lookup::get).filter(Objects::nonNull)
+                ItemFrame brIfe = wall.reversed().stream().map(lookup::get).filter(Objects::nonNull)
                         .findFirst().orElse(firstIfe);
                 RelatedMapsData data = MapRelationUtils.getRelatedMapsByName0(
-                        List.of(tl, brIfe.getHeldItemStack()), mc.world);
+                        List.of(tl, brIfe.getItem()), mc.level);
                 rawName = MapRelationUtils.getCleanedName(tlName.getString(), data, true, true);
             }
         }
@@ -641,40 +638,40 @@ public class ExportMapImgCommand extends Command {
             info(prefix + path);
             return;
         }
-        MutableText msg = Text.literal(prefix).formatted(Formatting.GOLD)
-                .append(Text.literal(path.getFileName().toString()).formatted(Formatting.GREEN)
-                        .formatted(Formatting.UNDERLINE));
+        MutableComponent msg = Component.literal(prefix).withStyle(ChatFormatting.GOLD)
+                .append(Component.literal(path.getFileName().toString()).withStyle(ChatFormatting.GREEN)
+                        .withStyle(ChatFormatting.UNDERLINE));
         var click = MultiVersionCompat.openFile(path.toAbsolutePath().toString());
-        var hover = MultiVersionCompat.showText(Text.literal("Open " + path));
-        msg = msg.styled(s -> {
+        var hover = MultiVersionCompat.showText(Component.literal("Open " + path));
+        msg = msg.withStyle(s -> {
             if (click != null)
                 s = s.withClickEvent(click);
             if (hover != null)
                 s = s.withHoverEvent(hover);
             return s;
         });
-        mc.player.sendMessage(msg, false);
+        MultiVersionCompat.displayClientMessage(mc.player, msg, false);
     }
 
     private static String sanitizeName(String name) {
         return name == null || name.isBlank() ? "map" : name.trim().replaceAll("[.\\\\/<>:\"|?*$]", "_");
     }
 
-    private static List<ItemFrameEntity> getConnectedFrames(Map<Vec3i, ItemFrameEntity> lookup, ItemFrameEntity seed) {
+    private static List<ItemFrame> getConnectedFrames(Map<Vec3i, ItemFrame> lookup, ItemFrame seed) {
         HashSet<Vec3i> visited = new HashSet<>();
-        collectConnected(lookup, seed.getFacing().getAxis(), seed.getBlockPos(), visited);
+        collectConnected(lookup, seed.getNearestViewDirection().getAxis(), seed.blockPosition(), visited);
         return visited.stream().map(lookup::get).filter(Objects::nonNull).toList();
     }
 
-    private static void collectConnected(Map<Vec3i, ItemFrameEntity> lookup, Axis axis, Vec3i pos,
+    private static void collectConnected(Map<Vec3i, ItemFrame> lookup, Axis axis, Vec3i pos,
             HashSet<Vec3i> visited) {
         if (!visited.add(pos))
             return;
         for (Direction d : Direction.values()) {
             if (d.getAxis() == axis)
                 continue;
-            Vec3i next = new Vec3i(pos.getX() + d.getOffsetX(), pos.getY() + d.getOffsetY(),
-                    pos.getZ() + d.getOffsetZ());
+            Vec3i next = new Vec3i(pos.getX() + d.getStepX(), pos.getY() + d.getStepY(),
+                    pos.getZ() + d.getStepZ());
             if (!visited.contains(next) && lookup.containsKey(next)) {
                 collectConnected(lookup, axis, next, visited);
             }
@@ -682,8 +679,8 @@ public class ExportMapImgCommand extends Command {
     }
 
     private static final class MinecraftWorldHelper {
-        static boolean notReady(net.minecraft.client.MinecraftClient mc) {
-            return mc == null || mc.player == null || mc.world == null;
+        static boolean notReady(net.minecraft.client.Minecraft mc) {
+            return mc == null || mc.player == null || mc.level == null;
         }
     }
 }

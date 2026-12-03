@@ -1,47 +1,44 @@
 package com.Plumbiller.publicaddon.commands;
 
+import com.Plumbiller.publicaddon.compat.CompatCommand;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import meteordevelopment.meteorclient.commands.Command;
-import net.minecraft.command.CommandSource;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.entity.decoration.ItemFrameEntity;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.saveddata.maps.MapId;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Lists nearby hung item frames holding filled maps with missing/deleted server MapStates.
  */
-public class DeletedMapsNearbyCommand extends Command {
+public class DeletedMapsNearbyCommand extends CompatCommand {
     public DeletedMapsNearbyCommand() {
         super("deletedmapsnearby", "Lists nearby item frames holding maps whose MapState is null/deleted.");
     }
 
     @Override
-    public void build(LiteralArgumentBuilder<CommandSource> builder) {
+    public void buildCompat(CompatLiteral builder) {
         builder.executes(ctx -> {
-            if (mc.player == null || mc.world == null) {
+            if (mc.player == null || mc.level == null) {
                 error("Not in a world.");
                 return SINGLE_SUCCESS;
             }
-            List<ItemFrameEntity> frames = mc.world.getEntitiesByClass(
-                    ItemFrameEntity.class, mc.player.getBoundingBox().expand(128, 64, 128), e -> true);
+            List<ItemFrame> frames = mc.level.getEntitiesOfClass(
+                    ItemFrame.class, mc.player.getBoundingBox().inflate(128, 64, 128), e -> true);
             List<String> hits = new ArrayList<>();
-            for (ItemFrameEntity ife : frames) {
-                ItemStack stack = ife.getHeldItemStack();
-                if (!stack.isOf(Items.FILLED_MAP))
+            for (ItemFrame ife : frames) {
+                ItemStack stack = ife.getItem();
+                if (!stack.is(Items.FILLED_MAP))
                     continue;
-                MapIdComponent id = stack.get(DataComponentTypes.MAP_ID);
+                MapId id = stack.get(DataComponents.MAP_ID);
                 if (id == null)
                     continue;
-                if (FilledMapItem.getMapState(id, mc.world) == null && MapGroupUtils.isConfirmedNull(id.id())) {
+                if (MapItem.getSavedData(id, mc.level) == null && MapGroupUtils.isConfirmedNull(id.id())) {
                     hits.add(String.format("#%d at (%d, %d, %d) [%s]", id.id(),
-                            ife.getBlockX(), ife.getBlockY(), ife.getBlockZ(), stack.getName().getString()));
+                            ife.getBlockX(), ife.getBlockY(), ife.getBlockZ(), stack.getHoverName().getString()));
                 }
             }
             if (hits.isEmpty()) {

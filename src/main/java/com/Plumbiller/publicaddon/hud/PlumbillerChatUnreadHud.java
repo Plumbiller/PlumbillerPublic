@@ -9,13 +9,13 @@ import meteordevelopment.meteorclient.systems.hud.HudElementInfo;
 import meteordevelopment.meteorclient.systems.hud.HudRenderer;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.render.color.Color;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 
 /**
  * Optional, configurable HUD badge showing unread PlumbillerChat messages and pending friend requests.
  */
 public class PlumbillerChatUnreadHud extends HudElement {
-    private static final MinecraftClient mc = MinecraftClient.getInstance();
+    private static final Minecraft mc = Minecraft.getInstance();
 
     public static final HudElementInfo<PlumbillerChatUnreadHud> INFO = new HudElementInfo<>(
             Main.HUD_GROUP,

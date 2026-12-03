@@ -1,9 +1,8 @@
 package com.Plumbiller.publicaddon.chat;
 
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-
+import com.Plumbiller.publicaddon.compat.CompatGraphics;
 import javax.imageio.ImageIO;
+import net.minecraft.client.gui.Font;
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -29,8 +28,8 @@ public final class AvatarCache {
     }
 
     public static void drawAvatar(
-            DrawContext ctx,
-            TextRenderer textRenderer,
+            CompatGraphics ctx,
+            Font textRenderer,
             String username,
             int x,
             int y,
@@ -42,8 +41,8 @@ public final class AvatarCache {
     }
 
     public static void drawAvatar(
-            DrawContext ctx,
-            TextRenderer textRenderer,
+            CompatGraphics ctx,
+            Font textRenderer,
             String displayOrUsername,
             String avatarMode,
             String avatarValue,
@@ -90,13 +89,13 @@ public final class AvatarCache {
         drawMonogram(ctx, textRenderer, displayOrUsername, x, y, size, fallbackBg);
     }
 
-    private static void drawMonogram(DrawContext ctx, TextRenderer textRenderer, String name, int x, int y, int size, int bg) {
+    private static void drawMonogram(CompatGraphics ctx, Font textRenderer, String name, int x, int y, int size, int bg) {
         ctx.fill(x, y, x + size, y + size, bg);
         String initial = (name != null && !name.isBlank())
                 ? name.trim().substring(0, 1).toUpperCase(Locale.ROOT)
                 : "?";
-        int tw = textRenderer.getWidth(initial);
-        ctx.drawText(textRenderer, initial, x + (size - tw) / 2, y + (size - 8) / 2, 0xFFFFFFFF, false);
+        int tw = textRenderer.width(initial);
+        ctx.drawString(textRenderer, initial, x + (size - tw) / 2, y + (size - 8) / 2, 0xFFFFFFFF, false);
     }
 
     public static int parseHexColor(String hex, int fallbackArgb) {

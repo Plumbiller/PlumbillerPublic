@@ -5,12 +5,12 @@ import com.Plumbiller.publicaddon.mapart.MapColorUtils;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
 import com.Plumbiller.publicaddon.mapart.MapStateCacher;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayNetworkHandler;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.item.map.MapState;
-import net.minecraft.network.packet.s2c.play.MapUpdateS2CPacket;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,13 +20,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Replaces cached placeholder MapStates when genuine server map updates arrive and tracks session MapState updates.
  */
-@Mixin(ClientPlayNetworkHandler.class)
+@Mixin(ClientPacketListener.class)
 public abstract class MapNetworkMixin {
-    @Redirect(method = "onMapUpdate", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/world/ClientWorld;getMapState(Lnet/minecraft/item/map/MapIdComponent;)Lnet/minecraft/item/map/MapState;"),
+    @Redirect(method = "handleMapItemData", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/multiplayer/ClientLevel;getMapState(Lnet/minecraft/item/map/MapIdComponent;)Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;"),
             require = 0)
-    private MapState plumbiller$replaceCachedMapState(ClientWorld world, MapIdComponent id) {
-        MapState existing = world.getMapState(id);
+    private MapItemSavedData plumbiller$replaceCachedMapState(ClientLevel world, MapId id) {
+        MapItemSavedData existing = world.getMapData(id);
         if (existing != null && MapStateCacher.hasCacheMarker(existing)) {
             MapStateCacher.markCachedStateReplaced();
             return null;
@@ -34,12 +34,12 @@ public abstract class MapNetworkMixin {
         return existing;
     }
 
-    @Inject(method = "onMapUpdate", at = @At("TAIL"))
-    private void plumbiller$afterMapUpdate(MapUpdateS2CPacket packet, CallbackInfo ci) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.world == null)
+    @Inject(method = "handleMapItemData", at = @At("TAIL"))
+    private void plumbiller$afterMapUpdate(ClientboundMapItemDataPacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null)
             return;
-        MapState state = mc.world.getMapState(packet.mapId());
+        MapItemSavedData state = mc.level.getMapData(packet.mapId());
         if (state == null || state.colors == null)
             return;
         MapColorUtils.imageChanged(state);

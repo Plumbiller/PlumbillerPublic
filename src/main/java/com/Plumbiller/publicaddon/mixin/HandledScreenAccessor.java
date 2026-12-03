@@ -1,20 +1,20 @@
 package com.Plumbiller.publicaddon.mixin;
 
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 /**
  * Exposes HandledScreen layout bounds for MapGuiOverlay.
  */
-@Mixin(HandledScreen.class)
+@Mixin(AbstractContainerScreen.class)
 public interface HandledScreenAccessor {
-    @Accessor("x")
+    @Accessor("leftPos")
     int plumbiller$getX();
 
-    @Accessor("y")
+    @Accessor("topPos")
     int plumbiller$getY();
 
-    @Accessor("backgroundWidth")
+    @Accessor("imageWidth")
     int plumbiller$getBackgroundWidth();
 }

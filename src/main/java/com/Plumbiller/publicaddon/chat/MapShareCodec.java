@@ -23,15 +23,6 @@ import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.item.map.MapState;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.util.Identifier;
-import net.minecraft.world.World;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -49,6 +40,14 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
+import com.Plumbiller.publicaddon.compat.CompatGraphics;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 /**
  * Encodes single maparts and NxM mapart groups (with relative grid coordinates, tags,
@@ -63,7 +62,7 @@ public final class MapShareCodec {
     private static final Map<String, DecodedTileTexture> tileTextureCache = new HashMap<>();
     private static int nextShareTextureId = SHARE_ID_BASE;
 
-    private record DecodedTileTexture(MapIdComponent mapId, MapState state, byte[] rawColors) {
+    private record DecodedTileTexture(MapId mapId, MapItemSavedData state, byte[] rawColors) {
     }
 
     public static final class MapSharePayload {
@@ -390,7 +389,7 @@ public final class MapShareCodec {
         t.locked = entry.isLocked();
         t.scale = entry.state != null ? entry.state.scale : 0;
         t.dimension = (entry.state != null && entry.state.dimension != null)
-                ? entry.state.dimension.getValue().toString()
+                ? entry.state.dimension.identifier().toString()
                 : "minecraft:overworld";
         t.tags = MapTagManager.getTagLabels(entry.colorsId);
         t.colorsGzipB64 = Base64.getEncoder().encodeToString(gzipBytes(entry.state.colors));
@@ -473,7 +472,7 @@ public final class MapShareCodec {
         }
     }
 
-    public static MapState buildMapStateForTile(SharedMapTile tile, int rotSteps, boolean forceBlur) {
+    public static MapItemSavedData buildMapStateForTile(SharedMapTile tile, int rotSteps, boolean forceBlur) {
         byte[] raw = decodeTileColors(tile);
         if (raw == null)
             return null;
@@ -481,22 +480,22 @@ public final class MapShareCodec {
         if (forceBlur) {
             finalColors = MapTagManager.createBlurredColors(finalColors);
         }
-        RegistryKey<World> dimKey = null;
+        ResourceKey<Level> dimKey = null;
         if (tile.dimension != null && !tile.dimension.isBlank()) {
             Identifier id = Identifier.tryParse(tile.dimension);
             if (id != null) {
-                dimKey = RegistryKey.of(RegistryKeys.WORLD, id);
+                dimKey = ResourceKey.create(Registries.DIMENSION, id);
             }
         }
         if (dimKey == null) {
-            dimKey = RegistryKey.of(RegistryKeys.WORLD, Identifier.ofVanilla("overworld"));
+            dimKey = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));
         }
-        MapState ms = MapState.of(tile.scale, tile.locked, dimKey);
+        MapItemSavedData ms = MapItemSavedData.createForClient(tile.scale, tile.locked, dimKey);
         ms.colors = finalColors;
         return ms;
     }
 
-    public static Identifier getOrCreateTileTexture(MinecraftClient mc, SharedMapTile tile, int rotSteps,
+    public static Identifier getOrCreateTileTexture(Minecraft mc, SharedMapTile tile, int rotSteps,
             boolean forceBlur) {
         if (mc == null || tile == null || tile.colorsGzipB64 == null)
             return null;
@@ -506,20 +505,20 @@ public final class MapShareCodec {
         synchronized (tileTextureCache) {
             cached = tileTextureCache.get(key);
             if (cached == null) {
-                MapState ms = buildMapStateForTile(tile, rot, forceBlur);
+                MapItemSavedData ms = buildMapStateForTile(tile, rot, forceBlur);
                 if (ms == null)
                     return null;
                 byte[] raw = decodeTileColors(tile);
-                cached = new DecodedTileTexture(new MapIdComponent(nextShareTextureId--), ms, raw);
+                cached = new DecodedTileTexture(new MapId(nextShareTextureId--), ms, raw);
                 if (tileTextureCache.size() > 512)
                     tileTextureCache.clear();
                 tileTextureCache.put(key, cached);
             }
         }
-        return mc.getMapTextureManager().getTextureId(cached.mapId(), cached.state());
+        return mc.getMapTextureManager().prepareMapTexture(cached.mapId(), cached.state());
     }
 
-    public static void drawPayloadPreview(MinecraftClient mc, DrawContext ctx, MapSharePayload payload,
+    public static void drawPayloadPreview(Minecraft mc, CompatGraphics ctx, MapSharePayload payload,
             int boxX, int boxY, int boxW, int boxH) {
         if (mc == null || payload == null || payload.tiles.isEmpty())
             return;
@@ -562,7 +561,7 @@ public final class MapShareCodec {
         Set<UUID> groupUuids = new LinkedHashSet<>();
         int savedTiles = 0;
         for (SharedMapTile tile : payload.tiles) {
-            MapState ms = buildMapStateForTile(tile, 0, false);
+            MapItemSavedData ms = buildMapStateForTile(tile, 0, false);
             if (ms == null)
                 continue;
             String tileName = (tile.name != null && !tile.name.isBlank()) ? tile.name : payload.title;

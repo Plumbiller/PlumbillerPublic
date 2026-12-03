@@ -9,13 +9,11 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.Plumbiller.publicaddon.util.RestrictedAreaManager;
 import com.Plumbiller.publicaddon.util.RestrictedAreaManager.RestrictedArea;
 import com.Plumbiller.publicaddon.util.RestrictedAreaManager.ServerData;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ServerInfo;
-
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.client.Minecraft;
 
 public class RestrictedAreaArgumentType implements ArgumentType<String> {
 
@@ -52,14 +50,14 @@ public class RestrictedAreaArgumentType implements ArgumentType<String> {
     }
 
     private String getServerIp() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.isIntegratedServerRunning()) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.hasSingleplayerServer()) {
             return "singleplayer";
         }
 
-        ServerInfo serverInfo = mc.getCurrentServerEntry();
+        net.minecraft.client.multiplayer.ServerData serverInfo = mc.getCurrentServer();
         if (serverInfo != null) {
-            return serverInfo.address;
+            return serverInfo.ip;
         }
 
         return null;

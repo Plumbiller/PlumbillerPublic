@@ -6,19 +6,15 @@
   "mixins": [],
   "client": [
     "PauseScreenMixin",
-    "BetterTabFixMixin",
-    "MapInSlotMixin",
     "MapTextureManagerMixin",
     "ItemFrameMapMixin",
-    "HandledScreenTitleMixin",
     "HandledScreenAccessor",
     "HandledScreenMapButtonsMixin",
-    "ScreenMapOverlayMixin",
     "MouseScrollMixin",
-    "InGameHudMapMixin",
     "MapNetworkMixin",
-    "ScreenHandlerMapMixin",
-    "ClientInteractionMapMixin"
+    "ClientInteractionMapMixin",
+    "FutureItemRenderMixin",
+    "ViaVersionPacketMixin"
   ],
   "injectors": {
     "defaultRequire": 0

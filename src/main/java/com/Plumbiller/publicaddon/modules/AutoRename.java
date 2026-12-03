@@ -1,19 +1,19 @@
 package com.Plumbiller.publicaddon.modules;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
+import com.Plumbiller.publicaddon.util.inv.ClickUtils;
 import meteordevelopment.meteorclient.events.game.OpenScreenEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.Utils;
 import meteordevelopment.orbit.EventHandler;
-import net.minecraft.client.gui.screen.ingame.AnvilScreen;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.network.packet.c2s.play.RenameItemC2SPacket;
-import net.minecraft.screen.AnvilScreenHandler;
-import net.minecraft.screen.slot.SlotActionType;
-
+import net.minecraft.client.gui.screens.inventory.AnvilScreen;
+import net.minecraft.network.protocol.game.ServerboundRenameItemPacket;
+import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -118,13 +118,13 @@ public class AutoRename extends Module {
         if (mc.player == null || targets.get().isEmpty())
             return;
 
-        for (int i = 0; i < mc.player.getInventory().size(); i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+        for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = mc.player.getInventory().getItem(i);
             if (stack.isEmpty() || !targets.get().contains(stack.getItem()))
                 continue;
 
             String targetName = buildTargetName(stack);
-            String currentName = stack.getName().getString();
+            String currentName = stack.getHoverName().getString();
 
             if (!currentName.equals(targetName) && !alreadyHasCorrectName(currentName, targetName)) {
                 renameQueue.add(new RenameTask(i, targetName));
@@ -134,8 +134,8 @@ public class AutoRename extends Module {
 
     @EventHandler
     public void onTick(TickEvent.Post event) {
-        if (!Utils.canUpdate() || mc.player == null || mc.interactionManager == null
-                || !(mc.player.currentScreenHandler instanceof AnvilScreenHandler handler)) {
+        if (!Utils.canUpdate() || mc.player == null || mc.gameMode == null
+                || !(mc.player.containerMenu instanceof AnvilMenu handler)) {
             resetState();
             return;
         }
@@ -161,9 +161,9 @@ public class AutoRename extends Module {
         }
     }
 
-    private void tryStartNextRename(AnvilScreenHandler handler) {
-        if (!handler.getCursorStack().isEmpty() || handler.getSlot(ANVIL_INPUT_SLOT).hasStack()
-                || handler.getSlot(ANVIL_OUTPUT_SLOT).hasStack()) {
+    private void tryStartNextRename(AnvilMenu handler) {
+        if (!handler.getCarried().isEmpty() || handler.getSlot(ANVIL_INPUT_SLOT).hasItem()
+                || handler.getSlot(ANVIL_OUTPUT_SLOT).hasItem()) {
             return;
         }
 
@@ -180,9 +180,9 @@ public class AutoRename extends Module {
         }
     }
 
-    private void waitForItemInSlot0(AnvilScreenHandler handler) {
+    private void waitForItemInSlot0(AnvilMenu handler) {
         waitTicks++;
-        if (handler.getSlot(ANVIL_INPUT_SLOT).hasStack()) {
+        if (handler.getSlot(ANVIL_INPUT_SLOT).hasItem()) {
             sendRenamePacket(currentTask.targetName);
             stage = Stage.WAITING_OUTPUT;
             waitTicks = 0;
@@ -192,19 +192,19 @@ public class AutoRename extends Module {
         }
     }
 
-    private void waitForOutput(AnvilScreenHandler handler) {
+    private void waitForOutput(AnvilMenu handler) {
         waitTicks++;
-        if (handler.getSlot(ANVIL_OUTPUT_SLOT).hasStack()) {
+        if (handler.getSlot(ANVIL_OUTPUT_SLOT).hasItem()) {
             stage = Stage.RETURNING;
             delayTicks = delay.get();
-        } else if (waitTicks > MAX_WAIT_TICKS || !handler.getSlot(ANVIL_INPUT_SLOT).hasStack()) {
+        } else if (waitTicks > MAX_WAIT_TICKS || !handler.getSlot(ANVIL_INPUT_SLOT).hasItem()) {
             moveInputBack(handler);
             currentTask = null;
             stage = Stage.IDLE;
         }
     }
 
-    private void returnRenamedItem(AnvilScreenHandler handler) {
+    private void returnRenamedItem(AnvilMenu handler) {
         click(handler, ANVIL_OUTPUT_SLOT);
         if (currentTask != null) {
             int handlerSlot = toHandlerSlot(currentTask.slot);
@@ -217,7 +217,7 @@ public class AutoRename extends Module {
         stage = Stage.IDLE;
     }
 
-    private boolean moveToInput(AnvilScreenHandler handler, int invSlot) {
+    private boolean moveToInput(AnvilMenu handler, int invSlot) {
         if (mc.player == null)
             return false;
         int handlerSlot = toHandlerSlot(invSlot);
@@ -230,30 +230,30 @@ public class AutoRename extends Module {
         return true;
     }
 
-    private void moveInputBack(AnvilScreenHandler handler) {
+    private void moveInputBack(AnvilMenu handler) {
         if (currentTask == null)
             return;
         int handlerSlot = toHandlerSlot(currentTask.slot);
         if (handlerSlot == -1)
             return;
 
-        if (handler.getSlot(ANVIL_INPUT_SLOT).hasStack()) {
+        if (handler.getSlot(ANVIL_INPUT_SLOT).hasItem()) {
             click(handler, ANVIL_INPUT_SLOT);
             click(handler, handlerSlot);
         }
         delayTicks = delay.get();
     }
 
-    private void click(AnvilScreenHandler handler, int slotId) {
-        if (mc.interactionManager == null || mc.player == null)
+    private void click(AnvilMenu handler, int slotId) {
+        if (mc.gameMode == null || mc.player == null)
             return;
-        mc.interactionManager.clickSlot(handler.syncId, slotId, 0, SlotActionType.PICKUP, mc.player);
+        MultiVersionCompat.clickSlot(mc, handler.containerId, slotId, 0, ClickUtils.ActionType.CLICK, mc.player);
     }
 
     private void sendRenamePacket(String name) {
-        if (mc.player == null || mc.player.networkHandler == null)
+        if (mc.player == null || mc.player.connection == null)
             return;
-        mc.player.networkHandler.sendPacket(new RenameItemC2SPacket(name));
+        mc.player.connection.send(new ServerboundRenameItemPacket(name));
     }
 
     private boolean alreadyHasCorrectName(String currentName, String targetName) {
@@ -267,7 +267,7 @@ public class AutoRename extends Module {
     }
 
     private String buildTargetName(ItemStack stack) {
-        String base = keepOriginal.get() ? stack.getName().getString() : replacementText.get();
+        String base = keepOriginal.get() ? stack.getHoverName().getString() : replacementText.get();
 
         StringBuilder builder = new StringBuilder();
         if (usePrefix.get())
@@ -283,7 +283,7 @@ public class AutoRename extends Module {
     private int toHandlerSlot(int invSlot) {
         if (invSlot < 0 || mc.player == null)
             return -1;
-        if (invSlot >= HOTBAR_SIZE && invSlot < mc.player.getInventory().size()) {
+        if (invSlot >= HOTBAR_SIZE && invSlot < mc.player.getInventory().getContainerSize()) {
             return MAIN_INVENTORY_START + (invSlot - HOTBAR_SIZE);
         }
         if (invSlot < HOTBAR_SIZE)

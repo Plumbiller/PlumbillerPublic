@@ -8,32 +8,31 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.Plumbiller.publicaddon.util.RestrictedAreaManager;
 import com.Plumbiller.publicaddon.util.RestrictedAreaManager.RestrictedArea;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.client.network.ServerInfo;
-
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.multiplayer.ServerData;
 
-public class NotAllowedPlayerArgumentType implements ArgumentType<PlayerListEntry> {
+public class NotAllowedPlayerArgumentType implements ArgumentType<PlayerInfo> {
 
     public static NotAllowedPlayerArgumentType create() {
         return new NotAllowedPlayerArgumentType();
     }
 
-    public static PlayerListEntry get(CommandContext<?> context) {
-        return context.getArgument("player", PlayerListEntry.class);
+    public static PlayerInfo get(CommandContext<?> context) {
+        return context.getArgument("player", PlayerInfo.class);
     }
 
     @Override
-    public PlayerListEntry parse(StringReader reader) throws CommandSyntaxException {
+    public PlayerInfo parse(StringReader reader) throws CommandSyntaxException {
         String playerName = reader.readString();
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
 
-        if (mc.getNetworkHandler() != null) {
-            for (PlayerListEntry entry : mc.getNetworkHandler().getPlayerList()) {
+        if (mc.getConnection() != null) {
+            for (PlayerInfo entry : mc.getConnection().getOnlinePlayers()) {
                 if (com.Plumbiller.publicaddon.util.MultiVersionCompat.getProfileName(entry.getProfile())
                         .equals(playerName)) {
                     return entry;
@@ -46,9 +45,9 @@ public class NotAllowedPlayerArgumentType implements ArgumentType<PlayerListEntr
 
     @Override
     public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
 
-        if (mc.getNetworkHandler() != null) {
+        if (mc.getConnection() != null) {
             try {
                 String areaName = context.getArgument("area", String.class);
                 String serverIp = getServerIp();
@@ -56,7 +55,7 @@ public class NotAllowedPlayerArgumentType implements ArgumentType<PlayerListEntr
                 if (serverIp != null && areaName != null) {
                     Optional<RestrictedArea> area = RestrictedAreaManager.getRestrictedArea(serverIp, areaName);
 
-                    for (PlayerListEntry entry : mc.getNetworkHandler().getPlayerList()) {
+                    for (PlayerInfo entry : mc.getConnection().getOnlinePlayers()) {
                         String playerName = com.Plumbiller.publicaddon.util.MultiVersionCompat
                                 .getProfileName(entry.getProfile());
 
@@ -78,14 +77,14 @@ public class NotAllowedPlayerArgumentType implements ArgumentType<PlayerListEntr
     }
 
     private String getServerIp() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.isIntegratedServerRunning()) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.hasSingleplayerServer()) {
             return "singleplayer";
         }
 
-        ServerInfo serverInfo = mc.getCurrentServerEntry();
+        ServerData serverInfo = mc.getCurrentServer();
         if (serverInfo != null) {
-            return serverInfo.address;
+            return serverInfo.ip;
         }
 
         return null;

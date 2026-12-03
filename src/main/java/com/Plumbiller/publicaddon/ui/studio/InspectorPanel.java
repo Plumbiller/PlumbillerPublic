@@ -14,14 +14,13 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils.ColorSwatch;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioSession;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
-import net.minecraft.block.MapColor;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import com.Plumbiller.publicaddon.compat.CompatGraphics;
+import net.minecraft.world.level.material.MapColor;
 
 /**
  * Right sidebar of MapArt Studio: high-res preview, pixel loupe, analysis masks, full mapart metadata,
@@ -114,7 +113,7 @@ public final class InspectorPanel {
         return hoveredHint;
     }
 
-    public void render(DrawContext ctx, MinecraftClient mc, TextRenderer tr, int mouseX, int mouseY,
+    public void render(CompatGraphics ctx, Minecraft mc, Font tr, int mouseX, int mouseY,
             StudioMapEntry entry, int cellCol, int cellRow, GridCell cell) {
         hitRects.clear();
         hoveredHint = null;
@@ -125,16 +124,16 @@ public final class InspectorPanel {
         int pad = 6;
         int innerW = w - pad * 2 - 4;
         ctx.fill(x + 1, y + 1, x + w - 1, y + 18, 0xFF1F2432);
-        ctx.drawText(tr, "Map Inspector", x + pad, y + 5, 0xFFF1F5F9, false);
+        ctx.drawString(tr, "Map Inspector", x + pad, y + 5, 0xFFF1F5F9, false);
         if (cellCol >= 0 && cellRow >= 0) {
             String cellTag = "(" + cellCol + "," + cellRow + ")";
-            ctx.drawText(tr, cellTag, x + w - pad - tr.getWidth(cellTag), y + 5, 0xFF38BDF8, false);
+            ctx.drawString(tr, cellTag, x + w - pad - tr.width(cellTag), y + 5, 0xFF38BDF8, false);
         }
 
         if (entry == null) {
-            ctx.drawText(tr, "Click any map in the", x + pad, y + 28, 0xFF94A3B8, false);
-            ctx.drawText(tr, "Browser or Canvas to", x + pad, y + 39, 0xFF94A3B8, false);
-            ctx.drawText(tr, "inspect all details.", x + pad, y + 50, 0xFF94A3B8, false);
+            ctx.drawString(tr, "Click any map in the", x + pad, y + 28, 0xFF94A3B8, false);
+            ctx.drawString(tr, "Browser or Canvas to", x + pad, y + 39, 0xFF94A3B8, false);
+            ctx.drawString(tr, "inspect all details.", x + pad, y + 50, 0xFF94A3B8, false);
             contentHeight = 0;
             return;
         }
@@ -156,11 +155,11 @@ public final class InspectorPanel {
             renderMaskOverlay(ctx, entry.state.colors, previewRot, px, py, previewSize);
         }
         if (MapTagManager.hasTag(entry.colorsId, MapTag.NSFW) && MapartHelper.isBlurNsfwActive()) {
-            int bw = tr.getWidth("NSFW BLURRED") + 8;
+            int bw = tr.width("NSFW BLURRED") + 8;
             int bx = px + (previewSize - bw) / 2;
             int by = py + previewSize - 15;
             ctx.fill(bx, by, bx + bw, by + 12, 0xCC7F1D1D);
-            ctx.drawText(tr, "NSFW BLURRED", bx + 4, by + 2, 0xFFFCA5A5, false);
+            ctx.drawString(tr, "NSFW BLURRED", bx + 4, by + 2, 0xFFFCA5A5, false);
         }
         MapStudioRenderUtils.drawBorder(ctx, px - 1, py - 1, px + previewSize + 1, py + previewSize + 1, 0xFF334155, 1);
         curY += previewSize + 4;
@@ -181,11 +180,11 @@ public final class InspectorPanel {
                 case 2 -> "HIGH";
                 default -> "LOWEST";
             };
-            int argb = raw < 4 ? 0x00000000 : MapStudioRenderUtils.abgrToArgb(MapColor.getRenderColor(raw));
+            int argb = raw < 4 ? 0x00000000 : MapStudioRenderUtils.abgrToArgb(MapColor.getColorFromPackedId(raw));
             String loupe = String.format("(%d,%d) id:%d %s", mapPx, mapPy, colorId, raw < 4 ? "CLEAR" : shadeName);
             ctx.fill(x + pad, curY, x + pad + 10, curY + 10, raw < 4 ? 0xFF1E293B : (0xFF000000 | argb));
             MapStudioRenderUtils.drawBorder(ctx, x + pad, curY, x + pad + 10, curY + 10, 0xFF94A3B8, 1);
-            ctx.drawText(tr, trim(tr, loupe, innerW - 14), x + pad + 14, curY + 1, 0xFF38BDF8, false);
+            ctx.drawString(tr, trim(tr, loupe, innerW - 14), x + pad + 14, curY + 1, 0xFF38BDF8, false);
             curY += 13;
         }
 
@@ -219,8 +218,8 @@ public final class InspectorPanel {
         curY = drawKV(ctx, tr, x + pad, curY, innerW, "UUID", entry.colorsId.toString().substring(0, 18) + "...",
                 0xFFCBD5E1);
         drawBtn(ctx, tr, x + pad, curY, half, 13, "Copy UUID", false, mouseX, mouseY, () -> {
-            if (mc.keyboard != null)
-                mc.keyboard.setClipboard(entry.colorsId.toString());
+            if (mc.keyboardHandler != null)
+                mc.keyboardHandler.setClipboard(entry.colorsId.toString());
             host.onShowToast("Copied UUID to clipboard");
         }, "Copy 128-bit map hash UUID");
         drawBtn(ctx, tr, x + pad + half + 2, curY, innerW - half - 2, 13, "Select Set", false, mouseX, mouseY,
@@ -228,7 +227,7 @@ public final class InspectorPanel {
         curY += 16;
 
         String dimStr = entry.state != null && entry.state.dimension != null
-                ? entry.state.dimension.getValue().toString()
+                ? entry.state.dimension.identifier().toString()
                 : "unknown";
         curY = drawKV(ctx, tr, x + pad, curY, innerW, "State",
                 (entry.isLocked() ? "Locked" : "UNLOCKED")
@@ -257,7 +256,7 @@ public final class InspectorPanel {
             boolean isAddBtn = "+ Add".equals(tag);
             boolean has = !isAddBtn && MapTagManager.hasTag(entry.colorsId, tag);
             String label = isAddBtn ? "+ Add" : ((has ? "✓ " : "") + tag);
-            int bw = Math.max(30, tr.getWidth(label) + 8);
+            int bw = Math.max(30, tr.width(label) + 8);
             if (tx > x + pad && tx + bw > x + pad + innerW) {
                 tx = x + pad;
                 curY += 15;
@@ -341,7 +340,7 @@ public final class InspectorPanel {
                 curY = drawKV(ctx, tr, x + pad, curY, innerW, "Frame " + (i + 1), loc, 0xFFC084FC);
             }
             if (entry.itemFrames.size() > maxFrames) {
-                ctx.drawText(tr, "+ " + (entry.itemFrames.size() - maxFrames) + " more frames", x + pad, curY,
+                ctx.drawString(tr, "+ " + (entry.itemFrames.size() - maxFrames) + " more frames", x + pad, curY,
                         0xFF94A3B8, false);
                 curY += 11;
             }
@@ -367,7 +366,7 @@ public final class InspectorPanel {
         renderScrollbar(ctx, top, bottom);
     }
 
-    private void renderMaskOverlay(DrawContext ctx, byte[] colors, int rotSteps, int px, int py, int previewSize) {
+    private void renderMaskOverlay(CompatGraphics ctx, byte[] colors, int rotSteps, int px, int py, int previewSize) {
         byte[] rot = rotSteps == 0 ? colors : MapStudioRenderUtils.rotatedCopy(colors, rotSteps);
         double step = previewSize / 64.0; // Sample 2x2 blocks for fast 60fps overlay
         for (int my = 0; my < 128; my += 2) {
@@ -391,7 +390,7 @@ public final class InspectorPanel {
         }
     }
 
-    private void renderScrollbar(DrawContext ctx, int top, int bottom) {
+    private void renderScrollbar(CompatGraphics ctx, int top, int bottom) {
         int viewH = bottom - top;
         if (contentHeight <= viewH || viewH <= 0)
             return;
@@ -402,21 +401,21 @@ public final class InspectorPanel {
         ctx.fill(barX, thumbY, barX + 3, thumbY + thumbH, 0xFF475569);
     }
 
-    private int drawSectionHeader(DrawContext ctx, TextRenderer tr, int hx, int hy, int hw, String title) {
+    private int drawSectionHeader(CompatGraphics ctx, Font tr, int hx, int hy, int hw, String title) {
         ctx.fill(hx, hy, hx + hw, hy + 12, 0xFF202532);
-        ctx.drawText(tr, title, hx + 3, hy + 2, 0xFF38BDF8, false);
+        ctx.drawString(tr, title, hx + 3, hy + 2, 0xFF38BDF8, false);
         return hy + 14;
     }
 
-    private int drawKV(DrawContext ctx, TextRenderer tr, int kx, int ky, int kw, String key, String val, int valColor) {
+    private int drawKV(CompatGraphics ctx, Font tr, int kx, int ky, int kw, String key, String val, int valColor) {
         String prefix = key + ": ";
-        int pw = tr.getWidth(prefix);
-        ctx.drawText(tr, prefix, kx, ky, 0xFF64748B, false);
-        ctx.drawText(tr, trim(tr, val, Math.max(20, kw - pw)), kx + pw, ky, valColor, false);
+        int pw = tr.width(prefix);
+        ctx.drawString(tr, prefix, kx, ky, 0xFF64748B, false);
+        ctx.drawString(tr, trim(tr, val, Math.max(20, kw - pw)), kx + pw, ky, valColor, false);
         return ky + 11;
     }
 
-    private void drawBtn(DrawContext ctx, TextRenderer tr, int bx, int by, int bw, int bh, String text,
+    private void drawBtn(CompatGraphics ctx, Font tr, int bx, int by, int bw, int bh, String text,
             boolean active, int mx, int my, Runnable onClick, String hint) {
         boolean hov = mx >= bx && mx < bx + bw && my >= by && my < by + bh;
         if (hov)
@@ -424,7 +423,7 @@ public final class InspectorPanel {
         ctx.fill(bx, by, bx + bw, by + bh, active ? 0xFF0369A1 : (hov ? 0xFF2B3347 : 0xFF202532));
         MapStudioRenderUtils.drawBorder(ctx, bx, by, bx + bw, by + bh, active ? 0xFF38BDF8 : 0xFF333C50, 1);
         String t = trim(tr, text, bw - 4);
-        ctx.drawText(tr, t, bx + (bw - tr.getWidth(t)) / 2, by + 3, active ? 0xFFFFFFFF : 0xFFCBD5E1, false);
+        ctx.drawString(tr, t, bx + (bw - tr.width(t)) / 2, by + 3, active ? 0xFFFFFFFF : 0xFFCBD5E1, false);
         hitRects.add(new HitRect(bx, by, bw, bh, onClick));
     }
 
@@ -450,17 +449,17 @@ public final class InspectorPanel {
         return true;
     }
 
-    private static String trim(TextRenderer tr, String s, int maxW) {
+    private static String trim(Font tr, String s, int maxW) {
         if (s == null || maxW <= 6)
             return "";
-        if (tr.getWidth(s) <= maxW)
+        if (tr.width(s) <= maxW)
             return s;
         String ell = "..";
-        int ew = tr.getWidth(ell);
+        int ew = tr.width(ell);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < s.length(); ++i) {
             char c = s.charAt(i);
-            if (tr.getWidth(sb.toString() + c) + ew > maxW)
+            if (tr.width(sb.toString() + c) + ew > maxW)
                 break;
             sb.append(c);
         }

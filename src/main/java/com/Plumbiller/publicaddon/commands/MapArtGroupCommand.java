@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.commands;
 
+import com.Plumbiller.publicaddon.compat.CompatCommand;
 import com.Plumbiller.publicaddon.mapart.MapFrameSelector;
 import com.Plumbiller.publicaddon.mapart.MapFrameSelector.SelectionBox;
 import com.Plumbiller.publicaddon.mapart.MapFrameSelector.SelectionExtraction;
@@ -15,22 +16,18 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
 import com.Plumbiller.publicaddon.mapart.studio.StudioBlueprint;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.mojang.brigadier.suggestion.SuggestionProvider;
-import meteordevelopment.meteorclient.commands.Command;
-import net.minecraft.command.CommandSource;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.entity.decoration.ItemFrameEntity;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.map.MapState;
-import net.minecraft.text.ClickEvent;
-import net.minecraft.text.HoverEvent;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,8 +40,8 @@ import java.util.UUID;
 /**
  * Manages binary 128-bit UUID mapart collection hash groups using world Left/Right-click corner selections.
  */
-public class MapArtGroupCommand extends Command {
-    private static final SuggestionProvider<CommandSource> SUGGEST_GROUPS = (ctx, sb) -> {
+public class MapArtGroupCommand extends CompatCommand {
+    private static final CompatSuggestionProvider SUGGEST_GROUPS = (ctx, sb) -> {
         Path dir = MapGroupUtils.resolveGroupPath("_").getParent();
         if (dir == null || !Files.isDirectory(dir))
             return sb.buildFuture();
@@ -53,7 +50,7 @@ public class MapArtGroupCommand extends Command {
                     .map(p -> p.getFileName().toString())
                     .map(n -> n.endsWith(".group") ? n.substring(0, n.length() - 6) : n)
                     .toList();
-            return CommandSource.suggestMatching(names, sb);
+            return SharedSuggestionProvider.suggest(names, sb);
         } catch (IOException e) {
             return sb.buildFuture();
         }
@@ -64,71 +61,71 @@ public class MapArtGroupCommand extends Command {
     }
 
     @Override
-    public void build(LiteralArgumentBuilder<CommandSource> builder) {
+    public void buildCompat(CompatLiteral builder) {
         builder.executes(ctx -> printUsage());
 
-        builder.then(literal("list").executes(ctx -> printUsage()));
-        builder.then(literal("help").executes(ctx -> printUsage()));
+        builder.then(compatLiteral("list").executes(ctx -> printUsage()));
+        builder.then(compatLiteral("help").executes(ctx -> printUsage()));
 
-        builder.then(literal("selector")
+        builder.then(compatLiteral("selector")
                 .executes(ctx -> setSelectorMode(null))
-                .then(literal("on").executes(ctx -> setSelectorMode(true)))
-                .then(literal("off").executes(ctx -> setSelectorMode(false)))
-                .then(literal("toggle").executes(ctx -> setSelectorMode(null))));
-        builder.then(literal("wand").executes(ctx -> setSelectorMode(null)));
+                .then(compatLiteral("on").executes(ctx -> setSelectorMode(true)))
+                .then(compatLiteral("off").executes(ctx -> setSelectorMode(false)))
+                .then(compatLiteral("toggle").executes(ctx -> setSelectorMode(null))));
+        builder.then(compatLiteral("wand").executes(ctx -> setSelectorMode(null)));
 
-        builder.then(literal("deselect").executes(ctx -> deselect()));
-        builder.then(literal("cancel").executes(ctx -> cancelSelector()));
-        builder.then(literal("addbox").executes(ctx -> commitBox()));
+        builder.then(compatLiteral("deselect").executes(ctx -> deselect()));
+        builder.then(compatLiteral("cancel").executes(ctx -> cancelSelector()));
+        builder.then(compatLiteral("addbox").executes(ctx -> commitBox()));
 
-        builder.then(literal("select").then(argument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
+        builder.then(compatLiteral("select").then(compatArgument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
                 .executes(ctx -> selectGroup(StringArgumentType.getString(ctx, "group")))));
-        builder.then(literal("set").then(argument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
+        builder.then(compatLiteral("set").then(compatArgument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
                 .executes(ctx -> selectGroup(StringArgumentType.getString(ctx, "group")))));
-        builder.then(literal("use").then(argument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
+        builder.then(compatLiteral("use").then(compatArgument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
                 .executes(ctx -> selectGroup(StringArgumentType.getString(ctx, "group")))));
 
-        builder.then(literal("create").then(argument("group", StringArgumentType.word())
+        builder.then(compatLiteral("create").then(compatArgument("group", StringArgumentType.word())
                 .executes(ctx -> createFromSelection(StringArgumentType.getString(ctx, "group"), true))));
-        builder.then(literal("createkeep").then(argument("group", StringArgumentType.word())
+        builder.then(compatLiteral("createkeep").then(compatArgument("group", StringArgumentType.word())
                 .executes(ctx -> createFromSelection(StringArgumentType.getString(ctx, "group"), false))));
-        builder.then(literal("createmulti").then(argument("prefix", StringArgumentType.word())
+        builder.then(compatLiteral("createmulti").then(compatArgument("prefix", StringArgumentType.word())
                 .executes(ctx -> createMultiFromBoxes(StringArgumentType.getString(ctx, "prefix")))));
 
-        builder.then(literal("append").then(argument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
+        builder.then(compatLiteral("append").then(compatArgument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
                 .executes(ctx -> appendSelection(StringArgumentType.getString(ctx, "group")))));
-        builder.then(literal("add").then(argument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
+        builder.then(compatLiteral("add").then(compatArgument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
                 .executes(ctx -> appendSelection(StringArgumentType.getString(ctx, "group")))));
 
-        builder.then(literal("delete").then(argument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
+        builder.then(compatLiteral("delete").then(compatArgument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
                 .executes(ctx -> deleteGroup(StringArgumentType.getString(ctx, "group")))));
 
-        builder.then(literal("insert").executes(ctx -> insertHeldMap()));
+        builder.then(compatLiteral("insert").executes(ctx -> insertHeldMap()));
 
-        builder.then(literal("compare")
-                .then(argument("group1", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
-                        .then(argument("group2", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
+        builder.then(compatLiteral("compare")
+                .then(compatArgument("group1", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
+                        .then(compatArgument("group2", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
                                 .executes(ctx -> compareGroups(
                                         StringArgumentType.getString(ctx, "group1"),
                                         StringArgumentType.getString(ctx, "group2"))))));
 
-        builder.then(literal("reset").executes(ctx -> resetGroup()));
-        builder.then(literal("clear").executes(ctx -> resetGroup()));
+        builder.then(compatLiteral("reset").executes(ctx -> resetGroup()));
+        builder.then(compatLiteral("clear").executes(ctx -> resetGroup()));
 
-        builder.then(literal("hang")
+        builder.then(compatLiteral("hang")
                 .executes(ctx -> hangGroup(null))
-                .then(literal("stop").executes(ctx -> stopHang()))
-                .then(argument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
+                .then(compatLiteral("stop").executes(ctx -> stopHang()))
+                .then(compatArgument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
                         .executes(ctx -> hangGroup(StringArgumentType.getString(ctx, "group")))));
-        builder.then(literal("disarm").executes(ctx -> stopHang()));
+        builder.then(compatLiteral("disarm").executes(ctx -> stopHang()));
 
-        builder.then(literal("unhang")
+        builder.then(compatLiteral("unhang")
                 .executes(ctx -> unhangGroup(null))
-                .then(literal("stop").executes(ctx -> stopUnhang()))
-                .then(argument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
+                .then(compatLiteral("stop").executes(ctx -> stopUnhang()))
+                .then(compatArgument("group", StringArgumentType.word()).suggests(SUGGEST_GROUPS)
                         .executes(ctx -> unhangGroup(StringArgumentType.getString(ctx, "group")))));
 
-        builder.then(literal("info").executes(ctx -> {
+        builder.then(compatLiteral("info").executes(ctx -> {
             HashSet<UUID> cur = MapGroupUtils.getCurrentGroup();
             String name = MapGroupUtils.getCurrentGroupName();
             if (cur == null) {
@@ -136,11 +133,11 @@ public class MapArtGroupCommand extends Command {
             } else {
                 info("Active group '%s' (%d unique map hashes).", name == null ? "unnamed" : name, cur.size());
             }
-            if (mc.world != null && MapFrameSelector.hasCompleteSelection(mc.world)) {
+            if (mc.level != null && MapFrameSelector.hasCompleteSelection(mc.level)) {
                 SelectionExtraction ex = MapFrameSelector.extractUuidsFromSelection(mc,
                         MapGroupUtils.getUnlockedHandling() == UnlockedMapHandling.SKIP);
                 info("World selection: %d box(es), %d filled frame(s), %d unique map(s).",
-                        MapFrameSelector.getBoxCount(mc.world), ex.filledMapFrames(), ex.uuids().size());
+                        MapFrameSelector.getBoxCount(mc.level), ex.filledMapFrames(), ex.uuids().size());
             } else if (MapFrameSelector.hasAnyCorner()) {
                 info("World selection: 1 corner set — pick the opposite corner to complete the box.");
             }
@@ -184,13 +181,13 @@ public class MapArtGroupCommand extends Command {
     }
 
     private int commitBox() {
-        if (mc.world == null) {
+        if (mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
-        if (MapFrameSelector.commitCurrentBox(mc.world)) {
+        if (MapFrameSelector.commitCurrentBox(mc.level)) {
             info("Locked current selection box (total: %d). Left & Right click another wall to add more.",
-                    MapFrameSelector.getBoxCount(mc.world));
+                    MapFrameSelector.getBoxCount(mc.level));
         } else {
             error("Complete both Corner 1 (Left-Click) and Corner 2 (Right-Click) first.");
         }
@@ -221,11 +218,11 @@ public class MapArtGroupCommand extends Command {
     }
 
     private int createFromSelection(String name, boolean allowAutoClear) {
-        if (mc.world == null) {
+        if (mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
-        if (!MapFrameSelector.hasCompleteSelection(mc.world)) {
+        if (!MapFrameSelector.hasCompleteSelection(mc.level)) {
             warnNoSelection();
             return SINGLE_SUCCESS;
         }
@@ -259,17 +256,17 @@ public class MapArtGroupCommand extends Command {
     }
 
     private int createMultiFromBoxes(String prefix) {
-        if (mc.world == null) {
+        if (mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
-        if (!MapFrameSelector.hasCompleteSelection(mc.world)) {
+        if (!MapFrameSelector.hasCompleteSelection(mc.level)) {
             warnNoSelection();
             return SINGLE_SUCCESS;
         }
         boolean skipUnlocked = MapGroupUtils.getUnlockedHandling() == UnlockedMapHandling.SKIP;
         SelectionExtraction ex = MapFrameSelector.extractUuidsFromSelection(mc, skipUnlocked);
-        List<SelectionBox> worldBoxes = MapFrameSelector.getAllBoxes(MultiVersionCompat.getWorldDimensionId(mc.world));
+        List<SelectionBox> worldBoxes = MapFrameSelector.getAllBoxes(MultiVersionCompat.getWorldDimensionId(mc.level));
         List<Set<UUID>> boxes = ex.perBoxUuids();
         int created = 0;
         String lastCreatedName = null;
@@ -306,11 +303,11 @@ public class MapArtGroupCommand extends Command {
     }
 
     private int appendSelection(String name) {
-        if (mc.world == null) {
+        if (mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
-        if (!MapFrameSelector.hasCompleteSelection(mc.world)) {
+        if (!MapFrameSelector.hasCompleteSelection(mc.level)) {
             warnNoSelection();
             return SINGLE_SUCCESS;
         }
@@ -341,21 +338,21 @@ public class MapArtGroupCommand extends Command {
     private void warnNoSelection() {
         error("No world mapart corners selected yet.");
         if (mc.player != null) {
-            MutableText hint = Text.literal("Enable selector with ")
-                    .formatted(Formatting.GRAY)
-                    .append(Text.literal(".mapartgroup selector")
-                            .formatted(Formatting.AQUA, Formatting.UNDERLINE)
-                            .styled(s -> s
+            MutableComponent hint = Component.literal("Enable selector with ")
+                    .withStyle(ChatFormatting.GRAY)
+                    .append(Component.literal(".mapartgroup selector")
+                            .withStyle(ChatFormatting.AQUA, ChatFormatting.UNDERLINE)
+                            .withStyle(s -> s
                                     .withClickEvent(new ClickEvent.SuggestCommand(".mapartgroup selector"))
-                                    .withHoverEvent(new HoverEvent.ShowText(Text.literal("Toggle World Selector")))))
-                    .append(Text.literal(", then Left-Click Corner 1 & Right-Click Corner 2 on item frames.")
-                            .formatted(Formatting.GRAY));
-            mc.player.sendMessage(hint, false);
+                                    .withHoverEvent(new HoverEvent.ShowText(Component.literal("Toggle World Selector")))))
+                    .append(Component.literal(", then Left-Click Corner 1 & Right-Click Corner 2 on item frames.")
+                            .withStyle(ChatFormatting.GRAY));
+            MultiVersionCompat.displayClientMessage(mc.player, hint, false);
         }
     }
 
     private int insertHeldMap() {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
@@ -365,12 +362,12 @@ public class MapArtGroupCommand extends Command {
             error("Select a group first with .mapartgroup select <group>");
             return SINGLE_SUCCESS;
         }
-        ItemStack held = mc.player.getMainHandStack();
-        if (!held.isOf(Items.FILLED_MAP)) {
+        ItemStack held = mc.player.getMainHandItem();
+        if (!held.is(Items.FILLED_MAP)) {
             error("Hold a filled map in your main hand.");
             return SINGLE_SUCCESS;
         }
-        MapState state = FilledMapItem.getMapState(held.get(DataComponentTypes.MAP_ID), mc.world);
+        MapItemSavedData state = MapItem.getSavedData(held.get(DataComponents.MAP_ID), mc.level);
         UUID id = MapGroupUtils.getIdForMapState(state);
         if (id == null) {
             error("Cannot resolve hash for held map (ensure it is loaded/locked).");
@@ -426,7 +423,7 @@ public class MapArtGroupCommand extends Command {
     }
 
     private int hangGroup(String requestedGroup) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
@@ -496,7 +493,7 @@ public class MapArtGroupCommand extends Command {
     }
 
     private int unhangGroup(String requestedGroup) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             error("Not in a world.");
             return SINGLE_SUCCESS;
         }
@@ -511,9 +508,9 @@ public class MapArtGroupCommand extends Command {
         MapPlacementManager pm = cfg.getPlacementManager();
 
         // 1) Explicit corner selection takes priority when no <group> argument was passed
-        if (requestedGroup == null && MapFrameSelector.hasCompleteSelection(mc.world)) {
-            List<ItemFrameEntity> targets = MapFrameSelector.getSelectedFrames(mc.world).stream()
-                    .filter(ife -> ife.getHeldItemStack().isOf(Items.FILLED_MAP))
+        if (requestedGroup == null && MapFrameSelector.hasCompleteSelection(mc.level)) {
+            List<ItemFrame> targets = MapFrameSelector.getSelectedFrames(mc.level).stream()
+                    .filter(ife -> ife.getItem().is(Items.FILLED_MAP))
                     .toList();
             if (targets.isEmpty()) {
                 error("No hung filled maps found inside your world selection.");
@@ -549,12 +546,12 @@ public class MapArtGroupCommand extends Command {
             return SINGLE_SUCCESS;
         }
 
-        List<ItemFrameEntity> nearby = mc.world.getEntitiesByClass(
-                ItemFrameEntity.class, mc.player.getBoundingBox().expand(128, 64, 128),
-                ife -> ife.getHeldItemStack().isOf(Items.FILLED_MAP));
-        List<ItemFrameEntity> targets = new ArrayList<>();
-        for (ItemFrameEntity ife : nearby) {
-            MapState st = FilledMapItem.getMapState(ife.getHeldItemStack(), mc.world);
+        List<ItemFrame> nearby = mc.level.getEntitiesOfClass(
+                ItemFrame.class, mc.player.getBoundingBox().inflate(128, 64, 128),
+                ife -> ife.getItem().is(Items.FILLED_MAP));
+        List<ItemFrame> targets = new ArrayList<>();
+        for (ItemFrame ife : nearby) {
+            MapItemSavedData st = MapItem.getSavedData(ife.getItem(), mc.level);
             UUID uuid = st == null ? null : MapGroupUtils.getIdForMapState(st, false);
             if (uuid == null)
                 continue;
@@ -596,8 +593,8 @@ public class MapArtGroupCommand extends Command {
         boolean selOn = cfg != null && cfg.selectorEnabled.get();
         info("Selector: %s | Selection: %s",
                 selOn ? "ON" : "OFF",
-                mc.world != null && MapFrameSelector.hasCompleteSelection(mc.world)
-                        ? MapFrameSelector.getBoxCount(mc.world) + " box(es)"
+                mc.level != null && MapFrameSelector.hasCompleteSelection(mc.level)
+                        ? MapFrameSelector.getBoxCount(mc.level) + " box(es)"
                         : (MapFrameSelector.hasAnyCorner() ? "1 corner" : "none"));
         List<String> saved = MapGroupUtils.listSavedGroupNames();
         if (!saved.isEmpty()) {

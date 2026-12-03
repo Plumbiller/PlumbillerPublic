@@ -9,10 +9,9 @@ import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.meteorclient.settings.SettingGroup;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.orbit.EventHandler;
-import net.minecraft.entity.player.PlayerModelPart;
-import net.minecraft.network.packet.c2s.common.ClientOptionsC2SPacket;
-import net.minecraft.network.packet.c2s.common.SyncedClientOptions;
-
+import net.minecraft.network.protocol.common.ServerboundClientInformationPacket;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.world.entity.player.PlayerModelPart;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -352,7 +351,8 @@ public class SkinFlicker extends Module {
     private boolean allPartsEnabled = false;
 
     public SkinFlicker() {
-        super(Main.CATEGORY, "skin-flicker", "Toggle your skin layers rapidly for a cool skin effect.");
+        super(Main.CATEGORY, "skin-flicker",
+                "Toggle your skin layers for a very cool looking skin effect. Works on tab list. This feature was in paid clients only, so fck them. OPEN SOURCE FTW.");
     }
 
     @Override
@@ -363,7 +363,7 @@ public class SkinFlicker extends Module {
         if (mc.options == null)
             return;
 
-        if (applyFixedPartStates() && mc.player != null && mc.player.networkHandler != null) {
+        if (applyFixedPartStates() && mc.player != null && mc.player.connection != null) {
             sendClientSettingsPacket();
         }
     }
@@ -375,10 +375,10 @@ public class SkinFlicker extends Module {
 
         for (PlayerModelPart part : PlayerModelPart.values()) {
             if (isPartAvailable(part)) {
-                mc.options.setPlayerModelPart(part, true);
+                mc.options.setModelPart(part, true);
             }
         }
-        if (mc.player.networkHandler != null) {
+        if (mc.player.connection != null) {
             sendClientSettingsPacket();
         }
     }
@@ -387,7 +387,7 @@ public class SkinFlicker extends Module {
         if (isActive() && mc.options != null) {
             List<PlayerModelPart> availableParts = getAvailableParts();
             for (PlayerModelPart part : availableParts) {
-                mc.options.setPlayerModelPart(part, false);
+                mc.options.setModelPart(part, false);
             }
             applyFixedPartStates();
             lastIndex = 0;
@@ -399,7 +399,7 @@ public class SkinFlicker extends Module {
         if (!isActive() || mc.options == null)
             return;
 
-        if (applyFixedPartStates() && mc.player != null && mc.player.networkHandler != null) {
+        if (applyFixedPartStates() && mc.player != null && mc.player.connection != null) {
             sendClientSettingsPacket();
         }
     }
@@ -409,8 +409,8 @@ public class SkinFlicker extends Module {
         for (PlayerModelPart part : PlayerModelPart.values()) {
             if (!isPartAvailable(part)) {
                 boolean desiredState = shouldKeepPartOn(part);
-                if (mc.options.isPlayerModelPartEnabled(part) != desiredState) {
-                    mc.options.setPlayerModelPart(part, desiredState);
+                if (mc.options.isModelPartEnabled(part) != desiredState) {
+                    mc.options.setModelPart(part, desiredState);
                     changed = true;
                 }
             }
@@ -468,7 +468,7 @@ public class SkinFlicker extends Module {
             }
         }
 
-        if ((fixedChanged || flickered) && mc.player.networkHandler != null) {
+        if ((fixedChanged || flickered) && mc.player.connection != null) {
             sendClientSettingsPacket();
         }
     }
@@ -526,14 +526,14 @@ public class SkinFlicker extends Module {
     }
 
     private void togglePart(PlayerModelPart part) {
-        boolean isEnabled = mc.options.isPlayerModelPartEnabled(part);
-        mc.options.setPlayerModelPart(part, !isEnabled);
+        boolean isEnabled = mc.options.isModelPartEnabled(part);
+        mc.options.setModelPart(part, !isEnabled);
     }
 
     private void toggleAllSkinParts(List<PlayerModelPart> availableParts) {
         allPartsEnabled = !allPartsEnabled;
         for (PlayerModelPart part : availableParts) {
-            mc.options.setPlayerModelPart(part, allPartsEnabled);
+            mc.options.setModelPart(part, allPartsEnabled);
         }
     }
 
@@ -583,14 +583,14 @@ public class SkinFlicker extends Module {
     }
 
     private void sendClientSettingsPacket() {
-        if (mc.player == null || mc.player.networkHandler == null || mc.options == null)
+        if (mc.player == null || mc.player.connection == null || mc.options == null)
             return;
 
         try {
 
-            SyncedClientOptions syncedClientOptions = mc.options.getSyncedOptions();
-            ClientOptionsC2SPacket packet = new ClientOptionsC2SPacket(syncedClientOptions);
-            mc.player.networkHandler.sendPacket(packet);
+            ClientInformation syncedClientOptions = mc.options.buildPlayerInformation();
+            ServerboundClientInformationPacket packet = new ServerboundClientInformationPacket(syncedClientOptions);
+            mc.player.connection.send(packet);
         } catch (Exception e) {
 
         }

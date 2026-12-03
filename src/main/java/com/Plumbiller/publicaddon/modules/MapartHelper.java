@@ -39,30 +39,27 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.CartographyTableScreen;
-import net.minecraft.client.gui.screen.ingame.CraftingScreen;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.client.gui.screen.ingame.ShulkerBoxScreen;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.decoration.ItemFrameEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.map.MapState;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Hand;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.ShulkerBoxScreen;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -644,7 +641,7 @@ public class MapartHelper extends Module {
             .defaultValue(false)
             .onChanged(v -> {
                 if (isActive() && mc != null && mc.player != null) {
-                    mc.player.sendMessage(Text.literal(v
+                    MultiVersionCompat.displayClientMessage(mc.player, Component.literal(v
                             ? "§b[Selector]§r World mapart selector ON (L-Click = Corner 1, R-Click = Corner 2, Shift+Click = add box)."
                             : "§b[Selector]§r World mapart selector OFF."), false);
                 }
@@ -728,7 +725,7 @@ public class MapartHelper extends Module {
                 MapFrameSelector.clearSelection();
                 getPlacementManager().clearCanvasWarning();
                 if (mc != null && mc.player != null) {
-                    mc.player.sendMessage(Text.literal("§b[Selector]§r Cleared mapart selection."), false);
+                    MultiVersionCompat.displayClientMessage(mc.player, Component.literal("§b[Selector]§r Cleared mapart selection."), false);
                 }
             })
             .build());
@@ -839,11 +836,11 @@ public class MapartHelper extends Module {
             .onChanged(v -> applyClickConfig())
             .build());
 
-    private final List<Text> metadataCache = new ArrayList<>();
+    private final List<Component> metadataCache = new ArrayList<>();
     private final List<ItemStack> lastContainerSnapshot = new ArrayList<>();
     private final MapPlacementManager placementManager = new MapPlacementManager();
     private Screen lastOpenScreen;
-    private ScreenHandler loadedPosContainerHandler;
+    private AbstractContainerMenu loadedPosContainerHandler;
     private boolean echestCacheLoaded;
     private boolean lastScreenWasEnderChest;
     private boolean lastScreenWasContainer;
@@ -920,7 +917,7 @@ public class MapartHelper extends Module {
 
     public boolean shouldDrawMapInSlot() {
         return isActive() && mapInSlot.get() && !EXTERNAL_MAP_IN_SLOT_LOADED
-                && (!previewOnlyInInventory.get() || mc.currentScreen instanceof InventoryScreen);
+                && (!previewOnlyInInventory.get() || MultiVersionCompat.getScreen(mc) instanceof InventoryScreen);
     }
 
     public static boolean isBlurNsfwActive() {
@@ -936,8 +933,8 @@ public class MapartHelper extends Module {
         return isActive() && dragGhostItemFix.get();
     }
 
-    public Text getFrameHighlightDisplayName(ItemFrameEntity ife, Text original) {
-        if (!isActive() || !highlightIframes.get() || ife == null || mc.world == null)
+    public Component getFrameHighlightDisplayName(ItemFrame ife, Component original) {
+        if (!isActive() || !highlightIframes.get() || ife == null || mc.level == null)
             return null;
         FrameHighlight fh = MapStateTracker.getFrameHighlight(ife.getId());
         if (fh == null)
@@ -951,22 +948,22 @@ public class MapartHelper extends Module {
         };
         if (original != null)
             return original.copy().withColor(color);
-        ItemStack held = ife.getHeldItemStack();
+        ItemStack held = ife.getItem();
         if (held != null && !held.isEmpty())
-            return held.getName().copy().withColor(color);
-        return Text.literal("*").withColor(color);
+            return held.getHoverName().copy().withColor(color);
+        return Component.literal("*").withColor(color);
     }
 
-    public Text getHeldItemTooltipText(Text original) {
-        if (!isActive() || !highlightHeldHud.get() || original == null || mc.player == null || mc.world == null)
+    public Component getHeldItemTooltipText(Component original) {
+        if (!isActive() || !highlightHeldHud.get() || original == null || mc.player == null || mc.level == null)
             return original;
-        ItemStack stack = mc.player.getMainHandStack();
-        if (stack == null || !stack.isOf(Items.FILLED_MAP))
+        ItemStack stack = mc.player.getMainHandItem();
+        if (stack == null || !stack.is(Items.FILLED_MAP))
             return original;
-        MapIdComponent id = stack.get(DataComponentTypes.MAP_ID);
-        MapState state = id == null ? null : FilledMapItem.getMapState(id, mc.world);
+        MapId id = stack.get(DataComponents.MAP_ID);
+        MapItemSavedData state = id == null ? null : MapItem.getSavedData(id, mc.level);
         if (state == null) {
-            if (stack.get(DataComponentTypes.CUSTOM_NAME) == null)
+            if (stack.get(DataComponents.CUSTOM_NAME) == null)
                 return original.copy().withColor(rgb(colorUnnamed));
             return original;
         }
@@ -974,7 +971,7 @@ public class MapartHelper extends Module {
         return color == -1 ? original : original.copy().withColor(color);
     }
 
-    private int getPrimaryHighlightColor(ItemStack stack, MapState state) {
+    private int getPrimaryHighlightColor(ItemStack stack, MapItemSavedData state) {
         if (state == null)
             return -1;
         UUID colorsId = MapGroupUtils.getIdForMapState(state);
@@ -988,39 +985,39 @@ public class MapartHelper extends Module {
             return rgb(colorUnlocked);
         if (colorsId != null && MapStateTracker.isInItemFrame(colorsId))
             return rgb(colorInIframe);
-        if (stack.get(DataComponentTypes.CUSTOM_NAME) == null)
+        if (stack.get(DataComponents.CUSTOM_NAME) == null)
             return rgb(colorUnnamed);
         return -1;
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     private void onTooltipData(TooltipDataEvent event) {
-        if (!mapPreview.get() || event.itemStack == null || !event.itemStack.isOf(Items.FILLED_MAP))
+        if (!mapPreview.get() || event.itemStack == null || !event.itemStack.is(Items.FILLED_MAP))
             return;
-        if (previewOnlyInInventory.get() && !(mc.currentScreen instanceof InventoryScreen))
+        if (previewOnlyInInventory.get() && !(MultiVersionCompat.getScreen(mc) instanceof InventoryScreen))
             return;
-        if (mc.world == null)
+        if (mc.level == null)
             return;
-        MapIdComponent mapId = event.itemStack.get(DataComponentTypes.MAP_ID);
+        MapId mapId = event.itemStack.get(DataComponents.MAP_ID);
         if (mapId == null)
             return;
-        if (FilledMapItem.getMapState(mapId, mc.world) == null) {
-            MapStateCacher.loadMapStateByName(event.itemStack, mc.world);
+        if (MapItem.getSavedData(mapId, mc.level) == null) {
+            MapStateCacher.loadMapStateByName(event.itemStack, mc.level);
         }
-        if (FilledMapItem.getMapState(mapId, mc.world) == null)
+        if (MapItem.getSavedData(mapId, mc.level) == null)
             return;
         event.tooltipData = new MapPreviewTooltip(mapId, previewScale.get(), previewBackground.get());
     }
 
     @EventHandler
     private void onItemStackTooltip(ItemStackTooltipEvent event) {
-        if (mc.world == null || event.itemStack() == null || event.list().isEmpty())
+        if (mc.level == null || event.itemStack() == null || event.list().isEmpty())
             return;
         ItemStack stack = event.itemStack();
         if (highlightTooltip.get()) {
             applyTooltipNameHighlight(stack, event);
         }
-        if (stack.isOf(Items.FILLED_MAP) && shouldShowMetadataTooltip()) {
+        if (stack.is(Items.FILLED_MAP) && shouldShowMetadataTooltip()) {
             appendMapMetadataLines(stack, event);
         }
     }
@@ -1034,19 +1031,19 @@ public class MapartHelper extends Module {
     }
 
     private void applyTooltipNameHighlight(ItemStack stack, ItemStackTooltipEvent event) {
-        List<Text> lines = event.list();
+        List<Component> lines = event.list();
         if (lines.isEmpty())
             return;
 
-        if (!stack.isOf(Items.FILLED_MAP)) {
+        if (!stack.is(Items.FILLED_MAP)) {
             List<ItemStack> mapItems = InvUtils.getAllNestedItems(stack)
-                    .filter(s -> s.get(DataComponentTypes.MAP_ID) != null)
+                    .filter(s -> s.get(DataComponents.MAP_ID) != null)
                     .toList();
             if (mapItems.isEmpty())
                 return;
 
-            List<MapState> states = mapItems.stream()
-                    .map(i -> FilledMapItem.getMapState(i.get(DataComponentTypes.MAP_ID), mc.world))
+            List<MapItemSavedData> states = mapItems.stream()
+                    .map(i -> MapItem.getSavedData(i.get(DataComponents.MAP_ID), mc.level))
                     .filter(Objects::nonNull)
                     .toList();
             List<UUID> colorIds = states.stream().map(MapGroupUtils::getIdForMapState).filter(Objects::nonNull).toList();
@@ -1073,7 +1070,7 @@ public class MapartHelper extends Module {
 
             long confirmedNulls = !skipNullMaps.get() ? 0
                     : mapItems.stream()
-                            .filter(s -> MapGroupUtils.isConfirmedNull(s.get(DataComponentTypes.MAP_ID).id()))
+                            .filter(s -> MapGroupUtils.isConfirmedNull(s.get(DataComponents.MAP_ID).id()))
                             .count();
             if (mapItems.size() > states.size() + confirmedNulls) {
                 asterisks.add(rgb(colorUnloaded));
@@ -1082,24 +1079,24 @@ public class MapartHelper extends Module {
             }
             if (unskippedIds.stream().anyMatch(MapStateTracker::hasDuplicateInContainer))
                 asterisks.add(rgb(colorMultiContainer));
-            if (mapItems.stream().anyMatch(i -> i.get(DataComponentTypes.CUSTOM_NAME) == null))
+            if (mapItems.stream().anyMatch(i -> i.get(DataComponents.CUSTOM_NAME) == null))
                 asterisks.add(rgb(colorUnnamed));
 
             if (!asterisks.isEmpty()) {
-                MutableText title = lines.get(0).copy();
+                MutableComponent title = lines.get(0).copy();
                 asterisks.stream().distinct().forEach(
-                        c -> title.append(Text.literal("*").withColor(c).formatted(Formatting.BOLD)));
+                        c -> title.append(Component.literal("*").withColor(c).withStyle(ChatFormatting.BOLD)));
                 event.set(0, title);
             }
             return;
         }
 
-        MapIdComponent id = stack.get(DataComponentTypes.MAP_ID);
-        MapState state = id == null ? null : FilledMapItem.getMapState(id, mc.world);
+        MapId id = stack.get(DataComponents.MAP_ID);
+        MapItemSavedData state = id == null ? null : MapItem.getSavedData(id, mc.level);
         if (state == null) {
             if (skipNullMaps.get() && id != null && MapGroupUtils.isConfirmedNull(id.id()))
                 return;
-            if (stack.get(DataComponentTypes.CUSTOM_NAME) == null) {
+            if (stack.get(DataComponents.CUSTOM_NAME) == null) {
                 event.set(0, lines.get(0).copy().withColor(rgb(colorUnnamed)));
             }
             return;
@@ -1126,7 +1123,7 @@ public class MapartHelper extends Module {
             asterisks.add(rgb(colorMultiContainer));
 
         if (asterisks.isEmpty()) {
-            if (stack.get(DataComponentTypes.CUSTOM_NAME) == null) {
+            if (stack.get(DataComponents.CUSTOM_NAME) == null) {
                 event.set(0, lines.get(0).copy().withColor(rgb(colorUnnamed)));
             }
             return;
@@ -1135,20 +1132,20 @@ public class MapartHelper extends Module {
         int multiColor = rgb(colorMultiContainer);
         boolean colorName = asterisks.get(0) != multiColor;
         List<Integer> unique = asterisks.stream().distinct().toList();
-        MutableText text = lines.get(0).copy();
+        MutableComponent text = lines.get(0).copy();
         if (colorName)
             text.withColor(unique.get(0));
         for (int i = colorName ? 1 : 0; i < unique.size(); ++i) {
-            text.append(Text.literal("*").withColor(unique.get(i)));
+            text.append(Component.literal("*").withColor(unique.get(i)));
         }
         event.set(0, text);
     }
 
     private void appendMapMetadataLines(ItemStack stack, ItemStackTooltipEvent event) {
-        MapIdComponent id = stack.get(DataComponentTypes.MAP_ID);
+        MapId id = stack.get(DataComponents.MAP_ID);
         if (id == null)
             return;
-        MapState state = FilledMapItem.getMapState(id, mc.world);
+        MapItemSavedData state = MapItem.getSavedData(id, mc.level);
         if (state == null || state.colors == null)
             return;
 
@@ -1158,7 +1155,7 @@ public class MapartHelper extends Module {
         if (showMetadataUuid.get()) {
             UUID mapUuid = MapGroupUtils.getIdForMapState(state, true);
             if (mapUuid != null) {
-                metadataCache.add(Text.literal(mapUuid.toString()).formatted(Formatting.WHITE));
+                metadataCache.add(Component.literal(mapUuid.toString()).withStyle(ChatFormatting.WHITE));
             }
         }
 
@@ -1166,9 +1163,9 @@ public class MapartHelper extends Module {
         if (showMetadataStaircase.get() && data.palette() != Palette.EMPTY) {
             String stairSymbol = data.height() == 0 ? "_"
                     : data.height() == 1 ? "=" : data.height() == 2 ? "\u2630" : data.height() + "\uD83D\uDCF6";
-            MutableText line = Text.translatable("advMode.type").formatted(Formatting.GRAY)
+            MutableComponent line = Component.translatable("advMode.type").withStyle(ChatFormatting.GRAY)
                     .append(": ")
-                    .append(Text.literal(stairSymbol).formatted(Formatting.GREEN));
+                    .append(Component.literal(stairSymbol).withStyle(ChatFormatting.GREEN));
             if (data.height() != 0 && data.numStaircase() < nonTransparent && nonTransparent > 0) {
                 String pct = data.numStaircase() < 10 ? data.numStaircase() + "px"
                         : Math.ceilDiv(data.numStaircase() * 100, nonTransparent) + "%";
@@ -1179,29 +1176,29 @@ public class MapartHelper extends Module {
             }
             metadataCache.add(line);
         } else if (showMetadataMaterial.get() && data.palette() != Palette.EMPTY) {
-            metadataCache.add(Text.translatable("advMode.type").formatted(Formatting.GRAY)
+            metadataCache.add(Component.translatable("advMode.type").withStyle(ChatFormatting.GRAY)
                     .append(": " + formatPalette(data, nonTransparent)));
         }
 
         if (showMetadataColors.get() && data.palette() != Palette.EMPTY) {
-            MutableText colorLine = Text.translatable("options.chat.color").formatted(Formatting.GRAY)
+            MutableComponent colorLine = Component.translatable("options.chat.color").withStyle(ChatFormatting.GRAY)
                     .append(": ")
-                    .append(Text.literal(String.valueOf(data.uniqueColors())).formatted(Formatting.GREEN));
+                    .append(Component.literal(String.valueOf(data.uniqueColors())).withStyle(ChatFormatting.GREEN));
             if (data.uniqueColors() > data.uniqueColorIds()) {
                 colorLine.append(" (")
-                        .append(Text.translatable("soundCategory.block"))
+                        .append(Component.translatable("soundCategory.block"))
                         .append(": " + data.uniqueColorIds() + ")");
             }
             metadataCache.add(colorLine);
 
             if (data.waterLevels() != 0) {
                 String waterSym = data.waterLevels() == 1 ? "-" : data.waterLevels() == 2 ? "=" : "\u2630";
-                MutableText waterLine = Text.translatable("block.minecraft.water").formatted(Formatting.BLUE)
+                MutableComponent waterLine = Component.translatable("block.minecraft.water").withStyle(ChatFormatting.BLUE)
                         .append(": " + waterSym);
                 if (data.numWet() < nonTransparent && nonTransparent > 0) {
                     String pct = data.numWet() < 10 ? data.numWet() + "px"
                             : Math.ceilDiv(data.numWet() * 100, nonTransparent) + "%";
-                    waterLine.append(Text.literal(" " + pct).formatted(Formatting.GRAY));
+                    waterLine.append(Component.literal(" " + pct).withStyle(ChatFormatting.GRAY));
                 }
                 metadataCache.add(waterLine);
             }
@@ -1209,28 +1206,28 @@ public class MapartHelper extends Module {
 
         if (showMetadataTags.get()) {
             if (data.numTransparent() != 0) {
-                MutableText transLine = Text.literal("Transparent").formatted(Formatting.AQUA);
+                MutableComponent transLine = Component.literal("Transparent").withStyle(ChatFormatting.AQUA);
                 if (nonTransparent != 0) {
                     String pct = data.numTransparent() < 10 ? data.numTransparent() + "px"
                             : Math.floorDiv(data.numTransparent() * 100, state.colors.length) + "%";
-                    transLine.append(Text.literal(": " + pct).formatted(Formatting.GRAY));
+                    transLine.append(Component.literal(": " + pct).withStyle(ChatFormatting.GRAY));
                 }
                 if (data.numSuppressed() != 0) {
-                    transLine.append(Text.literal(" VS").formatted(Formatting.LIGHT_PURPLE));
+                    transLine.append(Component.literal(" VS").withStyle(ChatFormatting.LIGHT_PURPLE));
                     if (data.numSuppressed() < nonTransparent && nonTransparent > 0) {
                         String pct = data.numSuppressed() < 10 ? data.numSuppressed() + "px"
                                 : Math.ceilDiv(data.numSuppressed() * 100, nonTransparent) + "%";
-                        transLine.append(Text.literal(": " + pct).formatted(Formatting.GRAY));
+                        transLine.append(Component.literal(": " + pct).withStyle(ChatFormatting.GRAY));
                     }
                 }
                 metadataCache.add(transLine);
             }
             if (data.noobline()) {
-                metadataCache.add(Text.literal("Noobline").formatted(Formatting.RED));
+                metadataCache.add(Component.literal("Noobline").withStyle(ChatFormatting.RED));
             }
         }
 
-        for (Text line : metadataCache) {
+        for (Component line : metadataCache) {
             event.appendEnd(line);
         }
     }
@@ -1250,12 +1247,12 @@ public class MapartHelper extends Module {
     }
 
     private static boolean isContainerScreen(Screen screen) {
-        return screen instanceof GenericContainerScreen || screen instanceof ShulkerBoxScreen;
+        return screen instanceof ContainerScreen || screen instanceof ShulkerBoxScreen;
     }
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
-        if (mc.player == null || mc.world == null)
+        if (mc.player == null || mc.level == null)
             return;
 
         MapStateTracker.tickInventory(mc, countNestedInventory.get());
@@ -1292,28 +1289,29 @@ public class MapartHelper extends Module {
     }
 
     private void handleContainerSlotCaching() {
-        if (mc.currentScreen != lastOpenScreen) {
+        net.minecraft.client.gui.screens.Screen currentScreen = MultiVersionCompat.getScreen(mc);
+        if (currentScreen != lastOpenScreen) {
             if (isContainerScreen(lastOpenScreen)) {
                 saveClosingContainerCache();
             }
-            lastOpenScreen = mc.currentScreen;
+            lastOpenScreen = currentScreen;
             loadedPosContainerHandler = null;
             lastContainerSnapshot.clear();
             lastScreenWasEnderChest = false;
             lastScreenWasContainer = false;
         }
 
-        if (isContainerScreen(mc.currentScreen) && mc.currentScreen instanceof HandledScreen<?> cs
+        if (isContainerScreen(currentScreen) && currentScreen instanceof AbstractContainerScreen<?> cs
                 && MapStateCacher.getCacheMode() != CacheMode.OFF) {
-            boolean isEchest = cs.getTitle().equals(Text.translatable("container.enderchest"));
+            boolean isEchest = cs.getTitle().equals(Component.translatable("container.enderchest"));
             lastScreenWasEnderChest = isEchest;
             lastScreenWasContainer = !isEchest;
 
-            ScreenHandler sh = cs.getScreenHandler();
+            AbstractContainerMenu sh = cs.getMenu();
             int containerSlots = Math.max(0, sh.slots.size() - 36);
             lastContainerSnapshot.clear();
             for (int i = 0; i < containerSlots; ++i) {
-                lastContainerSnapshot.add(sh.slots.get(i).getStack());
+                lastContainerSnapshot.add(sh.slots.get(i).getItem());
             }
 
             if (loadedPosContainerHandler != sh && !lastContainerSnapshot.stream().allMatch(ItemStack::isEmpty)) {
@@ -1352,33 +1350,33 @@ public class MapartHelper extends Module {
         }
     }
 
-    public static boolean handleClientInteractEntityHead(PlayerEntity player, Entity entity, Hand hand,
+    public static boolean handleClientInteractEntityHead(Player player, Entity entity, InteractionHand hand,
             boolean isInteractAt) {
         if (MapPlacementManager.isAutomatedInteraction())
             return false;
         MapartHelper module = get();
-        if (module == null || !module.isActive() || !(entity instanceof ItemFrameEntity ife))
+        if (module == null || !module.isActive() || !(entity instanceof ItemFrame ife))
             return false;
 
         if (module.selectorEnabled.get()) {
-            if (isInteractAt && hand == Hand.MAIN_HAND) {
-                MinecraftClient mc = MinecraftClient.getInstance();
-                MapFrameSelector.onCornerSelected(mc, ife, false, player != null && player.isSneaking());
+            if (isInteractAt && hand == InteractionHand.MAIN_HAND) {
+                Minecraft mc = Minecraft.getInstance();
+                MapFrameSelector.onCornerSelected(mc, ife, false, player != null && player.isShiftKeyDown());
             }
             return true;
         }
 
-        if (isInteractAt && hand == Hand.MAIN_HAND
+        if (isInteractAt && hand == InteractionHand.MAIN_HAND
                 && module.placementManager.validateBlueprintBeforeInteract(player, hand, ife, module)) {
             return true;
         }
 
-        if (module.disallowOffhandIframe.get() && hand != Hand.MAIN_HAND) {
+        if (module.disallowOffhandIframe.get() && hand != InteractionHand.MAIN_HAND) {
             if (player != null) {
                 long now = System.currentTimeMillis();
                 if (now - lastOffhandNotifyMs > 120L) {
                     lastOffhandNotifyMs = now;
-                    player.sendMessage(Text.literal("Cancelled offhand item in item frame"), true);
+                    MultiVersionCompat.displayClientMessage(player, Component.literal("Cancelled offhand item in item frame"), true);
                 }
             }
             return true;
@@ -1386,16 +1384,16 @@ public class MapartHelper extends Module {
         return false;
     }
 
-    public static boolean handleClientAttackEntityHead(PlayerEntity player, Entity target) {
+    public static boolean handleClientAttackEntityHead(Player player, Entity target) {
         if (MapPlacementManager.isAutomatedInteraction())
             return false;
         MapartHelper module = get();
         if (module == null || !module.isActive() || !module.selectorEnabled.get()
-                || !(target instanceof ItemFrameEntity ife)) {
+                || !(target instanceof ItemFrame ife)) {
             return false;
         }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        MapFrameSelector.onCornerSelected(mc, ife, true, player != null && player.isSneaking());
+        Minecraft mc = Minecraft.getInstance();
+        MapFrameSelector.onCornerSelected(mc, ife, true, player != null && player.isShiftKeyDown());
         return true;
     }
 
@@ -1409,7 +1407,7 @@ public class MapartHelper extends Module {
     private void onInteractEntity(InteractEntityEvent event) {
         if (mc.player == null)
             return;
-        if (placementManager.onInteractEntity(mc.player, event.hand, event.entity, this) == ActionResult.FAIL) {
+        if (placementManager.onInteractEntity(mc.player, event.hand, event.entity, this) == InteractionResult.FAIL) {
             event.cancel();
         }
     }
@@ -1423,10 +1421,10 @@ public class MapartHelper extends Module {
 
     @EventHandler
     private void onInteractBlock(InteractBlockEvent event) {
-        if (mc.world == null || mc.player == null || event.result == null)
+        if (mc.level == null || mc.player == null || event.result == null)
             return;
-        MapStateCacher.recordClickedBlock(mc.world, event.result.getBlockPos());
-        placementManager.onUseBlock(mc.player, mc.world, event.hand, event.result, this);
+        MapStateCacher.recordClickedBlock(mc.level, event.result.getBlockPos());
+        placementManager.onUseBlock(mc.player, mc.level, event.hand, event.result, this);
     }
 
     @EventHandler

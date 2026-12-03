@@ -1,13 +1,12 @@
 package com.Plumbiller.publicaddon.util.inv;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import meteordevelopment.meteorclient.utils.world.TickRate;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.network.packet.c2s.play.BundleItemSelectedC2SPacket;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundSelectBundleItemPacket;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
@@ -19,18 +18,12 @@ import java.util.function.Function;
 
 public final class ClickUtils {
     public enum ActionType {
-        CLICK(SlotActionType.PICKUP),
-        SHIFT_CLICK(SlotActionType.QUICK_MOVE),
-        HOTBAR_SWAP(SlotActionType.SWAP),
-        THROW(SlotActionType.THROW),
-        QUICK_CRAFT(SlotActionType.QUICK_CRAFT),
-        BUNDLE_SELECT(null);
-
-        public final SlotActionType slotActionType;
-
-        ActionType(SlotActionType slotActionType) {
-            this.slotActionType = slotActionType;
-        }
+        CLICK,
+        SHIFT_CLICK,
+        HOTBAR_SWAP,
+        THROW,
+        QUICK_CRAFT,
+        BUNDLE_SELECT
     }
 
     public record InvAction(int slot, int button, ActionType action) {
@@ -183,8 +176,8 @@ public final class ClickUtils {
 
     public static void executeClicks(Function<InvAction, Boolean> canProceed, Runnable onComplete,
             Queue<InvAction> clicks) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (!mc.isOnThread()) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!mc.isSameThread()) {
             mc.execute(() -> executeClicks(canProceed, onComplete, clicks));
             return;
         }
@@ -193,13 +186,13 @@ public final class ClickUtils {
                 onComplete.run();
             return;
         }
-        if (mc.player == null || mc.interactionManager == null || mc.getNetworkHandler() == null) {
+        if (mc.player == null || mc.gameMode == null || mc.getConnection() == null) {
             if (onComplete != null)
                 onComplete.run();
             return;
         }
         if (clickOpOngoing) {
-            mc.player.sendMessage(Text.literal("Click operation already in progress"), true);
+            MultiVersionCompat.displayClientMessage(mc.player, Component.literal("Click operation already in progress"), true);
             if (onComplete != null)
                 onComplete.run();
             return;
@@ -214,8 +207,8 @@ public final class ClickUtils {
             }
         }
 
-        ScreenHandler menu = mc.player.currentScreenHandler;
-        int syncId = menu.syncId;
+        AbstractContainerMenu menu = mc.player.containerMenu;
+        int syncId = menu.containerId;
 
         class ClickTask extends TimerTask {
             private Timer timer;
@@ -238,12 +231,12 @@ public final class ClickUtils {
             private void executeBatch() {
                 if (stopped)
                     return;
-                if (mc.player == null || mc.interactionManager == null || mc.getNetworkHandler() == null) {
+                if (mc.player == null || mc.gameMode == null || mc.getConnection() == null) {
                     stopTask();
                     return;
                 }
-                if (mc.player.currentScreenHandler != menu) {
-                    mc.player.sendMessage(Text.literal("Clicks cancelled: screen changed").withColor(0xFF5555), true);
+                if (mc.player.containerMenu != menu) {
+                    MultiVersionCompat.displayClientMessage(mc.player, Component.literal("Clicks cancelled: screen changed").withColor(0xFF5555), true);
                     stopTask();
                     return;
                 }
@@ -260,11 +253,11 @@ public final class ClickUtils {
                     try {
                         thisClickIsBotted = true;
                         if (click.action() == ActionType.BUNDLE_SELECT) {
-                            mc.getNetworkHandler()
-                                    .sendPacket(new BundleItemSelectedC2SPacket(click.slot(), click.button()));
+                            mc.getConnection()
+                                    .send(new ServerboundSelectBundleItemPacket(click.slot(), click.button()));
                         } else {
-                            mc.interactionManager.clickSlot(syncId, click.slot(), click.button(),
-                                    click.action().slotActionType, mc.player);
+                            MultiVersionCompat.clickSlot(mc, syncId, click.slot(), click.button(),
+                                    click.action(), mc.player);
                         }
                     } catch (Exception e) {
                         Main.LOG.error("ClickUtils failed", e);
@@ -275,7 +268,7 @@ public final class ClickUtils {
                 }
                 if (clicks.isEmpty()) {
                     if (estimatedMsLeft != Integer.MAX_VALUE) {
-                        mc.player.sendMessage(Text.literal("Clicks done!").withColor(0x55FF55), true);
+                        MultiVersionCompat.displayClientMessage(mc.player, Component.literal("Clicks done!").withColor(0x55FF55), true);
                     }
                     stopTask();
                     return;
@@ -287,8 +280,8 @@ public final class ClickUtils {
                             ++limitedClicks;
                     }
                     estimatedMsLeft = 1000 + calcRemainingTicks(limitedClicks) * (int) (tickDurationNanos / 1_000_000L);
-                    mc.player.sendMessage(
-                            Text.literal("Waiting for clicks (" + clicks.size() + ", ~"
+                    MultiVersionCompat.displayClientMessage(mc.player,
+                            Component.literal("Waiting for clicks (" + clicks.size() + ", ~"
                                     + InvUtils.formatDuration(estimatedMsLeft) + ")").withColor(0xF0C314),
                             true);
                 }

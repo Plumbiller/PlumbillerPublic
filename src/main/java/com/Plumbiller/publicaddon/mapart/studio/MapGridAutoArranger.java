@@ -2,8 +2,6 @@ package com.Plumbiller.publicaddon.mapart.studio;
 
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GridCell;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
-import net.minecraft.block.MapColor;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -12,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.world.level.material.MapColor;
 
 /**
  * Arranges selected StudioMapEntry items purely by pixel-edge continuity without relying on map names
@@ -44,7 +43,7 @@ public final class MapGridAutoArranger {
 
     static {
         for (int i = 4; i < 256; ++i) {
-            int argb = MapStudioRenderUtils.abgrToArgb(MapColor.getRenderColor(i));
+            int argb = MapStudioRenderUtils.abgrToArgb(MapColor.getColorFromPackedId(i));
             COLOR_ARGB[i] = argb;
             COLOR_R[i] = (argb >> 16) & 0xFF;
             COLOR_G[i] = (argb >> 8) & 0xFF;

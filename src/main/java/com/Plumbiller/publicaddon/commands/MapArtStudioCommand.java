@@ -1,23 +1,22 @@
 package com.Plumbiller.publicaddon.commands;
 
+import com.Plumbiller.publicaddon.compat.CompatCommand;
 import com.Plumbiller.publicaddon.ui.MapArtStudioScreen;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import meteordevelopment.meteorclient.commands.Command;
-import net.minecraft.command.CommandSource;
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 
 /**
  * Opens the custom MapArt Studio screen for browsing loaded/cached maps, managing groups,
  * arranging NxM layouts, and arming world placement blueprints.
  */
-public class MapArtStudioCommand extends Command {
+public class MapArtStudioCommand extends CompatCommand {
     public MapArtStudioCommand() {
         super("mapartstudio", "Opens the MapArt Studio screen.");
     }
 
     @Override
-    public void build(LiteralArgumentBuilder<CommandSource> builder) {
+    public void buildCompat(CompatLiteral builder) {
         builder.executes(ctx -> {
-            mc.send(() -> mc.setScreen(new MapArtStudioScreen()));
+            mc.schedule(() -> MultiVersionCompat.setScreen(mc, new MapArtStudioScreen()));
             return SINGLE_SUCCESS;
         });
     }

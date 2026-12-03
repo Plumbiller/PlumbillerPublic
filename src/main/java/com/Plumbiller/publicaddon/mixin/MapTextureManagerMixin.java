@@ -2,10 +2,10 @@ package com.Plumbiller.publicaddon.mixin;
 
 import com.Plumbiller.publicaddon.mapart.MapTagManager;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
-import net.minecraft.client.texture.MapTextureManager;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.item.map.MapState;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.resources.MapTextureManager;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,10 +19,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(MapTextureManager.class)
 public abstract class MapTextureManagerMixin {
     @Shadow
-    public abstract Identifier getTextureId(MapIdComponent id, MapState state);
+    public abstract Identifier prepareMapTexture(MapId id, MapItemSavedData state);
 
-    @Inject(method = "getTextureId(Lnet/minecraft/component/type/MapIdComponent;Lnet/minecraft/item/map/MapState;)Lnet/minecraft/util/Identifier;", at = @At("HEAD"), cancellable = true)
-    private void plumbiller$blurNsfwMapTexture(MapIdComponent id, MapState state,
+    @Inject(method = "prepareMapTexture(Lnet/minecraft/world/level/saveddata/maps/MapId;Lnet/minecraft/world/level/saveddata/maps/MapItemSavedData;)Lnet/minecraft/resources/Identifier;", at = @At("HEAD"), cancellable = true)
+    private void plumbiller$blurNsfwMapTexture(MapId id, MapItemSavedData state,
             CallbackInfoReturnable<Identifier> cir) {
         if (state == null || MapTagManager.isSyntheticBlur(state))
             return;
@@ -31,10 +31,10 @@ public abstract class MapTextureManagerMixin {
         if (!MapTagManager.isNsfw(state))
             return;
 
-        MapIdComponent blurredId = MapTagManager.getBlurredMapId(state);
-        MapState blurredState = MapTagManager.getBlurredMapState(state);
+        MapId blurredId = MapTagManager.getBlurredMapId(state);
+        MapItemSavedData blurredState = MapTagManager.getBlurredMapState(state);
         if (blurredId != null && blurredState != null) {
-            cir.setReturnValue(this.getTextureId(blurredId, blurredState));
+            cir.setReturnValue(this.prepareMapTexture(blurredId, blurredState));
         }
     }
 }

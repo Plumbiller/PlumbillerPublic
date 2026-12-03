@@ -1,6 +1,7 @@
 package com.Plumbiller.publicaddon.modules;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.RestrictedAreaManager;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.events.game.ReceiveMessageEvent;
@@ -17,11 +18,10 @@ import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
-import net.minecraft.client.network.ServerInfo;
-import net.minecraft.text.Text;
-import net.minecraft.text.MutableText;
-import net.minecraft.util.Formatting;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Queue;
@@ -299,7 +299,7 @@ public class RestrictedAreas extends Module {
                         return;
 
                     String currentDimension = com.Plumbiller.publicaddon.util.MultiVersionCompat
-                            .getEntityWorld(mc.player).getRegistryKey().getValue().toString();
+                            .getEntityWorld(mc.player).dimension().identifier().toString();
                     for (var area : serverData.get().getRestrictedAreas()) {
                         var coords = area.getCoordinates();
                         if (!coords.getDimension().equals(currentDimension))
@@ -325,21 +325,21 @@ public class RestrictedAreas extends Module {
                             pendingAcceptCommand = acceptCmd + " " + playerName;
                             pendingAcceptTime = System.currentTimeMillis();
 
-                            MutableText playerText = Text.literal(playerName).formatted(Formatting.AQUA);
-                            MutableText areaText = Text.literal(area.getName()).formatted(Formatting.GOLD);
+                            MutableComponent playerText = Component.literal(playerName).withStyle(ChatFormatting.AQUA);
+                            MutableComponent areaText = Component.literal(area.getName()).withStyle(ChatFormatting.GOLD);
 
-                            MutableText messageText = Text.literal("");
+                            MutableComponent messageText = Component.literal("");
                             messageText.append(playerText);
-                            messageText.append(Text.literal(" is allowed in "));
+                            messageText.append(Component.literal(" is allowed in "));
                             messageText.append(areaText);
-                            messageText.append(Text.literal(". Teleport request will be "));
-                            messageText.append(Text.literal("automatically accepted").formatted(Formatting.GREEN,
-                                    Formatting.BOLD));
-                            messageText.append(Text.literal(" in 10 seconds. Run "));
-                            messageText.append(Text.literal(".ra cancel").formatted(Formatting.RED, Formatting.BOLD));
-                            messageText.append(Text.literal(" to cancel it."));
+                            messageText.append(Component.literal(". Teleport request will be "));
+                            messageText.append(Component.literal("automatically accepted").withStyle(ChatFormatting.GREEN,
+                                    ChatFormatting.BOLD));
+                            messageText.append(Component.literal(" in 10 seconds. Run "));
+                            messageText.append(Component.literal(".ra cancel").withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
+                            messageText.append(Component.literal(" to cancel it."));
 
-                            mc.player.sendMessage(messageText, false);
+                            MultiVersionCompat.displayClientMessage(mc.player, messageText, false);
                             return;
                         }
                     }
@@ -378,7 +378,7 @@ public class RestrictedAreas extends Module {
                         return;
 
                     String currentDimension = com.Plumbiller.publicaddon.util.MultiVersionCompat
-                            .getEntityWorld(mc.player).getRegistryKey().getValue().toString();
+                            .getEntityWorld(mc.player).dimension().identifier().toString();
                     for (var area : serverData.get().getRestrictedAreas()) {
                         var coords = area.getCoordinates();
                         if (!coords.getDimension().equals(currentDimension))
@@ -424,7 +424,7 @@ public class RestrictedAreas extends Module {
             return;
 
         String currentDimension = com.Plumbiller.publicaddon.util.MultiVersionCompat.getEntityWorld(mc.player)
-                .getRegistryKey().getValue().toString();
+                .dimension().identifier().toString();
         double playerX = mc.player.getX();
         double playerY = mc.player.getY();
         double playerZ = mc.player.getZ();
@@ -504,7 +504,7 @@ public class RestrictedAreas extends Module {
         if (command.startsWith("/")) {
             command = command.substring(1);
         }
-        mc.player.networkHandler.sendChatCommand(command);
+        mc.player.connection.sendCommand(command);
     }
 
     private void queueCommand(String command) {
@@ -524,7 +524,7 @@ public class RestrictedAreas extends Module {
 
     @EventHandler
     private void onRender(Render3DEvent event) {
-        if (mc.player == null || mc.world == null)
+        if (mc.player == null || mc.level == null)
             return;
 
         String serverIp = getServerIp();
@@ -536,7 +536,7 @@ public class RestrictedAreas extends Module {
             return;
 
         String currentDimension = com.Plumbiller.publicaddon.util.MultiVersionCompat.getEntityWorld(mc.player)
-                .getRegistryKey().getValue().toString();
+                .dimension().identifier().toString();
 
         for (var area : serverData.get().getRestrictedAreas()) {
             var coords = area.getCoordinates();
@@ -564,11 +564,10 @@ public class RestrictedAreas extends Module {
 
             if (isInside != wasInside) {
                 if (showTitle.get()) {
-                    mc.inGameHud.setTitleTicks(5, 20, 5);
                     if (isInside) {
-                        mc.inGameHud.setTitle(Text.literal(area.getName()).formatted(Formatting.GOLD));
+                        MultiVersionCompat.showTitle(mc, Component.literal(area.getName()).withStyle(ChatFormatting.GOLD), null, 5, 20, 5);
                     } else {
-                        mc.inGameHud.setTitle(Text.literal("Wilderness").formatted(Formatting.DARK_GREEN));
+                        MultiVersionCompat.showTitle(mc, Component.literal("Wilderness").withStyle(ChatFormatting.DARK_GREEN), null, 5, 20, 5);
                     }
                 }
 
@@ -692,13 +691,13 @@ public class RestrictedAreas extends Module {
     }
 
     private String getServerIp() {
-        if (mc.isIntegratedServerRunning()) {
+        if (mc.hasSingleplayerServer()) {
             return "singleplayer";
         }
 
-        ServerInfo serverInfo = mc.getCurrentServerEntry();
+        ServerData serverInfo = mc.getCurrentServer();
         if (serverInfo != null) {
-            return serverInfo.address;
+            return serverInfo.ip;
         }
 
         return null;

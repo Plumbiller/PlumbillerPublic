@@ -4,30 +4,6 @@ import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ingame.AnvilScreen;
-import net.minecraft.client.gui.screen.ingame.CartographyTableScreen;
-import net.minecraft.client.gui.screen.ingame.CraftingScreen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.BundleContentsComponent;
-import net.minecraft.component.type.ContainerComponent;
-import net.minecraft.entity.decoration.ItemFrameEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.item.map.MapState;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -39,6 +15,28 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.AnvilScreen;
+import net.minecraft.client.gui.screens.inventory.CartographyTableScreen;
+import net.minecraft.client.gui.screens.inventory.CraftingScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import net.minecraft.world.phys.Vec3;
 
 public final class MapStateTracker {
     public enum FrameHighlight {
@@ -52,7 +50,7 @@ public final class MapStateTracker {
     private record Xyzd(int x, int y, int z, int d, int w) {
     }
 
-    private record ScannedFrame(ItemStack stack, MapIdComponent mapId, MapState state, boolean tracked, UUID colorsId) {
+    private record ScannedFrame(ItemStack stack, MapId mapId, MapItemSavedData state, boolean tracked, UUID colorsId) {
     }
 
     private static final HashSet<String> seenMapNames = new HashSet<>();
@@ -63,7 +61,7 @@ public final class MapStateTracker {
     private static final HashSet<UUID> nestedInventoryMapGroup = new HashSet<>();
     private static volatile ItemStack currentlyBeingPlacedIntoItemFrame;
     private static UUID currentlyBeingPlacedColorsId;
-    private static ItemFrameEntity currentlyBeingPlacedTarget;
+    private static ItemFrame currentlyBeingPlacedTarget;
     private static int slotUsedForCurrentlyBeingPlacedItem;
     private static int placementWaitTicks;
     private static int mapsInInvHash;
@@ -73,18 +71,18 @@ public final class MapStateTracker {
     private static int mapsInContainerRevision;
     private static int lastContainerStateHash = -1;
     private static int lastContainerSlotHash;
-    private static ScreenHandler lastContainerMenu;
+    private static AbstractContainerMenu lastContainerMenu;
     private static boolean hasNestedContainerMaps;
     private static final List<ItemStack> containerMapItems = new ArrayList<>();
-    private static MutableText customContainerTitle;
+    private static MutableComponent customContainerTitle;
 
     private static final HashMap<Xyzd, UUID> hangLocsReverse = new HashMap<>();
     private static final HashMap<UUID, HashSet<Xyzd>> iFrameMapGroup = new HashMap<>();
     private static final Int2ObjectOpenHashMap<ScannedFrame> scannedFrames = new Int2ObjectOpenHashMap<>();
     private static final HashMap<Integer, FrameHighlight> highlightedIFrames = new HashMap<>();
     private static final HashMap<Integer, Boolean> hasLabelCache = new HashMap<>();
-    private static final HashMap<Integer, Text> displayNameCache = new HashMap<>();
-    private static ClientWorld lastFrameWorld;
+    private static final HashMap<Integer, Component> displayNameCache = new HashMap<>();
+    private static ClientLevel lastFrameWorld;
     private static int lastFrameGroupInvHash;
     private static int numLoadedIfes;
 
@@ -103,12 +101,12 @@ public final class MapStateTracker {
     public static void collectSeenMapNames(ItemStack stack) {
         if (stack == null || stack.isEmpty())
             return;
-        if (stack.isOf(Items.FILLED_MAP)) {
-            Text name = stack.get(DataComponentTypes.CUSTOM_NAME);
+        if (stack.is(Items.FILLED_MAP)) {
+            Component name = stack.get(DataComponents.CUSTOM_NAME);
             if (name != null) {
                 String nameStr = name.getString();
                 addSeenMapName(nameStr);
-                MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
+                MapId mapId = stack.get(DataComponents.MAP_ID);
                 if (mapId != null && nameStr != null && !nameStr.isEmpty()) {
                     synchronized (observedNamesByMapId) {
                         observedNamesByMapId.put(mapId.id(), nameStr);
@@ -116,31 +114,31 @@ public final class MapStateTracker {
                 }
             }
         } else {
-            BundleContentsComponent bundle = stack.get(DataComponentTypes.BUNDLE_CONTENTS);
+            BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
             if (bundle != null) {
                 InvUtils.getAllNestedItems(InvUtils.bundleItems(bundle))
                         .forEach(MapStateTracker::collectSeenMapNames);
             } else {
-                ContainerComponent container = stack.get(DataComponentTypes.CONTAINER);
+                ItemContainerContents container = stack.get(DataComponents.CONTAINER);
                 if (container != null) {
-                    InvUtils.getAllNestedItems(container.streamNonEmpty())
+                    InvUtils.getAllNestedItems(InvUtils.containerNonEmptyItems(container))
                             .forEach(MapStateTracker::collectSeenMapNames);
                 }
             }
         }
     }
 
-    public static void recordObservedMap(ItemStack stack, MapState state) {
-        if (stack == null || stack.isEmpty() || !stack.isOf(Items.FILLED_MAP))
+    public static void recordObservedMap(ItemStack stack, MapItemSavedData state) {
+        if (stack == null || stack.isEmpty() || !stack.is(Items.FILLED_MAP))
             return;
-        Text name = stack.get(DataComponentTypes.CUSTOM_NAME);
+        Component name = stack.get(DataComponents.CUSTOM_NAME);
         if (name == null)
             return;
         String nameStr = name.getString();
         if (nameStr == null || nameStr.isEmpty())
             return;
         addSeenMapName(nameStr);
-        MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
+        MapId mapId = stack.get(DataComponents.MAP_ID);
         if (mapId != null) {
             synchronized (observedNamesByMapId) {
                 observedNamesByMapId.put(mapId.id(), nameStr);
@@ -251,11 +249,11 @@ public final class MapStateTracker {
         return colorsId != null && inContainerAndInInv.contains(colorsId);
     }
 
-    public static MutableText getCustomContainerTitle() {
+    public static MutableComponent getCustomContainerTitle() {
         return customContainerTitle;
     }
 
-    public static boolean isCensored(MapState state) {
+    public static boolean isCensored(MapItemSavedData state) {
         if (!MapStateCacher.hasCacheMarker(state))
             return false;
         UUID colorsId = MapGroupUtils.getIdForMapState(state);
@@ -266,11 +264,11 @@ public final class MapStateTracker {
         return currentlyBeingPlacedIntoItemFrame != null;
     }
 
-    public static void setCurrentlyBeingPlacedMapArt(ItemStack stack, int slot, ItemFrameEntity target) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.world == null)
+    public static void setCurrentlyBeingPlacedMapArt(ItemStack stack, int slot, ItemFrame target) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null)
             return;
-        MapState state = FilledMapItem.getMapState(stack, mc.world);
+        MapItemSavedData state = MapItem.getSavedData(stack, mc.level);
         currentlyBeingPlacedColorsId = state == null ? null : MapGroupUtils.getIdForMapState(state);
         currentlyBeingPlacedIntoItemFrame = stack.copy();
         currentlyBeingPlacedTarget = target;
@@ -278,13 +276,13 @@ public final class MapStateTracker {
         placementWaitTicks = 0;
     }
 
-    private static boolean isPlacingMap(ItemStack stack, World world) {
+    private static boolean isPlacingMap(ItemStack stack, Level world) {
         if (currentlyBeingPlacedIntoItemFrame == null)
             return false;
-        MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
-        if (mapId != null && mapId.equals(currentlyBeingPlacedIntoItemFrame.get(DataComponentTypes.MAP_ID)))
+        MapId mapId = stack.get(DataComponents.MAP_ID);
+        if (mapId != null && mapId.equals(currentlyBeingPlacedIntoItemFrame.get(DataComponents.MAP_ID)))
             return true;
-        MapState state = FilledMapItem.getMapState(stack, world);
+        MapItemSavedData state = MapItem.getSavedData(stack, world);
         return state != null && Objects.equals(MapGroupUtils.getIdForMapState(state), currentlyBeingPlacedColorsId);
     }
 
@@ -316,11 +314,11 @@ public final class MapStateTracker {
         hasLabelCache.put(entityId, val);
     }
 
-    public static Text getCachedDisplayName(int entityId) {
+    public static Component getCachedDisplayName(int entityId) {
         return displayNameCache.get(entityId);
     }
 
-    public static void putCachedDisplayName(int entityId, Text text) {
+    public static void putCachedDisplayName(int entityId, Component text) {
         displayNameCache.put(entityId, text);
     }
 
@@ -332,69 +330,69 @@ public final class MapStateTracker {
         lastContainerStateHash = -1;
     }
 
-    public static void tickInventory(MinecraftClient mc, boolean includeBundlesInInv) {
-        PlayerEntity player = mc.player;
-        if (player == null || mc.world == null || !player.isAlive()) {
+    public static void tickInventory(Minecraft mc, boolean includeBundlesInInv) {
+        Player player = mc.player;
+        if (player == null || mc.level == null || !player.isAlive()) {
             currentlyBeingPlacedIntoItemFrame = null;
             return;
         }
 
-        MapState heldState = FilledMapItem.getMapState(player.getMainHandStack(), mc.world);
+        MapItemSavedData heldState = MapItem.getSavedData(player.getMainHandItem(), mc.level);
         if (heldState != null && !heldState.locked) {
             MapGroupUtils.getIdForMapState(heldState, true);
         }
 
         if (currentlyBeingPlacedIntoItemFrame != null) {
-            ItemStack slotStack = player.getInventory().getStack(slotUsedForCurrentlyBeingPlacedItem);
+            ItemStack slotStack = player.getInventory().getItem(slotUsedForCurrentlyBeingPlacedItem);
             if (++placementWaitTicks > 60
                     || slotStack.getCount() != currentlyBeingPlacedIntoItemFrame.getCount()
-                    || !isPlacingMap(slotStack, mc.world)) {
+                    || !isPlacingMap(slotStack, mc.level)) {
                 currentlyBeingPlacedIntoItemFrame = null;
             }
         }
 
         inventoryMapGroup.clear();
         nestedInventoryMapGroup.clear();
-        ScreenHandler sh = player.currentScreenHandler;
+        AbstractContainerMenu sh = player.containerMenu;
         int placingSlot = currentlyBeingPlacedIntoItemFrame != null
                 && currentlyBeingPlacedIntoItemFrame.getCount() == 1
-                && !player.getAbilities().creativeMode
+                && !player.getAbilities().instabuild
                 && currentlyBeingPlacedTarget != null
-                && isPlacingMap(currentlyBeingPlacedTarget.getHeldItemStack(), mc.world)
+                && isPlacingMap(currentlyBeingPlacedTarget.getItem(), mc.level)
                         ? slotUsedForCurrentlyBeingPlacedItem
                         : -1;
 
         for (int i = 0; i < 41; ++i) {
             if (i == placingSlot)
                 continue;
-            ItemStack stack = player.getInventory().getStack(i);
-            addInvStackIds(stack, mc.world, includeBundlesInInv);
+            ItemStack stack = player.getInventory().getItem(i);
+            addInvStackIds(stack, mc.level, includeBundlesInInv);
             collectSeenMapNames(stack);
         }
         if (sh != null) {
-            addInvStackIds(sh.getCursorStack(), mc.world, includeBundlesInInv);
+            addInvStackIds(sh.getCarried(), mc.level, includeBundlesInInv);
         }
 
-        int syncId = sh == null ? 0 : sh.syncId;
+        int syncId = sh == null ? 0 : sh.containerId;
         mapsInInvHash = syncId + inventoryMapGroup.hashCode() + nestedInventoryMapGroup.hashCode();
     }
 
-    private static void addInvStackIds(ItemStack stack, ClientWorld world, boolean includeBundles) {
+    private static void addInvStackIds(ItemStack stack, ClientLevel world, boolean includeBundles) {
         if (stack == null || stack.isEmpty())
             return;
-        if (stack.isOf(Items.FILLED_MAP)) {
-            MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
+        if (stack.is(Items.FILLED_MAP)) {
+            MapId mapId = stack.get(DataComponents.MAP_ID);
             if (mapId == null)
                 return;
-            MapState state = world.getMapState(mapId);
+            MapItemSavedData state = world.getMapData(mapId);
             if (state == null && MapStateCacher.loadMapStateByName(stack, world)) {
-                state = world.getMapState(mapId);
+                state = world.getMapData(mapId);
             }
             if (state != null) {
                 MapGroupUtils.markMapAvailable(mapId.id());
                 MapGroupUtils.markIfCensored(mapId.id(), state);
                 recordObservedMap(stack, state);
-                if (stack.get(DataComponentTypes.CUSTOM_NAME) != null) {
+                if (stack.get(DataComponents.CUSTOM_NAME) != null) {
                     MapStateCacher.addMapStateByName(stack, state);
                 }
                 UUID id = MapGroupUtils.getIdForMapState(state);
@@ -409,18 +407,18 @@ public final class MapStateTracker {
                 ? InvUtils.getAllNestedItems(stack)
                 : InvUtils.getAllNestedItemsExcludingBundles(stack);
         nested.forEach(s -> {
-            if (!s.isOf(Items.FILLED_MAP))
+            if (!s.is(Items.FILLED_MAP))
                 return;
-            MapIdComponent id = s.get(DataComponentTypes.MAP_ID);
+            MapId id = s.get(DataComponents.MAP_ID);
             if (id == null)
                 return;
-            MapState state = world.getMapState(id);
+            MapItemSavedData state = world.getMapData(id);
             if (state == null && MapStateCacher.loadMapStateByName(s, world)) {
-                state = world.getMapState(id);
+                state = world.getMapData(id);
             }
             if (state != null) {
                 recordObservedMap(s, state);
-                if (s.get(DataComponentTypes.CUSTOM_NAME) != null) {
+                if (s.get(DataComponents.CUSTOM_NAME) != null) {
                     MapStateCacher.addMapStateByName(s, state);
                 }
                 UUID colorsId = MapGroupUtils.getIdForMapState(state);
@@ -433,32 +431,32 @@ public final class MapStateTracker {
     private static void collectContainerMaps(ItemStack stack, boolean nested) {
         if (stack == null || stack.isEmpty())
             return;
-        BundleContentsComponent bundle = stack.get(DataComponentTypes.BUNDLE_CONTENTS);
+        BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
         if (bundle != null) {
-            for (ItemStack item : bundle.iterate())
+            for (ItemStack item : MultiVersionCompat.bundleItemsList(bundle))
                 collectContainerMaps(item, true);
             return;
         }
-        ContainerComponent container = stack.get(DataComponentTypes.CONTAINER);
+        ItemContainerContents container = stack.get(DataComponents.CONTAINER);
         if (container != null) {
-            for (ItemStack item : container.iterateNonEmpty())
+            for (ItemStack item : InvUtils.containerNonEmptyItems(container).toList())
                 collectContainerMaps(item, true);
             return;
         }
-        if (stack.get(DataComponentTypes.MAP_ID) != null) {
+        if (stack.get(DataComponents.MAP_ID) != null) {
             hasNestedContainerMaps |= nested;
             containerMapItems.add(stack);
             collectSeenMapNames(stack);
         }
     }
 
-    public static void tickContainer(MinecraftClient mc, boolean highlightContainerTitle, boolean highlightTooltip,
+    public static void tickContainer(Minecraft mc, boolean highlightContainerTitle, boolean highlightTooltip,
             boolean skipNullMaps, boolean skipVoidMaps, boolean skipMonoColorMaps,
             int colorInInv, int colorNotInGroup, int colorCensored, int colorFromCache,
             int colorUnlocked, int colorUnloaded, int colorInIframe, int colorMultiContainer, int colorUnnamed) {
-        if (mc.player == null || mc.world == null || !mc.player.isAlive()
-                || !(mc.currentScreen instanceof HandledScreen<?> hs)
-                || hs.getScreenHandler().syncId == 0
+        if (mc.player == null || mc.level == null || !mc.player.isAlive()
+                || !(MultiVersionCompat.getScreen(mc) instanceof AbstractContainerScreen<?> hs)
+                || hs.getMenu().containerId == 0
                 || hs instanceof AnvilScreen
                 || hs instanceof CraftingScreen
                 || hs instanceof CartographyTableScreen) {
@@ -476,18 +474,18 @@ public final class MapStateTracker {
         boolean hadNested = hasNestedContainerMaps;
         containerMapItems.clear();
         hasNestedContainerMaps = false;
-        List<net.minecraft.screen.slot.Slot> slots = hs.getScreenHandler().slots;
+        List<net.minecraft.world.inventory.Slot> slots = hs.getMenu().slots;
         for (int i = 0; i < slots.size() - 36; ++i) {
-            collectContainerMaps(slots.get(i).getStack(), false);
+            collectContainerMaps(slots.get(i).getItem(), false);
         }
 
         int containerHash = hasNestedContainerMaps ? 0 : containerMapItems.hashCode();
-        if (hasNestedContainerMaps || hadNested || lastContainerMenu != hs.getScreenHandler()
+        if (hasNestedContainerMaps || hadNested || lastContainerMenu != hs.getMenu()
                 || lastContainerSlotHash != containerHash) {
             ++mapsInContainerRevision;
         }
         lastContainerSlotHash = containerHash;
-        lastContainerMenu = hs.getScreenHandler();
+        lastContainerMenu = hs.getMenu();
 
         if (!highlightContainerTitle && !highlightTooltip)
             return;
@@ -505,20 +503,20 @@ public final class MapStateTracker {
             return;
 
         for (ItemStack s : containerMapItems) {
-            MapState st = FilledMapItem.getMapState(s, mc.world);
-            if (st == null && MapStateCacher.loadMapStateByName(s, mc.world)) {
-                st = FilledMapItem.getMapState(s, mc.world);
+            MapItemSavedData st = MapItem.getSavedData(s, mc.level);
+            if (st == null && MapStateCacher.loadMapStateByName(s, mc.level)) {
+                st = MapItem.getSavedData(s, mc.level);
             }
             if (st != null && !MapStateCacher.hasCacheMarker(st)) {
                 recordObservedMap(s, st);
-                if (s.get(DataComponentTypes.CUSTOM_NAME) != null) {
+                if (s.get(DataComponents.CUSTOM_NAME) != null) {
                     MapStateCacher.addMapStateByName(s, st);
                 }
             }
         }
 
-        List<MapState> states = containerMapItems.stream()
-                .map(i -> FilledMapItem.getMapState(i.get(DataComponentTypes.MAP_ID), mc.world))
+        List<MapItemSavedData> states = containerMapItems.stream()
+                .map(i -> MapItem.getSavedData(i.get(DataComponents.MAP_ID), mc.level))
                 .filter(Objects::nonNull)
                 .toList();
 
@@ -550,8 +548,8 @@ public final class MapStateTracker {
                 asterisks.add(colorUnlocked);
             long confirmedNullSkipped = !skipNullMaps ? 0
                     : containerMapItems.stream()
-                            .filter(stack -> stack.get(DataComponentTypes.MAP_ID) != null
-                                    && MapGroupUtils.isConfirmedNull(stack.get(DataComponentTypes.MAP_ID).id()))
+                            .filter(stack -> stack.get(DataComponents.MAP_ID) != null
+                                    && MapGroupUtils.isConfirmedNull(stack.get(DataComponents.MAP_ID).id()))
                             .count();
             if (containerMapItems.size() > states.size() + confirmedNullSkipped) {
                 asterisks.add(colorUnloaded);
@@ -560,26 +558,26 @@ public final class MapStateTracker {
             }
             if (!duplicatesInContainer.isEmpty())
                 asterisks.add(colorMultiContainer);
-            if (containerMapItems.stream().anyMatch(i -> i.get(DataComponentTypes.CUSTOM_NAME) == null))
+            if (containerMapItems.stream().anyMatch(i -> i.get(DataComponents.CUSTOM_NAME) == null))
                 asterisks.add(colorUnnamed);
 
             if (!asterisks.isEmpty()) {
                 customContainerTitle = hs.getTitle().copy();
                 asterisks.stream().distinct()
                         .forEach(color -> customContainerTitle
-                                .append(Text.literal("*").withColor(color).formatted(Formatting.BOLD)));
+                                .append(Component.literal("*").withColor(color).withStyle(ChatFormatting.BOLD)));
             }
         }
     }
 
-    public static void tickItemFrames(MinecraftClient mc, int trackingDist, boolean notifyNewMaps,
+    public static void tickItemFrames(Minecraft mc, int trackingDist, boolean notifyNewMaps,
             int notInGroupColor) {
-        if (mc.world == null || mc.player == null) {
+        if (mc.level == null || mc.player == null) {
             lastFrameWorld = null;
             return;
         }
-        if (mc.world != lastFrameWorld) {
-            lastFrameWorld = mc.world;
+        if (mc.level != lastFrameWorld) {
+            lastFrameWorld = mc.level;
             hangLocsReverse.clear();
             iFrameMapGroup.clear();
             highlightedIFrames.clear();
@@ -588,18 +586,18 @@ public final class MapStateTracker {
             scannedFrames.clear();
         }
 
-        List<ItemFrameEntity> ifes = mc.world.getEntitiesByClass(
-                ItemFrameEntity.class, mc.player.getBoundingBox().expand(200, 200, 200), e -> true);
+        List<ItemFrame> ifes = mc.level.getEntitiesOfClass(
+                ItemFrame.class, mc.player.getBoundingBox().inflate(200, 200, 200), e -> true);
 
         double trackingDistSq = (double) trackingDist * trackingDist;
-        Vec3d playerPos = new Vec3d(mc.player.getX(), mc.player.getY(), mc.player.getZ());
+        Vec3 playerPos = new Vec3(mc.player.getX(), mc.player.getY(), mc.player.getZ());
         boolean anyMapGroupUpdate = false;
 
         if (trackingDistSq > 0 && (ifes.size() != numLoadedIfes || trackingDist < 6)) {
             for (var it = iFrameMapGroup.entrySet().iterator(); it.hasNext();) {
                 var e = it.next();
                 anyMapGroupUpdate |= e.getValue()
-                        .removeIf(xyzd -> mc.player.squaredDistanceTo(xyzd.x, xyzd.y, xyzd.z) > trackingDistSq);
+                        .removeIf(xyzd -> mc.player.distanceToSqr(xyzd.x, xyzd.y, xyzd.z) > trackingDistSq);
                 if (e.getValue().isEmpty())
                     it.remove();
             }
@@ -611,19 +609,19 @@ public final class MapStateTracker {
             scannedFrames.keySet().retainAll(loaded);
         }
 
-        for (ItemFrameEntity ife : ifes) {
-            ItemStack stack = ife.getHeldItemStack();
+        for (ItemFrame ife : ifes) {
+            ItemStack stack = ife.getItem();
             if (stack != null && !stack.isEmpty())
                 collectSeenMapNames(stack);
             ScannedFrame last = scannedFrames.get(ife.getId());
-            MapIdComponent mapId = last != null && last.stack == stack ? last.mapId
-                    : (stack == null ? null : stack.get(DataComponentTypes.MAP_ID));
-            MapState state = mapId == null ? null : mc.world.getMapState(mapId);
-            if (state == null && stack != null && stack.isOf(Items.FILLED_MAP)
-                    && MapStateCacher.loadMapStateByName(stack, mc.world)) {
-                state = mc.world.getMapState(mapId);
+            MapId mapId = last != null && last.stack == stack ? last.mapId
+                    : (stack == null ? null : stack.get(DataComponents.MAP_ID));
+            MapItemSavedData state = mapId == null ? null : mc.level.getMapData(mapId);
+            if (state == null && stack != null && stack.is(Items.FILLED_MAP)
+                    && MapStateCacher.loadMapStateByName(stack, mc.level)) {
+                state = mc.level.getMapData(mapId);
             }
-            boolean tracked = trackingDistSq == 0 || playerPos.squaredDistanceTo(
+            boolean tracked = trackingDistSq == 0 || playerPos.distanceToSqr(
                     ife.getBlockX(), ife.getBlockY(), ife.getBlockZ()) <= trackingDistSq;
 
             if (last != null && last.stack == stack && last.state == state && last.tracked == tracked
@@ -637,7 +635,7 @@ public final class MapStateTracker {
                     MapGroupUtils.markMapAvailable(mapId.id());
                     MapGroupUtils.markIfCensored(mapId.id(), state);
                     recordObservedMap(stack, state);
-                    if (stack.get(DataComponentTypes.CUSTOM_NAME) != null) {
+                    if (stack.get(DataComponents.CUSTOM_NAME) != null) {
                         MapStateCacher.addMapStateByName(stack, state);
                     }
                 }
@@ -645,7 +643,7 @@ public final class MapStateTracker {
             UUID colorsId = state == null ? null : MapGroupUtils.getIdForMapState(state);
             scannedFrames.put(ife.getId(), new ScannedFrame(stack, mapId, state, tracked, colorsId));
             Xyzd xyzd = new Xyzd(ife.getBlockX(), ife.getBlockY(), ife.getBlockZ(),
-                    ife.getHorizontalFacing().ordinal(), mc.world.hashCode());
+                    ife.getDirection().ordinal(), mc.level.hashCode());
             UUID oldColorsId = colorsId != null ? hangLocsReverse.put(xyzd, colorsId) : hangLocsReverse.remove(xyzd);
             if (colorsId != null && tracked) {
                 anyMapGroupUpdate |= iFrameMapGroup.computeIfAbsent(colorsId, k -> new HashSet<>()).add(xyzd);
@@ -668,14 +666,14 @@ public final class MapStateTracker {
         numLoadedIfes = ifes.size();
 
         boolean anyHighlightUpdate = false;
-        for (ItemFrameEntity ife : ifes) {
+        for (ItemFrame ife : ifes) {
             Xyzd xyzd = new Xyzd(ife.getBlockX(), ife.getBlockY(), ife.getBlockZ(),
-                    ife.getHorizontalFacing().ordinal(), mc.world.hashCode());
+                    ife.getDirection().ordinal(), mc.level.hashCode());
             UUID colorsId = hangLocsReverse.get(xyzd);
             if (colorsId == null)
                 continue;
-            ItemStack stack = ife.getHeldItemStack();
-            MapState state = FilledMapItem.getMapState(stack, mc.world);
+            ItemStack stack = ife.getItem();
+            MapItemSavedData state = MapItem.getSavedData(stack, mc.level);
             if (state == null)
                 continue;
 
@@ -691,7 +689,7 @@ public final class MapStateTracker {
                 highlight = FrameHighlight.CENSORED;
             } else if (isHungMultiplePlaces(colorsId)) {
                 highlight = FrameHighlight.MULTI_HUNG;
-            } else if (!state.locked || stack.get(DataComponentTypes.CUSTOM_NAME) == null) {
+            } else if (!state.locked || stack.get(DataComponents.CUSTOM_NAME) == null) {
                 highlight = FrameHighlight.UNLOCKED_OR_UNNAMED;
             } else {
                 anyHighlightUpdate |= (highlightedIFrames.remove(ife.getId()) != null);
@@ -706,7 +704,7 @@ public final class MapStateTracker {
         }
     }
 
-    private static void notifyNewMap(MinecraftClient mc, ItemFrameEntity ife, UUID colorsId, int color) {
+    private static void notifyNewMap(Minecraft mc, ItemFrame ife, UUID colorsId, int color) {
         if (mc.player == null)
             return;
         if (ife.getId() != lastNewMapIfeId && colorsId.getMostSignificantBits() == lastNewMapColorsId)
@@ -714,27 +712,27 @@ public final class MapStateTracker {
         if (System.currentTimeMillis() - lastNewMapNotify < 5000L)
             return;
 
-        boolean isFar = ife.getBlockPos().getSquaredDistance(0, 0, 0) > 20_000.0 * 20_000.0;
+        boolean isFar = ife.blockPosition().distToLowCornerSqr(0, 0, 0) > 20_000.0 * 20_000.0;
         int x = ife.getBlockX();
         int y = ife.getBlockY();
         int z = ife.getBlockZ();
         String pos = (isFar ? ".." + Math.abs(x % 1000) : x) + " " + y + " "
                 + (isFar ? ".." + Math.abs(z % 1000) : z);
 
-        mc.player.sendMessage(Text.literal("New mapart: " + pos).withColor(color), true);
+        MultiVersionCompat.displayClientMessage(mc.player, Component.literal("New mapart: " + pos).withColor(color), true);
         if (colorsId.getMostSignificantBits() != lastNewMapColorsId) {
-            String itemName = ife.getHeldItemStack().getName().getString();
-            MutableText msg = Text.literal("New mapart: " + pos + " (" + itemName + ") \u2398 ").withColor(color);
+            String itemName = ife.getItem().getHoverName().getString();
+            MutableComponent msg = Component.literal("New mapart: " + pos + " (" + itemName + ") \u2398 ").withColor(color);
             var click = MultiVersionCompat.copyToClipboard(x + " " + y + " " + z);
-            var hover = MultiVersionCompat.showText(Text.literal("Click to copy coordinates: " + x + " " + y + " " + z));
-            msg = msg.styled(s -> {
+            var hover = MultiVersionCompat.showText(Component.literal("Click to copy coordinates: " + x + " " + y + " " + z));
+            msg = msg.withStyle(s -> {
                 if (click != null)
                     s = s.withClickEvent(click);
                 if (hover != null)
                     s = s.withHoverEvent(hover);
                 return s;
             });
-            mc.player.sendMessage(msg, false);
+            MultiVersionCompat.displayClientMessage(mc.player, msg, false);
         }
         lastNewMapNotify = System.currentTimeMillis();
         lastNewMapColorsId = colorsId.getMostSignificantBits();

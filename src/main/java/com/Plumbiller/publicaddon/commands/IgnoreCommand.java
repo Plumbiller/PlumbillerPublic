@@ -1,12 +1,10 @@
 package com.Plumbiller.publicaddon.commands;
 
+import com.Plumbiller.publicaddon.compat.CompatCommand;
 import com.Plumbiller.publicaddon.util.FileManager;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import meteordevelopment.meteorclient.commands.Command;
-import net.minecraft.command.CommandSource;
-
+import net.minecraft.commands.SharedSuggestionProvider;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
@@ -18,18 +16,18 @@ import java.nio.charset.StandardCharsets;
 import java.util.Random;
 import java.util.stream.Collectors;
 
-public class IgnoreCommand extends Command {
+public class IgnoreCommand extends CompatCommand {
     public IgnoreCommand() {
         super("ignore", "Adds a player to the ignore list.");
     }
 
     @Override
-    public void build(LiteralArgumentBuilder<CommandSource> builder) {
-        builder.then(literal("add")
-                .then(argument("player", StringArgumentType.greedyString())
+    public void buildCompat(CompatLiteral builder) {
+        builder.then(compatLiteral("add")
+                .then(compatArgument("player", StringArgumentType.greedyString())
                         .suggests((context, suggestionsBuilder) -> {
-                            if (mc.getNetworkHandler() != null) {
-                                return CommandSource.suggestMatching(mc.getNetworkHandler().getPlayerList()
+                            if (mc.getConnection() != null) {
+                                return SharedSuggestionProvider.suggest(mc.getConnection().getOnlinePlayers()
                                         .stream().map(p -> MultiVersionCompat.getProfileName(p.getProfile())),
                                         suggestionsBuilder);
                             }
@@ -40,12 +38,12 @@ public class IgnoreCommand extends Command {
                             return addIgnoredPlayer(player);
                         })));
 
-        builder.then(literal("remove")
-                .then(argument("player", StringArgumentType.greedyString())
+        builder.then(compatLiteral("remove")
+                .then(compatArgument("player", StringArgumentType.greedyString())
                         .suggests((context, suggestionsBuilder) -> {
                             try {
                                 List<String> lines = Files.readAllLines(FileManager.getIgnoredPlayersFile());
-                                return CommandSource.suggestMatching(lines, suggestionsBuilder);
+                                return SharedSuggestionProvider.suggest(lines, suggestionsBuilder);
                             } catch (IOException e) {
                                 return suggestionsBuilder.buildFuture();
                             }
@@ -55,7 +53,7 @@ public class IgnoreCommand extends Command {
                             return removeIgnoredPlayer(player);
                         })));
 
-        builder.then(literal("list")
+        builder.then(compatLiteral("list")
                 .executes(context -> listIgnoredPlayers()));
     }
 

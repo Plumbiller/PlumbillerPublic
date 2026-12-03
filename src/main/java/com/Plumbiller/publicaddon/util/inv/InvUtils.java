@@ -1,40 +1,39 @@
 package com.Plumbiller.publicaddon.util.inv;
 
-import com.google.common.collect.Streams;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ServerInfo;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.BundleContentsComponent;
-import net.minecraft.component.type.ContainerComponent;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.WorldSavePath;
-
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.stream.Stream;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.storage.LevelResource;
 
 public final class InvUtils {
     private InvUtils() {
     }
 
-    public static Stream<ItemStack> bundleItems(BundleContentsComponent contents) {
-        return contents == null ? Stream.empty() : Streams.stream(contents.iterate());
+    public static Stream<ItemStack> bundleItems(BundleContents contents) {
+        return MultiVersionCompat.bundleItems(contents);
     }
 
-    public static Stream<ItemStack> containerNonEmptyItems(ContainerComponent contents) {
-        return contents == null ? Stream.empty() : contents.streamNonEmpty();
+    public static Stream<ItemStack> containerNonEmptyItems(ItemContainerContents contents) {
+        return MultiVersionCompat.containerNonEmptyItems(contents);
     }
 
     public static Stream<ItemStack> getAllNestedItems(ItemStack item) {
         if (item == null || item.isEmpty())
             return Stream.empty();
-        BundleContentsComponent bundle = item.get(DataComponentTypes.BUNDLE_CONTENTS);
+        BundleContents bundle = item.get(DataComponents.BUNDLE_CONTENTS);
         if (bundle != null) {
-            return getAllNestedItems(Streams.stream(bundle.iterateCopy()));
+            return getAllNestedItems(bundleItems(bundle));
         }
-        ContainerComponent container = item.get(DataComponentTypes.CONTAINER);
+        ItemContainerContents container = item.get(DataComponents.CONTAINER);
         if (container != null) {
-            return getAllNestedItems(container.streamNonEmpty());
+            return getAllNestedItems(containerNonEmptyItems(container));
         }
         return Stream.of(item);
     }
@@ -46,9 +45,9 @@ public final class InvUtils {
     public static Stream<ItemStack> getAllNestedItemsExcludingBundles(ItemStack item) {
         if (item == null || item.isEmpty())
             return Stream.empty();
-        ContainerComponent container = item.get(DataComponentTypes.CONTAINER);
+        ItemContainerContents container = item.get(DataComponents.CONTAINER);
         if (container != null) {
-            return getAllNestedItemsExcludingBundles(container.streamNonEmpty());
+            return getAllNestedItemsExcludingBundles(containerNonEmptyItems(container));
         }
         return Stream.of(item);
     }
@@ -58,12 +57,12 @@ public final class InvUtils {
     }
 
     public static String getServerKey() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null)
             return "unknown";
-        ServerInfo info = mc.getCurrentServerEntry();
-        if (info != null && info.address != null) {
-            String addr = info.address.toLowerCase(Locale.ROOT).trim();
+        ServerData info = mc.getCurrentServer();
+        if (info != null && info.ip != null) {
+            String addr = info.ip.toLowerCase(Locale.ROOT).trim();
             if (addr.equals("connect.2b2t.org") || addr.equals("connect.2b2t.org:25565")
                     || addr.equals("play.2b2t.org") || addr.equals("play.2b2t.org:25565")
                     || addr.equals("2b2t.org:25565")) {
@@ -71,10 +70,8 @@ public final class InvUtils {
             }
             return sanitizeFileSegment(addr);
         }
-        if (mc.getServer() != null) {
-            Path root = mc.getServer().getSavePath(WorldSavePath.ROOT);
-            String name = root != null && root.getParent() != null ? root.getParent().getFileName().toString()
-                    : mc.getServer().getSaveProperties().getLevelName();
+        if (mc.getSingleplayerServer() != null) {
+            String name = MultiVersionCompat.getSingleplayerWorldName(mc);
             return "sp_" + sanitizeFileSegment(name);
         }
         return "unknown";

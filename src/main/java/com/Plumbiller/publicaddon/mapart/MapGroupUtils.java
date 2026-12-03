@@ -3,10 +3,6 @@ package com.Plumbiller.publicaddon.mapart;
 import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.util.FileManager;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.item.map.MapState;
-import net.minecraft.world.World;
-
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -22,6 +18,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 public final class MapGroupUtils {
     public enum UnlockedMapHandling {
@@ -80,7 +79,7 @@ public final class MapGroupUtils {
         return nullMapIds.contains(id);
     }
 
-    public static void markIfCensored(int id, MapState state) {
+    public static void markIfCensored(int id, MapItemSavedData state) {
         if (state != null && MapStateCacher.hasCacheMarker(state)) {
             censoredMapIds.add(id);
         }
@@ -119,13 +118,13 @@ public final class MapGroupUtils {
         return Set.copyOf(nullMapIds);
     }
 
-    public static UUID getCachedIdForMapStateOrNull(MapState state) {
+    public static UUID getCachedIdForMapStateOrNull(MapItemSavedData state) {
         if (state == null || state.colors == null)
             return null;
         return (state.locked ? stateToIdCache : unlockedStateToIdCache).get(state.colors);
     }
 
-    public static UUID getIdForMapState(MapState state, boolean evict) {
+    public static UUID getIdForMapState(MapItemSavedData state, boolean evict) {
         if (state == null || state.colors == null)
             return null;
         if (!evict) {
@@ -146,15 +145,15 @@ public final class MapGroupUtils {
         return uuid;
     }
 
-    public static UUID getIdForMapState(MapState state) {
+    public static UUID getIdForMapState(MapItemSavedData state) {
         return getIdForMapState(state, false);
     }
 
-    private static Set<UUID> getGroupableMaps(Set<Integer> mapIds, World world, boolean cached) {
+    private static Set<UUID> getGroupableMaps(Set<Integer> mapIds, Level world, boolean cached) {
         if (world == null)
             return new HashSet<>();
-        Stream<MapState> states = mapIds.stream()
-                .map(i -> world.getMapState(new MapIdComponent(i)))
+        Stream<MapItemSavedData> states = mapIds.stream()
+                .map(i -> world.getMapData(new MapId(i)))
                 .filter(Objects::nonNull)
                 .filter(s -> MapStateCacher.hasCacheMarker(s) == cached);
         if (unlockedHandling == UnlockedMapHandling.SKIP) {
@@ -163,11 +162,11 @@ public final class MapGroupUtils {
         return states.map(MapGroupUtils::getIdForMapState).collect(Collectors.toCollection(HashSet::new));
     }
 
-    public static Set<UUID> getLegitLoadedMaps(World world) {
+    public static Set<UUID> getLegitLoadedMaps(Level world) {
         return getGroupableMaps(loadedMapIds, world, false);
     }
 
-    public static Set<UUID> getCensoredMaps(World world) {
+    public static Set<UUID> getCensoredMaps(Level world) {
         return getGroupableMaps(censoredMapIds, world, true);
     }
 
@@ -189,7 +188,7 @@ public final class MapGroupUtils {
         return mapsInGroupHash;
     }
 
-    public static boolean shouldHighlightNotInCurrentGroup(MapState state) {
+    public static boolean shouldHighlightNotInCurrentGroup(MapItemSavedData state) {
         if (currentMapGroup == null || state == null)
             return false;
         if (!state.locked && unlockedHandling == UnlockedMapHandling.SKIP)

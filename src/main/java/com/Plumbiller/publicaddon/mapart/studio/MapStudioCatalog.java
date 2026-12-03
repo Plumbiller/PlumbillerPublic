@@ -16,21 +16,6 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.WallInfo;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.decoration.ItemFrameEntity;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.map.MapState;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Direction.Axis;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -45,6 +30,20 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Direction.Axis;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 /**
  * Builds a unified read-only snapshot of all loaded and cached maps, groups, artwork clusters, and world walls.
@@ -63,7 +62,7 @@ public final class MapStudioCatalog {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern BUCKET_PUNCT_PATTERN = Pattern.compile("[^\\p{L}\\s]+");
 
-    private record LiveMapInput(MapState state, Integer mapId, String name, MapSource source, boolean censored,
+    private record LiveMapInput(MapItemSavedData state, Integer mapId, String name, MapSource source, boolean censored,
             FrameRef frameRef) {
     }
 
@@ -85,7 +84,7 @@ public final class MapStudioCatalog {
         this.isCurrentServer = isCurrentServer;
     }
 
-    public static CompletableFuture<MapStudioCatalog> buildSnapshotAsync(MinecraftClient mc, String requestedServer) {
+    public static CompletableFuture<MapStudioCatalog> buildSnapshotAsync(Minecraft mc, String requestedServer) {
         LiveWorldSnapshot live = captureLiveSnapshot(mc);
         String server = (requestedServer == null || requestedServer.isBlank())
                 ? live.currentServer()
@@ -98,7 +97,7 @@ public final class MapStudioCatalog {
         }, CATALOG_EXECUTOR);
     }
 
-    public static MapStudioCatalog buildSnapshot(MinecraftClient mc, String requestedServer) {
+    public static MapStudioCatalog buildSnapshot(Minecraft mc, String requestedServer) {
         LiveWorldSnapshot live = captureLiveSnapshot(mc);
         String server = (requestedServer == null || requestedServer.isBlank())
                 ? live.currentServer()
@@ -109,27 +108,27 @@ public final class MapStudioCatalog {
         return catalog;
     }
 
-    private static LiveWorldSnapshot captureLiveSnapshot(MinecraftClient mc) {
+    private static LiveWorldSnapshot captureLiveSnapshot(Minecraft mc) {
         String currentServer = InvUtils.getServerKey();
         List<LiveMapInput> liveInputs = new ArrayList<>();
         List<LiveMapInput> frameInputs = new ArrayList<>();
         Map<Integer, String> observedByMapId = MapStateTracker.getObservedNamesByMapIdSnapshot();
         Map<UUID, Set<String>> observedByColorsId = MapStateTracker.getObservedNamesByColorsIdSnapshot();
-        if (mc == null || mc.world == null) {
+        if (mc == null || mc.level == null) {
             return new LiveWorldSnapshot(currentServer, liveInputs, frameInputs, observedByMapId,
                     observedByColorsId, null);
         }
 
         Set<Integer> censored = MapGroupUtils.getCensoredMapIdsSnapshot();
         for (int id : MapGroupUtils.getLoadedMapIdsSnapshot()) {
-            MapState state = mc.world.getMapState(new MapIdComponent(id));
+            MapItemSavedData state = mc.level.getMapData(new MapId(id));
             if (state != null) {
                 liveInputs.add(new LiveMapInput(state, id, observedByMapId.get(id), MapSource.LIVE_WORLD,
                         censored.contains(id), null));
             }
         }
         for (int id : censored) {
-            MapState state = mc.world.getMapState(new MapIdComponent(id));
+            MapItemSavedData state = mc.level.getMapData(new MapId(id));
             if (state != null) {
                 liveInputs.add(new LiveMapInput(state, id, observedByMapId.get(id), MapSource.LIVE_WORLD, true, null));
             }
@@ -139,38 +138,38 @@ public final class MapStudioCatalog {
             for (ItemStack stack : MultiVersionCompat.getMainStacks(mc.player.getInventory())) {
                 captureItemStack(mc, stack, MapSource.INVENTORY, MapSource.NESTED_INVENTORY, liveInputs);
             }
-            captureItemStack(mc, mc.player.getOffHandStack(), MapSource.INVENTORY, MapSource.NESTED_INVENTORY,
+            captureItemStack(mc, mc.player.getOffhandItem(), MapSource.INVENTORY, MapSource.NESTED_INVENTORY,
                     liveInputs);
-            ScreenHandler sh = mc.player.currentScreenHandler;
+            AbstractContainerMenu sh = mc.player.containerMenu;
             if (sh != null) {
-                captureItemStack(mc, sh.getCursorStack(), MapSource.INVENTORY, MapSource.NESTED_INVENTORY, liveInputs);
-                if (sh.syncId != 0) {
+                captureItemStack(mc, sh.getCarried(), MapSource.INVENTORY, MapSource.NESTED_INVENTORY, liveInputs);
+                if (sh.containerId != 0) {
                     int containerSlots = Math.max(0, sh.slots.size() - 36);
                     for (int i = 0; i < containerSlots; ++i) {
-                        captureItemStack(mc, sh.slots.get(i).getStack(), MapSource.OPEN_CONTAINER,
+                        captureItemStack(mc, sh.slots.get(i).getItem(), MapSource.OPEN_CONTAINER,
                                 MapSource.OPEN_CONTAINER, liveInputs);
                     }
                 }
             }
         }
 
-        for (Entity e : mc.world.getEntities()) {
-            if (!(e instanceof ItemFrameEntity ife))
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (!(e instanceof ItemFrame ife))
                 continue;
-            ItemStack stack = ife.getHeldItemStack();
-            if (stack == null || !stack.isOf(Items.FILLED_MAP))
+            ItemStack stack = ife.getItem();
+            if (stack == null || !stack.is(Items.FILLED_MAP))
                 continue;
-            MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
+            MapId mapId = stack.get(DataComponents.MAP_ID);
             if (mapId == null)
                 continue;
-            MapState state = FilledMapItem.getMapState(mapId, mc.world);
-            if (state == null && MapStateCacher.loadMapStateByName(stack, mc.world)) {
-                state = FilledMapItem.getMapState(mapId, mc.world);
+            MapItemSavedData state = MapItem.getSavedData(mapId, mc.level);
+            if (state == null && MapStateCacher.loadMapStateByName(stack, mc.level)) {
+                state = MapItem.getSavedData(mapId, mc.level);
             }
             if (state == null)
                 continue;
-            Text custom = stack.get(DataComponentTypes.CUSTOM_NAME);
-            FrameRef ref = new FrameRef(ife.getBlockPos(), ife.getFacing(), ife.getRotation());
+            Component custom = stack.get(DataComponents.CUSTOM_NAME);
+            FrameRef ref = new FrameRef(ife.blockPosition(), ife.getNearestViewDirection(), ife.getRotation());
             frameInputs.add(new LiveMapInput(state, mapId.id(), custom == null ? null : custom.getString(),
                     MapSource.ITEM_FRAME, false, ref));
         }
@@ -180,30 +179,30 @@ public final class MapStudioCatalog {
                 selectedWall);
     }
 
-    private static void captureItemStack(MinecraftClient mc, ItemStack root, MapSource directSource,
+    private static void captureItemStack(Minecraft mc, ItemStack root, MapSource directSource,
             MapSource nestedSource, List<LiveMapInput> out) {
         if (root == null || root.isEmpty())
             return;
-        if (root.isOf(Items.FILLED_MAP)) {
+        if (root.is(Items.FILLED_MAP)) {
             captureSingleStack(mc, root, directSource, out);
             return;
         }
         InvUtils.getAllNestedItems(root)
-                .filter(s -> s.isOf(Items.FILLED_MAP))
+                .filter(s -> s.is(Items.FILLED_MAP))
                 .forEach(s -> captureSingleStack(mc, s, nestedSource, out));
     }
 
-    private static void captureSingleStack(MinecraftClient mc, ItemStack stack, MapSource source,
+    private static void captureSingleStack(Minecraft mc, ItemStack stack, MapSource source,
             List<LiveMapInput> out) {
-        MapIdComponent mapId = stack.get(DataComponentTypes.MAP_ID);
+        MapId mapId = stack.get(DataComponents.MAP_ID);
         if (mapId == null)
             return;
-        MapState state = FilledMapItem.getMapState(mapId, mc.world);
-        if (state == null && MapStateCacher.loadMapStateByName(stack, mc.world)) {
-            state = FilledMapItem.getMapState(mapId, mc.world);
+        MapItemSavedData state = MapItem.getSavedData(mapId, mc.level);
+        if (state == null && MapStateCacher.loadMapStateByName(stack, mc.level)) {
+            state = MapItem.getSavedData(mapId, mc.level);
         }
         if (state != null) {
-            Text custom = stack.get(DataComponentTypes.CUSTOM_NAME);
+            Component custom = stack.get(DataComponents.CUSTOM_NAME);
             out.add(new LiveMapInput(state, mapId.id(), custom == null ? null : custom.getString(), source, false,
                     null));
         }
@@ -269,7 +268,7 @@ public final class MapStudioCatalog {
         }
     }
 
-    private static UUID computeColorsIdThreadSafe(MapState state) {
+    private static UUID computeColorsIdThreadSafe(MapItemSavedData state) {
         if (state == null || state.colors == null)
             return null;
         byte[] src = state.colors;
@@ -286,7 +285,7 @@ public final class MapStudioCatalog {
         return new UUID(InvUtils.setLsb(uuid.getMostSignificantBits(), state.locked), uuid.getLeastSignificantBits());
     }
 
-    private StudioMapEntry registerState(MapState state, Integer mapId, String name, MapSource source,
+    private StudioMapEntry registerState(MapItemSavedData state, Integer mapId, String name, MapSource source,
             boolean liveState) {
         if (state == null || state.colors == null || state.colors.length != 128 * 128)
             return null;
@@ -331,7 +330,7 @@ public final class MapStudioCatalog {
                 continue;
             Direction facing = in.frameRef().facing();
             BlockPos bp = in.frameRef().pos();
-            WallPlane wp = new WallPlane(facing, bp.getComponentAlongAxis(facing.getAxis()));
+            WallPlane wp = new WallPlane(facing, bp.get(facing.getAxis()));
             planes.computeIfAbsent(wp, k -> new HashMap<>()).putIfAbsent(bp, in);
         }
         for (var planeEntry : planes.entrySet()) {
@@ -428,7 +427,7 @@ public final class MapStudioCatalog {
             for (Direction d : Direction.values()) {
                 if (d.getAxis() == axis)
                     continue;
-                BlockPos next = pos.offset(d);
+                BlockPos next = pos.relative(d);
                 if (lookup.containsKey(next) && visited.add(next)) {
                     queue.add(next);
                 }
@@ -532,7 +531,7 @@ public final class MapStudioCatalog {
             List<ItemStack> syntheticStacks = new ArrayList<>(bucket.size());
             for (StudioMapEntry e : bucket) {
                 ItemStack st = new ItemStack(Items.FILLED_MAP);
-                st.set(DataComponentTypes.CUSTOM_NAME, Text.literal(e.getPrimaryName()));
+                st.set(DataComponents.CUSTOM_NAME, Component.literal(e.getPrimaryName()));
                 syntheticStacks.add(st);
             }
 

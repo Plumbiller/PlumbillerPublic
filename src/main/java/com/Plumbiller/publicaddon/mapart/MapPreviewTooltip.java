@@ -1,50 +1,50 @@
 package com.Plumbiller.publicaddon.mapart;
 
+import com.Plumbiller.publicaddon.compat.CompatGraphics;
+import com.Plumbiller.publicaddon.compat.VersionCompat;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import meteordevelopment.meteorclient.utils.tooltip.MeteorTooltipData;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.tooltip.TooltipComponent;
-import net.minecraft.component.type.MapIdComponent;
-import net.minecraft.item.FilledMapItem;
-import net.minecraft.item.map.MapState;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
-public final class MapPreviewTooltip implements TooltipComponent, MeteorTooltipData {
-    private static final Identifier TEXTURE_MAP_BACKGROUND = Identifier.ofVanilla("textures/map/map_background.png");
+public final class MapPreviewTooltip implements MeteorTooltipData {
+    private static final Identifier TEXTURE_MAP_BACKGROUND = Identifier.withDefaultNamespace("textures/map/map_background.png");
 
-    private final MapIdComponent mapId;
+    private final MapId mapId;
     private final double scale;
     private final boolean showBackground;
+    private final ClientTooltipComponent component;
 
-    public MapPreviewTooltip(MapIdComponent mapId, double scale, boolean showBackground) {
+    public MapPreviewTooltip(MapId mapId, double scale, boolean showBackground) {
         this.mapId = mapId;
         this.scale = scale;
         this.showBackground = showBackground;
+        this.component = VersionCompat.createMapPreviewTooltipComponent(mapId, scale, showBackground);
     }
 
     @Override
-    public TooltipComponent getComponent() {
-        return this;
+    public ClientTooltipComponent getComponent() {
+        return component;
     }
 
-    @Override
-    public int getHeight(TextRenderer textRenderer) {
+    public static int computeHeight(double scale, boolean showBackground) {
         int pad = showBackground ? 16 : 0;
         return (int) Math.ceil((128 + pad) * scale) + 2;
     }
 
-    @Override
-    public int getWidth(TextRenderer textRenderer) {
+    public static int computeWidth(double scale, boolean showBackground) {
         int pad = showBackground ? 16 : 0;
         return (int) Math.ceil((128 + pad) * scale);
     }
 
-    @Override
-    public void drawItems(TextRenderer textRenderer, int x, int y, int width, int height, DrawContext context) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.world == null || mapId == null)
+    public static void drawMapPreview(CompatGraphics context, MapId mapId, double scale, boolean showBackground,
+            int x, int y) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null || mapId == null)
             return;
 
         int bgSize = (int) Math.round((128 + (showBackground ? 16 : 0)) * scale);
@@ -55,11 +55,11 @@ public final class MapPreviewTooltip implements TooltipComponent, MeteorTooltipD
             MultiVersionCompat.drawTexture(context, TEXTURE_MAP_BACKGROUND, x, y, bgSize, bgSize, false);
         }
 
-        MapState state = FilledMapItem.getMapState(mapId, mc.world);
+        MapItemSavedData state = MapItem.getSavedData(mapId, mc.level);
         if (state == null)
             return;
 
-        Identifier textureId = mc.getMapTextureManager().getTextureId(mapId, state);
+        Identifier textureId = mc.getMapTextureManager().prepareMapTexture(mapId, state);
         if (textureId != null) {
             MultiVersionCompat.drawTexture(context, textureId, x + offset, y + offset, mapSize, mapSize, false);
         }
