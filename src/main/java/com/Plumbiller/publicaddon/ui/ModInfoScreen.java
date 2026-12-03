@@ -3,6 +3,7 @@ package com.Plumbiller.publicaddon.ui;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import meteordevelopment.meteorclient.gui.GuiThemes;
 import meteordevelopment.meteorclient.gui.WidgetScreen;
+import meteordevelopment.meteorclient.gui.utils.CharFilter;
 import meteordevelopment.meteorclient.gui.widgets.containers.WContainer;
 import meteordevelopment.meteorclient.gui.widgets.containers.WHorizontalList;
 import meteordevelopment.meteorclient.gui.widgets.containers.WSection;
@@ -429,7 +430,9 @@ public class ModInfoScreen extends WidgetScreen {
     }
 
     private void addStringSetting(WHorizontalList row, StringSetting setting, SettingGroup group) {
-        WTextBox textBox = row.add(theme.textBox(setting.get())).minWidth(100).expandCellX().widget();
+        CharFilter filter = setting.filter == null ? (text, c) -> true : setting.filter;
+        WTextBox textBox = row.add(theme.textBox(setting.get(), setting.placeholder, filter, setting.renderer))
+                .minWidth(100).expandCellX().widget();
         textBox.action = () -> setting.set(textBox.get());
         textBox.actionOnUnfocused = () -> {
             setting.set(textBox.get());
@@ -474,11 +477,14 @@ public class ModInfoScreen extends WidgetScreen {
 
         WVerticalList list = parent.add(theme.verticalList()).expandX().widget();
 
+        CharFilter filter = setting.filter == null ? (text, c) -> true : setting.filter;
+
         for (int i = 0; i < setting.get().size(); i++) {
             int index = i;
             WHorizontalList itemRow = list.add(theme.horizontalList()).expandX().widget();
 
-            WTextBox textBox = itemRow.add(theme.textBox(setting.get().get(i))).minWidth(100).expandX().widget();
+            WTextBox textBox = itemRow.add(theme.textBox(setting.get().get(i), filter, setting.renderer))
+                    .minWidth(100).expandX().widget();
             textBox.action = () -> {
                 if (index < setting.get().size()) {
                     setting.get().set(index, textBox.get());

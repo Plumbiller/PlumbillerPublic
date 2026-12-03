@@ -276,7 +276,7 @@ public class Spleef extends Module {
     private final Setting<Integer> delayTicks = sgDelay.add(new IntSetting.Builder()
             .name("delay-ticks")
             .description("Ticks to wait between break cycles (0 = every tick).")
-            .defaultValue(0)
+            .defaultValue(2)
             .min(0)
             .max(100)
             .sliderRange(0, 20)
