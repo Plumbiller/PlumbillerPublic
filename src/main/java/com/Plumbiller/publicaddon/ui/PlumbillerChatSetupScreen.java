@@ -15,14 +15,7 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 
-/**
- * First-time setup screen for PlumbillerChat:
- * - Pre-fills player's in-game username
- * - Lets user configure/verify Cloudflare Worker Relay URL
- * - Checks username availability against the relay
- * - Shows "Continue" button only when username is valid & available, then
- * triggers mouse-entropy RSA keygen
- */
+
 public class PlumbillerChatSetupScreen extends CompatScreen {
     private static final Minecraft mc = Minecraft.getInstance();
 
@@ -167,7 +160,7 @@ public class PlumbillerChatSetupScreen extends CompatScreen {
 
         Palette pal = PlumbillerChatTheme.resolve(module);
 
-        // Backdrop
+
         context.fill(0, 0, this.width, this.height, pal.railBg);
 
         int cardW = Math.min(440, this.width - 40);
@@ -175,25 +168,25 @@ public class PlumbillerChatSetupScreen extends CompatScreen {
         int cardX = (this.width - cardW) / 2;
         int cardY = Math.max(24, (this.height - cardH) / 2);
 
-        // Card border & body
+
         context.fill(cardX - 1, cardY - 1, cardX + cardW + 1, cardY + cardH + 1, pal.accent);
         context.fill(cardX, cardY, cardX + cardW, cardY + cardH, pal.sidebarBg);
 
-        // Top close button
+
         int closeX = cardX + cardW - 30;
         int closeY = cardY + 10;
         boolean hClose = mouseX >= closeX && mouseX <= closeX + 20 && mouseY >= closeY && mouseY <= closeY + 20;
         context.fill(closeX, closeY, closeX + 20, closeY + 20, hClose ? pal.danger : pal.cardBg);
         context.drawString(this.font, "✕", closeX + 7, closeY + 6, 0xFFFFFFFF, false);
 
-        // Title & Subtitle
+
         context.drawString(this.font, "PLUMBILLERCHAT FIRST-TIME SETUP", cardX + 20, cardY + 14, pal.textPrimary,
                 false);
         context.drawString(this.font, "End-to-End Encrypted P2P-Style Chat (RSA + AES-GCM)", cardX + 20,
                 cardY + 30, pal.textMuted, false);
         context.fill(cardX + 20, cardY + 46, cardX + cardW - 20, cardY + 47, pal.divider);
 
-        // Relay URL Field
+
         context.drawString(this.font, "Cloudflare Worker Relay URL:", cardX + 20, cardY + 56, pal.textSecondary,
                 false);
         context.fill(cardX + 20, cardY + 72, cardX + cardW - 20, cardY + 96, pal.inputBg);
@@ -207,7 +200,7 @@ public class PlumbillerChatSetupScreen extends CompatScreen {
             }
         }
 
-        // Username Field + Check Button
+
         context.drawString(this.font, "Choose Your Username (suggested from IGN):", cardX + 20, cardY + 122,
                 pal.textSecondary, false);
         int checkBtnW = 74;
@@ -227,19 +220,19 @@ public class PlumbillerChatSetupScreen extends CompatScreen {
                 hCheck ? pal.cardSelectedBg : pal.cardHoverBg);
         context.drawString(this.font, "Check", checkBtnX + 22, checkBtnY + 8, pal.textPrimary, false);
 
-        // Status Feedback
+
         int statusCol = checking ? pal.warning : (usernameAvailable ? pal.success : pal.danger);
         String clippedStatus = this.font.plainSubstrByWidth(statusMessage, cardW - 40);
         context.drawString(this.font, clippedStatus, cardX + 20, cardY + 174, statusCol, false);
 
-        // Info text about RSA keygen
+
         int bits = module != null ? module.rsaKeySize.get().getBits() : 2048;
         context.drawString(this.font, "Next: Generate your " + bits + "-bit RSA keys in-game.", cardX + 20,
                 cardY + 200, pal.textMuted, false);
         context.drawString(this.font, "Saved in PlumbillerAddon/PlumbillerChat/identity.json", cardX + 20,
                 cardY + 214, pal.textMuted, false);
 
-        // Continue Button (ONLY shown when username is confirmed not taken!)
+
         if (usernameAvailable && !checking) {
             int contW = cardW - 40;
             int contH = 30;
@@ -286,7 +279,7 @@ public class PlumbillerChatSetupScreen extends CompatScreen {
         int cardX = (this.width - cardW) / 2;
         int cardY = Math.max(24, (this.height - cardH) / 2);
 
-        // Close button
+
         int closeX = cardX + cardW - 30;
         int closeY = cardY + 10;
         if (mouseX >= closeX && mouseX <= closeX + 20 && mouseY >= closeY && mouseY <= closeY + 20) {
@@ -295,7 +288,7 @@ public class PlumbillerChatSetupScreen extends CompatScreen {
             return;
         }
 
-        // Focus fields explicitly for cross-version safety
+
         if (relayUrlBox != null && mouseX >= cardX + 20 && mouseX <= cardX + cardW - 20 && mouseY >= cardY + 72
                 && mouseY <= cardY + 96) {
             this.setFocused(relayUrlBox);
@@ -316,7 +309,7 @@ public class PlumbillerChatSetupScreen extends CompatScreen {
             return;
         }
 
-        // Check button
+
         int checkBtnX = cardX + 20 + unameBoxW + 8;
         int checkBtnY = cardY + 138;
         if (mouseX >= checkBtnX && mouseX <= checkBtnX + checkBtnW && mouseY >= checkBtnY && mouseY <= checkBtnY + 24) {
@@ -325,7 +318,7 @@ public class PlumbillerChatSetupScreen extends CompatScreen {
             return;
         }
 
-        // Continue button (only active when available)
+
         if (usernameAvailable && !checking) {
             int contW = cardW - 40;
             int contH = 30;

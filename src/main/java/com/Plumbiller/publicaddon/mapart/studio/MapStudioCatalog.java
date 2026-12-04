@@ -45,11 +45,7 @@ import net.minecraft.world.item.MapItem;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
-/**
- * Builds a unified read-only snapshot of all loaded and cached maps, groups, artwork clusters, and world walls.
- * Captures lightweight live world references on the render thread and performs heavy cache I/O, hashing,
- * and artwork clustering asynchronously on a background daemon thread.
- */
+
 public final class MapStudioCatalog {
     private static final ExecutorService CATALOG_EXECUTOR = Executors.newSingleThreadExecutor(task -> {
         Thread t = new Thread(task, "Plumbiller mapart studio loader");

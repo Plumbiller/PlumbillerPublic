@@ -4,9 +4,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-/**
- * Base Screen bridging Screen.render (1.21.11) and Screen.extractRenderState (26.x).
- */
+
 public abstract class CompatScreen extends Screen {
     protected CompatScreen(Component title) {
         super(title);

@@ -66,11 +66,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * Comprehensive mapart helper module combining GUI map previews, map-in-slot rendering,
- * persistent MapState caching, collection groups, name/frame/container highlights,
- * tooltip metadata, GUI load/move/copy/bundle actions, and placement/hanging automation.
- */
+
 public class MapartHelper extends Module {
     public enum InvisibleIframeMode {
         OFF("Off"),
@@ -137,7 +133,7 @@ public class MapartHelper extends Module {
     private final SettingGroup sgSelector = settings.createGroup("Group Selector");
     private final SettingGroup sgFilters = settings.createGroup("Filters & Rate Limit");
 
-    // --- Preview & Slot ---
+
     public final Setting<Boolean> mapPreview = sgPreview.add(new BoolSetting.Builder()
             .name("map-preview")
             .description("Display a hovered filled map's image preview inside GUI tooltips.")
@@ -187,7 +183,7 @@ public class MapartHelper extends Module {
             .defaultValue(true)
             .build());
 
-    // --- Tooltips & Metadata ---
+
     public final Setting<TooltipDisplayMode> showMapMetadata = sgTooltips.add(new EnumSetting.Builder<TooltipDisplayMode>()
             .name("map-metadata-tooltip")
             .description("Show palette, staircase/flat, color count, transparency, void shadow, and noobline metadata on filled maps.")
@@ -229,7 +225,7 @@ public class MapartHelper extends Module {
             .visible(() -> showMapMetadata.get() != TooltipDisplayMode.OFF)
             .build());
 
-    // --- Highlights & Colors ---
+
     public final Setting<Boolean> highlightTooltip = sgHighlights.add(new BoolSetting.Builder()
             .name("highlight-tooltip-names")
             .description("Color map names and append status asterisks in tooltips (including shulkers and bundles).")
@@ -308,7 +304,7 @@ public class MapartHelper extends Module {
             .defaultValue(new SettingColor(170, 170, 170))
             .build());
 
-    // --- Visuals & Groups ---
+
     public final Setting<InvisibleIframeMode> invisibleIframes = sgVisuals.add(new EnumSetting.Builder<InvisibleIframeMode>()
             .name("invisible-item-frames")
             .description("Hide item frames holding semi-transparent maps (or all maps).")
@@ -355,7 +351,7 @@ public class MapartHelper extends Module {
             .defaultValue(true)
             .build());
 
-    // --- Map Cache ---
+
     public final Setting<CacheMode> cacheMode = sgCache.add(new EnumSetting.Builder<CacheMode>()
             .name("cache-mode")
             .description("Cache loaded MapStates in memory or persistently on disk.")
@@ -405,7 +401,7 @@ public class MapartHelper extends Module {
             .onChanged(v -> applyCacheConfig())
             .build());
 
-    // --- GUI Buttons & Bundle Options ---
+
     public final Setting<Boolean> showGuiButtons = sgGuiButtons.add(new BoolSetting.Builder()
             .name("show-gui-buttons")
             .description("Display interactive MapartHelper action buttons inside Inventory, Chest, Shulker, Crafting, and Cartography GUIs.")
@@ -490,7 +486,7 @@ public class MapartHelper extends Module {
             .sliderMax(64)
             .build());
 
-    // --- Placement & Hanging ---
+
     public final Setting<Boolean> handRestock = sgPlacement.add(new BoolSetting.Builder()
             .name("hand-restock")
             .description("Predict and restock the next map piece into your hand after placing one into an item frame.")
@@ -634,7 +630,7 @@ public class MapartHelper extends Module {
             .visible(iframeAutoPlace::get)
             .build());
 
-    // --- Group Selector ---
+
     public final Setting<Boolean> selectorEnabled = sgSelector.add(new BoolSetting.Builder()
             .name("world-selector")
             .description("Left-click an item frame for Corner 1 and Right-click an item frame for Corner 2 to select maps for .mapartgroup (cancels breaking/rotating/placing).")
@@ -770,7 +766,7 @@ public class MapartHelper extends Module {
             .visible(highlightUnhangTargets::get)
             .build());
 
-    // --- Filters & Rate Limit ---
+
     public final Setting<Boolean> skipNullMaps = sgFilters.add(new BoolSetting.Builder()
             .name("skip-null-maps")
             .description("Ignore map items confirmed to have no server MapState.")

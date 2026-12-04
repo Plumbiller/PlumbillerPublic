@@ -25,9 +25,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Handles invisible item frames for semi-transparent/all maps and status-highlighted item frame labels.
- */
+
 @Mixin(ItemFrameRenderer.class)
 public abstract class ItemFrameMapMixin<T extends ItemFrame> {
     @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/decoration/ItemFrame;Lnet/minecraft/client/renderer/entity/state/ItemFrameRenderState;F)V", at = @At("TAIL"))

@@ -37,9 +37,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Manages binary 128-bit UUID mapart collection hash groups using world Left/Right-click corner selections.
- */
+
 public class MapArtGroupCommand extends CompatCommand {
     private static final CompatSuggestionProvider SUGGEST_GROUPS = (ctx, sb) -> {
         Path dir = MapGroupUtils.resolveGroupPath("_").getParent();
@@ -438,7 +436,7 @@ public class MapArtGroupCommand extends CompatCommand {
             return SINGLE_SUCCESS;
         }
 
-        // Select the group if requested or not active yet
+
         if (!groupName.equals(MapGroupUtils.getCurrentGroupName())) {
             byte[] data = MapGroupUtils.loadGroupBytes(groupName);
             if (data != null) {
@@ -507,7 +505,7 @@ public class MapArtGroupCommand extends CompatCommand {
         }
         MapPlacementManager pm = cfg.getPlacementManager();
 
-        // 1) Explicit corner selection takes priority when no <group> argument was passed
+
         if (requestedGroup == null && MapFrameSelector.hasCompleteSelection(mc.level)) {
             List<ItemFrame> targets = MapFrameSelector.getSelectedFrames(mc.level).stream()
                     .filter(ife -> ife.getItem().is(Items.FILLED_MAP))
@@ -525,7 +523,7 @@ public class MapArtGroupCommand extends CompatCommand {
             return SINGLE_SUCCESS;
         }
 
-        // 2) Otherwise unhang all nearby frames belonging to <requestedGroup> or the active group
+
         String groupName = requestedGroup != null ? requestedGroup : MapGroupUtils.getCurrentGroupName();
         HashSet<UUID> groupSet;
         if (requestedGroup != null) {

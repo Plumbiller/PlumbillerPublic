@@ -17,9 +17,7 @@ import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import net.minecraft.world.phys.EntityHitResult;
 import java.util.UUID;
 
-/**
- * Displays and copies the 128-bit image-content hash of the held or targeted map.
- */
+
 public class MapHashCodeCommand extends CompatCommand {
     public MapHashCodeCommand() {
         super("maphashcode", "Shows a map's 128-bit image-content hash UUID.");

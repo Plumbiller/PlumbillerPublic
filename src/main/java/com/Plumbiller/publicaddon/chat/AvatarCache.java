@@ -15,9 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Renders user avatars supporting MC skin heads (username or custom IGN) and custom colored monograms.
- */
+
 public final class AvatarCache {
     private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(2);
     private static final Map<String, int[][]> CACHE = new ConcurrentHashMap<>();

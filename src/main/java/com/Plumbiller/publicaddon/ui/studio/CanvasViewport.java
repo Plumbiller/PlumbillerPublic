@@ -16,9 +16,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import com.Plumbiller.publicaddon.compat.CompatGraphics;
 
-/**
- * Center interactive NxM pan/zoom canvas for arranging, previewing, rotating, and verifying maparts.
- */
+
 public final class CanvasViewport {
     public enum Tool {
         PLACE("Place", "P", "Click empty (or Shift+Click) to place active map; click filled cell to inspect"),
@@ -75,7 +73,7 @@ public final class CanvasViewport {
 
     private int x, y, w, h;
 
-    // Selection & interaction state
+
     public int selectedCol = -1;
     public int selectedRow = -1;
     private int selMinCol = -1, selMaxCol = -1, selMinRow = -1, selMaxRow = -1;
@@ -394,7 +392,7 @@ public final class CanvasViewport {
         int totalW = (int) Math.round(gridW * tp);
         int totalH = (int) Math.round(gridH * tp);
 
-        // Board backdrop (clipped to viewport so large grids like 256x256 don't generate millions of quads)
+
         int visX1 = Math.max(x + 1, ox);
         int visY1 = Math.max(y + 1, oy);
         int visX2 = Math.min(x + w - 1, ox + Math.max(1, totalW));
@@ -448,7 +446,7 @@ public final class CanvasViewport {
                     }
                 }
 
-                // Hover ghost when dragging from browser or using Place tool
+
                 if (c == hoverCol && r == hoverRow && contains(mouseX, mouseY)) {
                     StudioMapEntry preview = draggingEntry != null ? draggingEntry
                             : (currentTool == Tool.PLACE ? host.getActiveBrushEntry() : null);
@@ -465,7 +463,7 @@ public final class CanvasViewport {
                     MapStudioRenderUtils.drawBorder(ctx, cx1, cy1, cx2, cy2, 0x55475569, 1);
                 }
 
-                // Labels & overlays
+
                 if (showLabels && cw >= 36) {
                     String coord = c + "," + r;
                     ctx.fill(cx1 + 1, cy1 + 1, cx1 + tr.width(coord) + 4, cy1 + 10, 0x88000000);
@@ -506,7 +504,7 @@ public final class CanvasViewport {
                     ctx.drawString(tr, rotStr, cx1 + 2, cy1 + (showLabels ? 12 : 2), 0xFFFACC15, true);
                 }
 
-                // Wall Diff overlay
+
                 if (diffWall != null) {
                     int idx = r * gridW + c;
                     if (r < diffWall.height() && c < diffWall.width() && idx < diffWall.cells().size()) {
@@ -518,7 +516,7 @@ public final class CanvasViewport {
                     }
                 }
 
-                // Selection & hover highlights
+
                 boolean inSelBox = c >= selMinCol && c <= selMaxCol && r >= selMinRow && r <= selMaxRow;
                 boolean isPrimarySel = (c == selectedCol && r == selectedRow)
                         || (c == swapSourceCol && r == swapSourceRow);
@@ -532,7 +530,7 @@ public final class CanvasViewport {
             }
         }
 
-        // Seam continuity heatmap overlay
+
         if (showSeams && catalog != null) {
             renderSeamHeatmap(ctx, ox, oy, tp);
         }
@@ -541,7 +539,7 @@ public final class CanvasViewport {
 
         renderCanvasScrollbars(ctx, totalW, totalH);
 
-        // Minimap when grid is larger than viewport or partially off-screen
+
         if (totalW > w || totalH > h || ox < x || oy < y || ox + totalW > x + w || oy + totalH > y + h) {
             renderMinimap(ctx, totalW, totalH);
         } else {
@@ -555,14 +553,14 @@ public final class CanvasViewport {
         if (canvasCell == null && worldCell == null)
             return 0;
         if (canvasCell != null && worldCell == null)
-            return 0xFFEF4444; // Missing in world frame
+            return 0xFFEF4444;
         if (canvasCell == null)
-            return 0xFF38BDF8; // Extra frame in world
+            return 0xFF38BDF8;
         if (!canvasCell.colorsId().equals(worldCell.colorsId()))
-            return 0xFFF97316; // Wrong map
+            return 0xFFF97316;
         if (canvasCell.rotSteps() != worldCell.rotSteps())
-            return 0xFFFACC15; // Wrong rotation
-        return 0xFF22C55E; // Exact match
+            return 0xFFFACC15;
+        return 0xFF22C55E;
     }
 
     private void renderSeamHeatmap(CompatGraphics ctx, int ox, int oy, double tp) {
@@ -631,7 +629,7 @@ public final class CanvasViewport {
         double minY = -totalH + 40.0;
         double maxY = Math.max(minY + 1.0, h - 40.0);
 
-        // Horizontal scrollbar
+
         int hBarW = Math.max(20, w - 12);
         int hBarY = y + h - 7;
         ctx.fill(x + 2, hBarY, x + 2 + hBarW, hBarY + 5, 0x88111319);
@@ -640,7 +638,7 @@ public final class CanvasViewport {
         int thumbX = x + 2 + (int) Math.round(fracX * (hBarW - thumbW));
         ctx.fill(thumbX, hBarY, thumbX + thumbW, hBarY + 5, draggingHScroll ? 0xFF38BDF8 : 0xFF475569);
 
-        // Vertical scrollbar
+
         int vBarH = Math.max(20, h - 12);
         int vBarX = x + w - 7;
         ctx.fill(vBarX, y + 2, vBarX + 5, y + 2 + vBarH, 0x88111319);
@@ -755,7 +753,7 @@ public final class CanvasViewport {
         if (!contains(mx, my))
             return false;
 
-        // 1) Interactive Minimap & Scrollbars
+
         if (button == 0) {
             if (mmW > 0 && mx >= mmX - 2 && mx <= mmX + mmW + 2 && my >= mmY - 2 && my <= mmY + mmH + 2) {
                 draggingMinimap = true;
@@ -776,7 +774,7 @@ public final class CanvasViewport {
 
         updateHoverCell(mx, my);
 
-        // 2) Universal Pan: Middle-click, Space+Left, Tool.PAN, or Left-click outside grid
+
         if (button == 2 || (button == 0 && (spaceDown || currentTool == Tool.PAN || hoverCol == -1 || hoverRow == -1))) {
             panning = true;
             if (button == 0 && !spaceDown && hoverCol >= 0 && hoverRow >= 0) {
@@ -790,7 +788,7 @@ public final class CanvasViewport {
             return true;
         }
 
-        // 3) Right-click: Drag pans; single click without dragging clears hovered cell
+
         if (button == 1) {
             panning = true;
             rightClickClearCol = hoverCol;

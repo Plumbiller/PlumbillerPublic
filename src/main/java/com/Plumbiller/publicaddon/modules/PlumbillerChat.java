@@ -118,7 +118,7 @@ public class PlumbillerChat extends Module {
         private final SettingGroup sgCrypto = settings.createGroup("Cryptography");
         private final SettingGroup sgTheme = settings.createGroup("Theme & Colors");
 
-        // --- Profile & Status ---
+
         public final Setting<PresenceState> presenceState = sgProfile.add(new EnumSetting.Builder<PresenceState>()
                         .name("status-mode")
                         .description("Your Discord-style presence status (DND mutes chat/sound alerts; Invisible appears offline).")
@@ -168,10 +168,10 @@ public class PlumbillerChat extends Module {
                         .visible(() -> profileAvatarMode.get() != AvatarMode.MC_SKIN)
                         .build());
 
-        // --- Relay & Network ---
+
         public final Setting<String> relayUrl = sgRelay.add(new StringSetting.Builder()
                         .name("relay-url")
-                        .description("URL of your PlumbillerChat Cloudflare Worker relay.")
+                        .description("URL of PlumbillerChat Cloudflare Worker relay. If you don't know what this is don't change this.")
                         .defaultValue("https://plumbiller-chat-worker.plumbiller-chat.workers.dev")
                         .build());
 
@@ -193,7 +193,7 @@ public class PlumbillerChat extends Module {
                         .sliderRange(1, 10)
                         .build());
 
-        // --- Privacy & Friends ---
+
         public final Setting<Boolean> showOnlineStatus = sgPrivacy.add(new BoolSetting.Builder()
                         .name("show-online-status")
                         .description("Allow other PlumbillerChat users to see when you are online.")
@@ -244,7 +244,7 @@ public class PlumbillerChat extends Module {
                         .defaultValue(true)
                         .build());
 
-        // --- Notifications & HUD ---
+
         public final Setting<Boolean> toastNotifications = sgNotifications.add(new BoolSetting.Builder()
                         .name("chat-notifications")
                         .description("Show an in-game chat notification when a new message arrives while the GUI is closed.")
@@ -313,7 +313,7 @@ public class PlumbillerChat extends Module {
                         .visible(showUnreadHud::get)
                         .build());
 
-        // --- Display & Timestamps ---
+
         public final Setting<Boolean> showTimestamps = sgDisplay.add(new BoolSetting.Builder()
                         .name("show-timestamps")
                         .description("Display message timestamps in the chat log.")
@@ -358,7 +358,7 @@ public class PlumbillerChat extends Module {
                         .defaultValue(true)
                         .build());
 
-        // --- Cryptography ---
+
         public final Setting<RsaKeySize> rsaKeySize = sgCrypto.add(new EnumSetting.Builder<RsaKeySize>()
                         .name("rsa-key-size")
                         .description("RSA key size generated during first-time setup.")
@@ -374,104 +374,13 @@ public class PlumbillerChat extends Module {
                         .sliderRange(20, 200)
                         .build());
 
-        // --- Theme & Colors ---
+
         public final Setting<PlumbillerChatTheme.Preset> themePreset = sgTheme
                         .add(new EnumSetting.Builder<PlumbillerChatTheme.Preset>()
                                         .name("theme-preset")
                                         .description("Visual color theme for the PlumbillerChat screen.")
                                         .defaultValue(PlumbillerChatTheme.Preset.DISCORD_DARK)
                                         .build());
-
-        public final Setting<SettingColor> customRailBg = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-rail-bg")
-                        .description("Left icon rail background color.")
-                        .defaultValue(new SettingColor(30, 31, 34, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customSidebarBg = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-sidebar-bg")
-                        .description("DM sidebar background color.")
-                        .defaultValue(new SettingColor(43, 45, 49, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customMainBg = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-main-bg")
-                        .description("Main chat panel background color.")
-                        .defaultValue(new SettingColor(49, 51, 56, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customHeaderBg = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-header-bg")
-                        .description("Top header bar background color.")
-                        .defaultValue(new SettingColor(49, 51, 56, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customCardBg = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-card-bg")
-                        .description("Cards and list items background color.")
-                        .defaultValue(new SettingColor(43, 45, 49, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customInputBg = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-input-bg")
-                        .description("Message & search input box background color.")
-                        .defaultValue(new SettingColor(56, 58, 64, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customAccent = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-accent")
-                        .description("Primary accent color for buttons and active selections.")
-                        .defaultValue(new SettingColor(88, 101, 242, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customTextPrimary = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-text-primary")
-                        .description("Primary text color.")
-                        .defaultValue(new SettingColor(242, 243, 245, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customTextSecondary = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-text-secondary")
-                        .description("Secondary/message text color.")
-                        .defaultValue(new SettingColor(219, 222, 225, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customOnlineDot = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-online-dot")
-                        .description("Online status indicator color.")
-                        .defaultValue(new SettingColor(35, 165, 90, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customUnreadBadge = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-unread-badge")
-                        .description("Unread count badge color.")
-                        .defaultValue(new SettingColor(242, 63, 67, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customMyName = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-my-name")
-                        .description("Your username color in chat messages.")
-                        .defaultValue(new SettingColor(88, 101, 242, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
-
-        public final Setting<SettingColor> customOtherName = sgTheme.add(new ColorSetting.Builder()
-                        .name("custom-other-name")
-                        .description("Other users' username color in chat messages.")
-                        .defaultValue(new SettingColor(242, 243, 245, 255))
-                        .visible(() -> themePreset.get() == PlumbillerChatTheme.Preset.CUSTOM)
-                        .build());
 
         public PlumbillerChat() {
                 super(Main.CATEGORY, "plumbiller-chat",
@@ -507,7 +416,7 @@ public class PlumbillerChat extends Module {
         public void onActivate() {
                 PlumbillerChatManager.init();
                 PlumbillerChatManager.openChatOrSetup(this);
-                toggle(); // Immediately deactivate module toggle state so keybinding works smoothly like
-                          // BabelChat
+                toggle();
+
         }
 }

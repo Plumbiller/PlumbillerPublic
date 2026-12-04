@@ -29,6 +29,7 @@ public class Main extends MeteorAddon {
 
         FileManager.initialize();
         RestrictedAreaManager.load();
+        UpdateManager.checkForUpdatesAsync();
 
         Modules.get().add(new AutoRename());
         Modules.get().add(new RestrictedAreas());

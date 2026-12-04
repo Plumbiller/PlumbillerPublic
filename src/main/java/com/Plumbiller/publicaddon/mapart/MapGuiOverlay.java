@@ -25,9 +25,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.BundleContents;
 
-/**
- * Interactive, repositionable, scalable action button panel inside supported HandledScreens.
- */
+
 public final class MapGuiOverlay {
     private static final int BASE_WIDTH = 72;
     private static final int BASE_HEIGHT = 18;

@@ -29,10 +29,7 @@ import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
-/**
- * Stores persistent map tags (built-in NSFW, SFW, 1x1 plus user-defined custom tags)
- * keyed by map content UUID, and builds cached blurred MapStates when NSFW blurring is enabled.
- */
+
 public final class MapTagManager {
     public enum MapTag {
         NSFW("NSFW", 0xFFEF4444, 0xFF7F1D1D),
@@ -83,7 +80,7 @@ public final class MapTagManager {
     private static final Map<UUID, BlurEntry> blurCache = new HashMap<>();
     private static int nextBlurId = BLUR_ID_BASE;
 
-    // Precomputed opaque MapColor RGB table (indices 4..255) for fast mosaic quantization
+
     private static final int[] PALETTE_RGB = new int[256];
     private static final boolean[] PALETTE_VALID = new boolean[256];
 
@@ -160,7 +157,7 @@ public final class MapTagManager {
                     parseMapTagsObjectLocked(root.getAsJsonObject("mapTags"));
                 }
             } else {
-                // Legacy flat map { uuid: [tags] }
+
                 parseMapTagsObjectLocked(root);
             }
         } catch (Exception e) {
@@ -334,10 +331,7 @@ public final class MapTagManager {
         return added;
     }
 
-    /**
-     * Toggles a tag across all UUIDs in a group: if every map already has the tag, removes it from all;
-     * otherwise applies the tag to all maps in the group.
-     */
+
     public static boolean toggleTagForGroup(Collection<UUID> uuids, String rawTag) {
         String norm = normalizeTagLabel(rawTag);
         if (uuids == null || uuids.isEmpty() || norm == null)

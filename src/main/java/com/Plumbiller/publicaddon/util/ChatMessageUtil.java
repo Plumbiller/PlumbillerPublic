@@ -11,9 +11,7 @@ public final class ChatMessageUtil {
     private ChatMessageUtil() {
     }
 
-    /**
-     * Strips Minecraft formatting codes, leading chat timestamps, and inline player head tokens.
-     */
+
     public static String normalizeChatMessage(String rawMessage) {
         String stripped = ChatFormatting.stripFormatting(rawMessage);
         if (stripped == null) {
@@ -23,9 +21,7 @@ public final class ChatMessageUtil {
         return PLAYER_HEAD_PATTERN.matcher(withoutTimestamp).replaceAll("");
     }
 
-    /**
-     * Strips non-username characters (such as head glyphs or extra whitespace) from a captured player name.
-     */
+
     public static String cleanPlayerName(String rawPlayer) {
         if (rawPlayer == null) {
             return "";

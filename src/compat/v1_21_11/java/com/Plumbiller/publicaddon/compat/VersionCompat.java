@@ -13,6 +13,7 @@ import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Util;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -27,14 +28,13 @@ import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.math.Fraction;
 import org.lwjgl.glfw.GLFW;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
 
-/**
- * Version-specific compatibility helpers for Minecraft 1.21.11.
- */
+
 public final class VersionCompat {
     private VersionCompat() {
     }
@@ -47,6 +47,10 @@ public final class VersionCompat {
 
     public static Screen getScreen(Minecraft mc) {
         return mc != null ? mc.screen : null;
+    }
+
+    public static boolean hasOverlay(Minecraft mc) {
+        return mc != null && mc.getOverlay() != null;
     }
 
     public static void showTitle(Minecraft mc, Component title, Component subtitle, int fadeIn, int stay,
@@ -156,14 +160,9 @@ public final class VersionCompat {
 
     public static boolean isMouseButtonDown(int button) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.mouseHandler == null)
+        if (mc == null || mc.getWindow() == null)
             return false;
-        return switch (button) {
-            case InputConstants.MOUSE_BUTTON_LEFT -> mc.mouseHandler.isLeftPressed();
-            case InputConstants.MOUSE_BUTTON_RIGHT -> mc.mouseHandler.isRightPressed();
-            case InputConstants.MOUSE_BUTTON_MIDDLE -> mc.mouseHandler.isMiddlePressed();
-            default -> false;
-        };
+        return GLFW.glfwGetMouseButton(mc.getWindow().handle(), button) == GLFW.GLFW_PRESS;
     }
 
     public static void getCursorPos(double[] outXY) {
@@ -174,6 +173,12 @@ public final class VersionCompat {
         } else {
             outXY[0] = 0.0;
             outXY[1] = 0.0;
+        }
+    }
+
+    public static void openUri(URI uri) {
+        if (uri != null) {
+            Util.getPlatform().openUri(uri);
         }
     }
 

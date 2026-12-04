@@ -13,15 +13,11 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * In-memory session state for MapArtStudioScreen so closing and reopening the screen preserves
- * grid contents, selections, undo history, viewport pan/zoom, filters, and memory deletions
- * for the duration of the client session.
- */
+
 public final class MapStudioSession {
     public boolean initialized = false;
 
-    // Screen UI state
+
     public boolean browserOpen = true;
     public boolean inspectorOpen = true;
     public String selectedServerKey = null;
@@ -31,7 +27,7 @@ public final class MapStudioSession {
     public int inspectedRow = -1;
     public GridCell inspectedCell = null;
 
-    // Canvas state
+
     public int gridW = 4;
     public int gridH = 3;
     public GridCell[][] grid = new GridCell[3][4];
@@ -57,7 +53,7 @@ public final class MapStudioSession {
     public WallInfo diffWall = null;
     public GridCell[][] clipboard = null;
 
-    // Browser state
+
     public Tab currentTab = Tab.MAPS;
     public SourceFilter sourceFilter = SourceFilter.ALL;
     public SortMode sortMode = SortMode.NAME;
@@ -73,12 +69,12 @@ public final class MapStudioSession {
     public UUID lastClickedUuid = null;
     public int browserScrollY = 0;
 
-    // Inspector state
+
     public MaskMode maskMode = MaskMode.NONE;
     public int previewRot = 0;
     public int inspectorScrollY = 0;
 
-    // Maps deleted from memory during this client run
+
     private static final Set<UUID> deletedUuids = new HashSet<>();
     private static final MapStudioSession INSTANCE = new MapStudioSession();
 

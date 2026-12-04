@@ -12,9 +12,7 @@ import net.minecraft.commands.SharedSuggestionProvider;
 
 import java.util.concurrent.CompletableFuture;
 
-/**
- * Brigadier command compatibility bridge for Minecraft 1.21.11 ({@link SharedSuggestionProvider}).
- */
+
 public abstract class CompatCommand extends Command {
     protected CompatCommand(String name, String description, String... aliases) {
         super(name, description, aliases);

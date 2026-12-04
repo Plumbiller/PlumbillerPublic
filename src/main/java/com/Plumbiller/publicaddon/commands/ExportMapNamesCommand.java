@@ -16,9 +16,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Exports all custom map names observed during the current session to a text file.
- */
+
 public class ExportMapNamesCommand extends CompatCommand {
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
 

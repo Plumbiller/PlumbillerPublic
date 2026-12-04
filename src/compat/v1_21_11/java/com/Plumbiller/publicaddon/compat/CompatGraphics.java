@@ -8,9 +8,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 
-/**
- * Version-specific graphics wrapper for Minecraft 1.21.11 (GuiGraphics).
- */
+
 public final class CompatGraphics {
     private final GuiGraphics raw;
 

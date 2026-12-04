@@ -21,9 +21,7 @@ import org.joml.Vector3fc;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Future Items rendering adapter for Minecraft 26.x.
- */
+
 public final class FutureItemsCompat {
     private FutureItemsCompat() {
     }

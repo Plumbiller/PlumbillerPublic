@@ -9,9 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Intercepts client slot clicks for the mapart GUI click-rate limiter (26.x).
- */
+
 @Mixin(MultiPlayerGameMode.class)
 public abstract class ClientInteractionClickMixin {
     @Inject(method = "handleContainerInput", at = @At("HEAD"), cancellable = true)

@@ -36,13 +36,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Diff-only JSON model baker and GPU texture uploader for future Minecraft items/blocks.
- *
- * <p>Always checks the running client's {@link net.minecraft.server.packs.resources.ResourceManager}
- * before downloading any parent model or texture over HTTP, ensuring zero redundant downloads
- * for assets that already exist locally.
- */
+
 public final class FutureItems {
     private static final String ASSETS_PRIMARY_FMT = "https://raw.githubusercontent.com/InventivetalentDev/minecraft-assets/%s/assets/minecraft/%s";
     private static final String ASSETS_FALLBACK_FMT = "https://raw.githubusercontent.com/misode/mcmeta/%s-assets/assets/minecraft/%s";
@@ -188,7 +182,7 @@ public final class FutureItems {
             }
 
             if (groupedLayers.isEmpty()) {
-                // Direct fallback: try textures/item/<cleanId>.png or textures/block/<cleanId>.png
+
                 String directTex = resolveExistingOrRemoteTexture("item/" + cleanId);
                 if (directTex == null) {
                     directTex = resolveExistingOrRemoteTexture("block/" + cleanId);
@@ -347,7 +341,7 @@ public final class FutureItems {
             return;
         }
 
-        // Generated 2D item layers (layer0, layer1, ...)
+
         for (int idx = 0; idx < 5; idx++) {
             String ref = resolveTextureVar("#layer" + idx, model.textures);
             if (ref == null) {
@@ -433,7 +427,7 @@ public final class FutureItems {
         List<QuadData> quads = new ArrayList<>(2);
         float zFront = 8.5f / 16f;
         float zBack = 7.5f / 16f;
-        // SOUTH (+Z front)
+
         quads.add(new QuadData(
                 new Vector3f(0f, 1f, zFront),
                 new Vector3f(0f, 0f, zFront),
@@ -441,7 +435,7 @@ public final class FutureItems {
                 new Vector3f(1f, 1f, zFront),
                 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0f,
                 Direction.SOUTH, false, tintIndex, texId));
-        // NORTH (-Z back)
+
         quads.add(new QuadData(
                 new Vector3f(1f, 1f, zBack),
                 new Vector3f(1f, 0f, zBack),
@@ -454,7 +448,7 @@ public final class FutureItems {
 
     private static List<QuadData> buildExtrudedSpriteQuads(Identifier texId, NativeImage image, int tintIndex) {
         int w = image.getWidth();
-        int h = Math.min(image.getHeight(), w); // Handle vertical animation strips cleanly by taking frame 0
+        int h = Math.min(image.getHeight(), w);
         List<QuadData> quads = new ArrayList<>();
         quads.addAll(buildFlatItemFallbackQuads(texId, tintIndex));
 
@@ -476,7 +470,7 @@ public final class FutureItems {
                 float v1 = (float) py / image.getHeight();
                 float v2 = (float) (py + 1) / image.getHeight();
 
-                // Left edge (WEST)
+
                 if (px == 0 || isTransparent(image, px - 1, py)) {
                     quads.add(new QuadData(
                             new Vector3f(x1, yTop, zBack), new Vector3f(x1, yBot, zBack),
@@ -484,7 +478,7 @@ public final class FutureItems {
                             u1, v1, u1, v2, u2, v2, u2, v1,
                             Direction.WEST, false, tintIndex, texId));
                 }
-                // Right edge (EAST)
+
                 if (px == w - 1 || isTransparent(image, px + 1, py)) {
                     quads.add(new QuadData(
                             new Vector3f(x2, yTop, zFront), new Vector3f(x2, yBot, zFront),
@@ -492,7 +486,7 @@ public final class FutureItems {
                             u1, v1, u1, v2, u2, v2, u2, v1,
                             Direction.EAST, false, tintIndex, texId));
                 }
-                // Top edge (UP)
+
                 if (py == 0 || isTransparent(image, px, py - 1)) {
                     quads.add(new QuadData(
                             new Vector3f(x1, yTop, zBack), new Vector3f(x1, yTop, zFront),
@@ -500,7 +494,7 @@ public final class FutureItems {
                             u1, v1, u1, v2, u2, v2, u2, v1,
                             Direction.UP, false, tintIndex, texId));
                 }
-                // Bottom edge (DOWN)
+
                 if (py == h - 1 || isTransparent(image, px, py + 1)) {
                     quads.add(new QuadData(
                             new Vector3f(x1, yBot, zFront), new Vector3f(x1, yBot, zBack),
@@ -533,7 +527,7 @@ public final class FutureItems {
             int h = raw.getHeight();
             NativeImage uploadImg;
             if (h > w && w > 0 && h % w == 0) {
-                // Animated sprite sheet: copy first square frame so UVs [0..1] display frame 0 cleanly
+
                 uploadImg = new NativeImage(w, w, false);
                 for (int y = 0; y < w; y++) {
                     for (int x = 0; x < w; x++) {
@@ -559,12 +553,7 @@ public final class FutureItems {
         }
     }
 
-    /**
-     * Local-first JSON loader:
-     * 1. Disk cache under PlumbillerAddon/FutureItems/<target>/assets/minecraft/<relPath>
-     * 2. Local client ResourceManager (vanilla JAR + packs -> ZERO network download if client already has it)
-     * 3. Remote fetch from InventivetalentDev/minecraft-assets or misode/mcmeta (only when missing locally)
-     */
+
     private static JsonObject loadJsonAsset(String relPath) {
         String text = loadTextAsset(relPath);
         if (text == null || text.isBlank()) {
@@ -587,7 +576,7 @@ public final class FutureItems {
             return null;
         }
 
-        // 1. Check disk cache
+
         Path cacheRoot = FutureItemRegistry.getTargetCacheDir();
         Path cachedFile = cacheRoot != null ? cacheRoot.resolve("assets/minecraft/" + relPath) : null;
         if (cachedFile != null && Files.isRegularFile(cachedFile)) {
@@ -597,7 +586,7 @@ public final class FutureItems {
             }
         }
 
-        // 2. Check running client ResourceManager FIRST (never re-download vanilla/local assets)
+
         try {
             Minecraft mc = Minecraft.getInstance();
             if (mc != null && mc.getResourceManager() != null) {
@@ -612,7 +601,7 @@ public final class FutureItems {
         } catch (Exception ignored) {
         }
 
-        // 3. Download missing asset from target version repo
+
         String target = FutureItemRegistry.getTargetVersion();
         if (target == null || target.isEmpty() || FutureItemRegistry.isUpToDate()) {
             return null;

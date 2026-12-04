@@ -12,10 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
-/**
- * Local persistence under PlumbillerAddon/PlumbillerChat/ for RSA identity,
- * TOFU trusted key fingerprints, and decrypted chat history.
- */
+
 public final class ChatStorage {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -43,7 +40,7 @@ public final class ChatStorage {
     public static class StoredMessage {
         public String id;
         public String chatId;
-        public String chatType; // "DIRECT" | "GROUP"
+        public String chatType;
         public String sender;
         public String senderLower;
         public String content;
@@ -57,7 +54,7 @@ public final class ChatStorage {
 
     public static class StoredChat {
         public String chatId;
-        public String chatType; // "DIRECT" | "GROUP"
+        public String chatType;
         public String title;
         public String otherUsernameLower;
         public String createdBy;

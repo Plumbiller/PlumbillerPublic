@@ -14,9 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
-/**
- * Shared data models for the MapArt Studio catalog, NxM grid canvas, groups, walls, and layouts.
- */
+
 public final class MapStudioModels {
     private MapStudioModels() {
     }

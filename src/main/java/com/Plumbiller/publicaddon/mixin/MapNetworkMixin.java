@@ -15,9 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Replaces cached placeholder MapStates when genuine server map updates arrive and tracks session MapState updates.
- */
+
 @Mixin(ClientPacketListener.class)
 public abstract class MapNetworkMixin {
     @ModifyExpressionValue(method = "handleMapItemData", at = @At(value = "INVOKE",

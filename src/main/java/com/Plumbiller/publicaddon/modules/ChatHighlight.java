@@ -199,7 +199,7 @@ public class ChatHighlight extends Module {
         }
 
         if (cached.isEmpty()) {
-            // Fall back to literal text if Starscript syntax is incomplete/invalid.
+
             return source;
         }
 
@@ -250,7 +250,7 @@ public class ChatHighlight extends Module {
             if (ch == SECTION_SIGN && i + 1 < text.length()) {
                 char code = text.charAt(i + 1);
 
-                // Handle Spigot/Bungee §x§R§R§G§G§B§B hex sequences if present.
+
                 if ((code == 'x' || code == 'X') && i + 13 < text.length()) {
                     Integer hexRgb = parseLegacyHexColor(text, i + 2);
                     if (hexRgb != null) {

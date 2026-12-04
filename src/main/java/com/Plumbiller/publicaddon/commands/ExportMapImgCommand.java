@@ -53,9 +53,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/**
- * Exports mapart PNG images (and optional tile TSV metadata) from inventory, shulkers, bundles, or item frame walls.
- */
+
 public class ExportMapImgCommand extends CompatCommand {
     private static final Pattern SHAPE_PATTERN = Pattern.compile("(?:as_)?([1-9][0-9]*)[x*]([1-9][0-9]*)");
     private static final BinaryOperator<ItemFrame> PICK_FIRST = (a, b) -> a;

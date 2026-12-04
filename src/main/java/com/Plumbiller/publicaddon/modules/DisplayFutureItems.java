@@ -24,11 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Displays diff-only models, textures, and localized names for items/blocks
- * from newer
- * Minecraft releases when running an older client on a newer server.
- */
+
 public class DisplayFutureItems extends Module {
     private static final Map<String, String> FUTURE_SLOT_MAP = new ConcurrentHashMap<>();
 

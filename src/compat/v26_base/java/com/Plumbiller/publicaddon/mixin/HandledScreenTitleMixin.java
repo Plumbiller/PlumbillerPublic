@@ -13,9 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Renders container title highlight asterisks over container headers when Maps in the container are highlighted (26.x).
- */
+
 @Mixin(AbstractContainerScreen.class)
 public abstract class HandledScreenTitleMixin extends Screen {
     @Shadow

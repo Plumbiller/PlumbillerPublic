@@ -50,10 +50,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
-/**
- * Custom full-screen MapArt Studio for browsing loaded/cached maps, managing groups,
- * previewing and auto-arranging NxM mapart grids, and arming world auto-placement blueprints.
- */
+
 public class MapArtStudioScreen extends CompatScreen
         implements BrowserPanel.Host, CanvasViewport.Host, InspectorPanel.Host {
 
@@ -473,13 +470,13 @@ public class MapArtStudioScreen extends CompatScreen
 
         List<Runnable> drawTexts = new ArrayList<>();
 
-        // Left/Right sidebar toggles anchored in corners
+
         addFlowBtn(leftMargin - 24, 3, 20, 16, browserOpen ? "<<" : ">>", browserOpen, false,
                 mouseX, mouseY, () -> browserOpen = !browserOpen, "Toggle Browser panel");
         addFlowBtn(width - 24, 3, 20, 16, inspectorOpen ? ">>" : "<<", inspectorOpen, false,
                 mouseX, mouseY, () -> inspectorOpen = !inspectorOpen, "Toggle Inspector panel");
 
-        // Group 1: Canvas tools
+
         for (Tool t : Tool.values()) {
             int bw = Math.max(30, font.width(t.label) + 8);
             flow.ensureSpace(bw);
@@ -490,7 +487,7 @@ public class MapArtStudioScreen extends CompatScreen
         }
         flow.gap(5);
 
-        // Group 2: Grid dimensions numeric boxes ([-] [num] [+] x [-] [num] [+]) + Trim + Clear
+
         int fieldW = 28;
         int dimPairW = 13 + 1 + fieldW + 1 + 13;
         int fullDimsW = dimPairW + 10 + dimPairW;
@@ -545,7 +542,7 @@ public class MapArtStudioScreen extends CompatScreen
                 "Clear all cells from the grid");
         flow.gap(5);
 
-        // Group 3: Auto-Arrange, Orient, Undo, Redo, Fit
+
         flowNextBtn(flow, "Auto-Fill", false, true, mouseX, mouseY, this::runAutoArrangeAction,
                 "Calculate NxM dimensions & layout by pixel continuity (A)");
         flowNextBtn(flow, "Orient", false, false, mouseX, mouseY, this::runAutoOrientAction,
@@ -558,7 +555,7 @@ public class MapArtStudioScreen extends CompatScreen
                 "Fit NxM canvas in viewport (0)");
         flow.gap(5);
 
-        // Group 4: View toggles
+
         flowNextBtn(flow, "Grid", canvas.showGridLines, false, mouseX, mouseY,
                 () -> canvas.showGridLines = !canvas.showGridLines, "Toggle cell grid lines");
         flowNextBtn(flow, "Labels", canvas.showLabels, false, mouseX, mouseY,
@@ -575,7 +572,7 @@ public class MapArtStudioScreen extends CompatScreen
         }
         flow.gap(5);
 
-        // Group 5: Refresh, Group, Layout, Export, World Placer
+
         flowNextBtn(flow, "Refresh", false, false, mouseX, mouseY, () -> {
             refreshCatalog();
             onShowToast("Refreshing world & cache catalog...");
@@ -884,7 +881,7 @@ public class MapArtStudioScreen extends CompatScreen
             tagsSubmenuOpen = false;
         }
 
-        // Row 1: Tags >
+
         ctx.fill(mx + 3, tagsRowY, mx + mw - 3, tagsRowY + rowH - 1,
                 (overTagsRow || tagsSubmenuOpen) ? 0xFF2C364D : 0xFF1C2230);
         ctx.drawString(font, "Tags", mx + 8, tagsRowY + 5,
@@ -894,7 +891,7 @@ public class MapArtStudioScreen extends CompatScreen
         contextMenuButtons.add(new TopBtn(mx + 3, tagsRowY, mw - 6, rowH - 1, "Tags", false, false,
                 () -> tagsSubmenuOpen = !tagsSubmenuOpen, null));
 
-        // Row 2: Share in PlumbillerChat...
+
         addCtxBtn(ctx, mx + 3, shareRowY, mw - 6, rowH - 1, "Share in PlumbillerChat...", 0xFF38BDF8, 0xFF1C2230,
                 mouseX, mouseY, () -> {
                     entryContextMenu = null;
@@ -906,7 +903,7 @@ public class MapArtStudioScreen extends CompatScreen
                     }
                 });
 
-        // Row 3: Locate in World
+
         addCtxBtn(ctx, mx + 3, locateRowY, mw - 6, rowH - 1, "Locate in World", 0xFF4ADE80, 0xFF1C2230,
                 mouseX, mouseY, () -> {
                     entryContextMenu = null;
@@ -920,7 +917,7 @@ public class MapArtStudioScreen extends CompatScreen
                     }
                 });
 
-        // Row 4: Delete from Memory
+
         addCtxBtn(ctx, mx + 3, deleteRowY, mw - 6, rowH - 1, "Delete from Memory", 0xFFF87171, 0xFF1C2230,
                 mouseX, mouseY, () -> {
                     entryContextMenu = null;
@@ -932,7 +929,7 @@ public class MapArtStudioScreen extends CompatScreen
                     }
                 });
 
-        // Flyout Tags Submenu (on hover over "Tags >")
+
         if (tagsSubmenuOpen) {
             ctx.fill(subX - 1, subY - 1, subX + subW + 1, subY + subH + 1, 0xFF38BDF8);
             ctx.fill(subX, subY, subX + subW, subY + subH, 0xFF131722);
@@ -1751,7 +1748,6 @@ public class MapArtStudioScreen extends CompatScreen
         setFocused(null);
     }
 
-    // --- Host callbacks ---
 
     @Override
     public void onSelectPrimaryEntry(StudioMapEntry entry, boolean equipPlaceTool) {
@@ -1836,7 +1832,7 @@ public class MapArtStudioScreen extends CompatScreen
             return;
         onActivateGroup(group.name());
 
-        // 1) If this group was saved from a world wall or canvas layout, restore its exact WxH coordinates immediately
+
         try {
             StudioLayoutDto dto = MapStudioRenderUtils.loadLayout(group.name());
             if (dto != null && dto.cells != null && !dto.cells.isEmpty()) {
@@ -1857,7 +1853,7 @@ public class MapArtStudioScreen extends CompatScreen
         } catch (Exception ignored) {
         }
 
-        // 2) Otherwise check if an already-hung wall nearby matches this group's UUIDs
+
         WallInfo matchingWall = findMatchingWallForGroup(group);
         if (matchingWall != null) {
             onImportWallToCanvas(matchingWall, false);
@@ -1870,7 +1866,7 @@ public class MapArtStudioScreen extends CompatScreen
             return;
         }
 
-        // 3) Fallback to pixel-continuity solver when no coordinates exist
+
         if (group.resolved().isEmpty()) {
             onShowToast("No loaded/cached maps resolved in group '" + group.name() + "'");
             return;
@@ -2004,7 +2000,7 @@ public class MapArtStudioScreen extends CompatScreen
 
     @Override
     public void onCanvasChanged() {
-        // Keep inspector cell rotation synced if inspecting the modified cell
+
         if (inspectedCol >= 0 && inspectedCol < canvas.gridW && inspectedRow >= 0 && inspectedRow < canvas.gridH) {
             inspectedCell = canvas.grid[inspectedRow][inspectedCol];
             if (inspectedCell != null) {

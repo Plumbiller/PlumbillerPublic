@@ -13,9 +13,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Intercepts item frame interactions (offhand placement prevention & world corner selection) before packets are sent.
- */
+
 @Mixin(MultiPlayerGameMode.class)
 public abstract class ClientInteractionMapMixin {
     @Inject(method = "interactAt", at = @At("HEAD"), cancellable = true)

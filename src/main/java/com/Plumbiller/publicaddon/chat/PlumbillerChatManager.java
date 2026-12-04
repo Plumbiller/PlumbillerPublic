@@ -34,12 +34,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
 
-/**
- * Core coordinator for PlumbillerChat:
- * - Identity & RSA keypair lifecycle (including mouse-entropy Title/Subtitle keygen)
- * - Signed HTTP communication with the Cloudflare Worker relay
- * - Hybrid RSA+AES-GCM decryption, TOFU key verification, local history, and notifications
- */
+
 public final class PlumbillerChatManager {
     private static final Gson GSON = new GsonBuilder().create();
     private static final HttpClient HTTP = HttpClient.newBuilder()
@@ -87,7 +82,7 @@ public final class PlumbillerChatManager {
     private static volatile long lastTypingSentMs = 0L;
     private static volatile String lastTypingSentChatId = null;
 
-    // --- Mouse-entropy keygen state ---
+
     private enum KeygenPhase {
         IDLE,
         COLLECTING_ENTROPY,
@@ -113,7 +108,7 @@ public final class PlumbillerChatManager {
         public String publicKey;
         public String fingerprint;
         public boolean online;
-        public String presenceState; // ONLINE | IDLE | DND | OFFLINE
+        public String presenceState;
         public boolean showOnline;
         public boolean showServer;
         public String currentServer;
@@ -249,7 +244,7 @@ public final class PlumbillerChatManager {
     public static void setFastSync(boolean enabled) {
         fastSync = enabled;
         if (enabled) {
-            lastSyncAtMs = 0L; // trigger immediate poll
+            lastSyncAtMs = 0L;
         }
     }
 
@@ -295,9 +290,6 @@ public final class PlumbillerChatManager {
         });
     }
 
-    // =========================================================================
-    // Mouse-Entropy RSA Keygen Flow
-    // =========================================================================
 
     public static boolean isKeygenRunning() {
         return keygenPhase != KeygenPhase.IDLE;
@@ -496,9 +488,6 @@ public final class PlumbillerChatManager {
         return "[" + "█".repeat(filled) + "░".repeat(10 - filled) + "]";
     }
 
-    // =========================================================================
-    // Relay API Calls
-    // =========================================================================
 
     public static CompletableFuture<UsernameCheckResult> checkUsernameAvailability(String username) {
         return CompletableFuture.supplyAsync(() -> {
@@ -579,7 +568,7 @@ public final class PlumbillerChatManager {
         PlumbillerChat mod = getModule();
 
         try {
-            // 1. Update presence, status & privacy flags
+
             JsonObject presence = new JsonObject();
             String statusApi = mod != null ? mod.presenceState.get().getApiValue() : "ONLINE";
             boolean showOnline = (mod == null || mod.showOnlineStatus.get()) && !"INVISIBLE".equals(statusApi);
@@ -596,7 +585,7 @@ public final class PlumbillerChatManager {
             }
             sendSigned("POST", "/presence", GSON.toJson(presence), identity.usernameLower, myPrivateKey);
 
-            // 2. Fetch combined sync state
+
             HttpResponse<String> syncResp = sendSigned("GET", "/sync", "", identity.usernameLower, myPrivateKey);
             if (syncResp.statusCode() != 200) {
                 relayConnected = false;
@@ -617,12 +606,12 @@ public final class PlumbillerChatManager {
             List<DirectoryUser> newOutgoing = parseUserArray(root.getAsJsonArray("outgoingRequests"), null);
             List<GroupInfo> newGroups = parseGroupArray(root.getAsJsonArray("groups"));
 
-            // Respect Ignore list for incoming requests
+
             if (mod != null && mod.respectIgnoreList.get()) {
                 newIncoming.removeIf(u -> Ignore.isIgnored(u.username));
             }
 
-            // Detect brand-new incoming friend requests for alerts
+
             Set<String> prevIncoming = new HashSet<>();
             synchronized (incomingRequests) {
                 for (DirectoryUser u : incomingRequests) prevIncoming.add(u.usernameLower);
@@ -633,7 +622,7 @@ public final class PlumbillerChatManager {
                 }
             }
 
-            // Update TOFU key fingerprints
+
             boolean keyStoreDirty = false;
             for (DirectoryUser u : newDir) {
                 if (u.usernameLower == null || u.publicKey == null) continue;
@@ -689,7 +678,7 @@ public final class PlumbillerChatManager {
                 groups.addAll(newGroups);
             }
 
-            // Ensure chat entries exist for friends & groups
+
             synchronized (STATE_LOCK) {
                 for (DirectoryUser f : newFriends) {
                     String cid = canonicalDirectChatId(identity.usernameLower, f.usernameLower);
@@ -718,7 +707,7 @@ public final class PlumbillerChatManager {
                 }
             }
 
-            // Decrypt incoming messages & acknowledge
+
             List<String> ackIds = new ArrayList<>();
             JsonArray msgArr = root.getAsJsonArray("messages");
             if (msgArr != null && !msgArr.isEmpty()) {
@@ -845,7 +834,7 @@ public final class PlumbillerChatManager {
                 }
             }
 
-            // Parse active typing indicators
+
             typingByChat.clear();
             if (root.has("typing") && root.get("typing").isJsonObject()) {
                 JsonObject typingObj = root.getAsJsonObject("typing");
@@ -906,9 +895,6 @@ public final class PlumbillerChatManager {
         }
     }
 
-    // =========================================================================
-    // User Actions (Friends, Groups, Messages)
-    // =========================================================================
 
     public static CompletableFuture<ActionResult> sendFriendRequest(String targetUsername) {
         return CompletableFuture.supplyAsync(() -> {
@@ -1058,7 +1044,7 @@ public final class PlumbillerChatManager {
                 recipients.add(target);
             }
 
-            // Local echo first
+
             ChatStorage.StoredMessage localMsg = new ChatStorage.StoredMessage();
             localMsg.id = UUID.randomUUID().toString();
             localMsg.chatId = chat.chatId;
@@ -1363,9 +1349,6 @@ public final class PlumbillerChatManager {
         }
     }
 
-    // =========================================================================
-    // Queries & Accessors
-    // =========================================================================
 
     public static List<ChatStorage.StoredChat> getAllChats() {
         synchronized (STATE_LOCK) {
@@ -1568,9 +1551,9 @@ public final class PlumbillerChatManager {
         if (presenceState == null) return pal.offlineDot;
         return switch (presenceState.toUpperCase(Locale.ROOT)) {
             case "ONLINE" -> pal.onlineDot;
-            case "IDLE" -> 0xFFF0B232; // Orange/Amber
-            case "DND" -> 0xFFF23F43;  // Red
-            default -> pal.offlineDot; // OFFLINE / INVISIBLE
+            case "IDLE" -> 0xFFF0B232;
+            case "DND" -> 0xFFF23F43;
+            default -> pal.offlineDot;
         };
     }
 
@@ -1585,9 +1568,6 @@ public final class PlumbillerChatManager {
         };
     }
 
-    // =========================================================================
-    // Proper Local-Timezone Timestamp Formatting (fixes BabelChat bug)
-    // =========================================================================
 
     public static String formatTimestamp(long epochMs, PlumbillerChat mod) {
         if (epochMs <= 0) return "";
@@ -1612,9 +1592,6 @@ public final class PlumbillerChatManager {
         return msgTime.format(fullFmt);
     }
 
-    // =========================================================================
-    // Helpers
-    // =========================================================================
 
     private static void alertIncomingMessage(ChatStorage.StoredMessage msg) {
         Minecraft mc = Minecraft.getInstance();

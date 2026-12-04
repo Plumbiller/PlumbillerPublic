@@ -15,12 +15,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 
-/**
- * Cryptographic primitives for PlumbillerChat:
- * - Mouse-entropy-seeded RSA keypair generation
- * - Hybrid RSA-OAEP (SHA-256) + AES-256-GCM message encryption
- * - SHA256withRSA signatures for message authenticity and Worker API auth
- */
+
 public final class ChatCrypto {
     private static final String RSA_OAEP_TRANSFORM = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding";
     private static final OAEPParameterSpec OAEP_SHA256_SPEC = new OAEPParameterSpec(
@@ -36,9 +31,7 @@ public final class ChatCrypto {
     private ChatCrypto() {
     }
 
-    /**
-     * Collects cursor movement entropy and mixes it with SecureRandom for RSA key generation.
-     */
+
     public static final class EntropyCollector {
         private final MessageDigest mixer;
         private final SecureRandom fallbackRandom = new SecureRandom();
@@ -80,7 +73,7 @@ public final class ChatCrypto {
             try {
                 SecureRandom sr = SecureRandom.getInstance("SHA1PRNG");
                 sr.setSeed(seed);
-                // Re-mix OS entropy as well
+
                 byte[] extra = new byte[32];
                 fallbackRandom.nextBytes(extra);
                 sr.setSeed(extra);

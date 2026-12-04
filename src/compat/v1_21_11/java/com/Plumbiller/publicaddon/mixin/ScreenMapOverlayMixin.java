@@ -10,9 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Updates and renders the MapartHelper button overlay across all HandledScreens (1.21.11).
- */
+
 @Mixin(Screen.class)
 public abstract class ScreenMapOverlayMixin {
     @Inject(method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIF)V", at = @At("HEAD"))

@@ -137,7 +137,7 @@ public class Spleef extends Module {
     private final SettingGroup sgSafety = settings.createGroup("Safety");
     private final SettingGroup sgRender = settings.createGroup("Render");
 
-    // Targeting
+
     private final Setting<Double> range = sgTargeting.add(new DoubleSetting.Builder()
             .name("range")
             .description("The maximum range to search for enemy players.")
@@ -171,7 +171,7 @@ public class Spleef extends Module {
             .defaultValue(false)
             .build());
 
-    // Breaking
+
     private final Setting<Integer> breakRadius = sgBreaking.add(new IntSetting.Builder()
             .name("break-radius")
             .description("Radius of blocks to break around the target player (1 = 1x1, 2 = 3x3, 3 = 5x5).")
@@ -258,7 +258,7 @@ public class Spleef extends Module {
             .visible(() -> filterMode.get() != FilterMode.None)
             .build());
 
-    // Delay
+
     private final Setting<DelayUnit> delayUnit = sgDelay.add(new EnumSetting.Builder<DelayUnit>()
             .name("delay-unit")
             .description("Whether the break delay is measured in game ticks or milliseconds.")
@@ -333,7 +333,7 @@ public class Spleef extends Module {
             .visible(() -> delayUnit.get() == DelayUnit.Milliseconds && randomizeDelay.get())
             .build());
 
-    // Prediction
+
     private final Setting<Boolean> enemyPredict = sgPrediction.add(new BoolSetting.Builder()
             .name("enemy-predict")
             .description("Predicts the enemy's movement and breaks blocks ahead of them.")
@@ -380,7 +380,7 @@ public class Spleef extends Module {
             .visible(enemyPredict::get)
             .build());
 
-    // Safety
+
     private final Setting<Double> selfSafeRadius = sgSafety.add(new DoubleSetting.Builder()
             .name("self-safe-radius")
             .description("Do not break blocks within this distance of yourself (0 = disabled).")
@@ -426,7 +426,7 @@ public class Spleef extends Module {
             .visible(voidProtection::get)
             .build());
 
-    // Render
+
     private final Setting<Boolean> render = sgRender.add(new BoolSetting.Builder()
             .name("render")
             .description("Render targeted blocks in 3D.")
@@ -708,7 +708,7 @@ public class Spleef extends Module {
                     .comparingDouble((Player p) -> p.getHealth() + p.getAbsorptionAmount())
                     .thenComparingDouble(p -> mc.player.distanceToSqr(p)));
             case First -> {
-                // Keep world iteration order
+
             }
         }
 

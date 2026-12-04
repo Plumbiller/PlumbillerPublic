@@ -30,14 +30,13 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.math.Fraction;
 
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-/**
- * Clean, reflection-free compatibility facade for Minecraft 1.21.11 through 26.3+.
- */
+
 public final class MultiVersionCompat {
     private MultiVersionCompat() {
     }
@@ -56,6 +55,10 @@ public final class MultiVersionCompat {
 
     public static Screen getScreen(Minecraft mc) {
         return VersionCompat.getScreen(mc);
+    }
+
+    public static boolean hasOverlay(Minecraft mc) {
+        return VersionCompat.hasOverlay(mc);
     }
 
     public static void showTitle(Minecraft mc, Component title, Component subtitle, int fadeIn, int stay,
@@ -227,5 +230,9 @@ public final class MultiVersionCompat {
 
     public static boolean isRightMouseDown() {
         return VersionCompat.isMouseButtonDown(InputConstants.MOUSE_BUTTON_RIGHT);
+    }
+
+    public static void openUri(URI uri) {
+        VersionCompat.openUri(uri);
     }
 }

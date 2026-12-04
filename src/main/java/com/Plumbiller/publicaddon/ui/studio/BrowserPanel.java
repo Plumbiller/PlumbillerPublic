@@ -26,9 +26,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import com.Plumbiller.publicaddon.compat.CompatGraphics;
 
-/**
- * Left sidebar of MapArt Studio: searchable/filterable map browser, .group manager, and walls/server cache sources.
- */
+
 public final class BrowserPanel {
     public enum Tab {
         MAPS("Maps"),
@@ -347,7 +345,7 @@ public final class BrowserPanel {
         int pad = 5;
         int curY = y + pad;
 
-        // 1) Tabs row
+
         int tabW = (w - pad * 2 - 4) / 3;
         for (int i = 0; i < Tab.values().length; ++i) {
             Tab tab = Tab.values()[i];
@@ -366,7 +364,7 @@ public final class BrowserPanel {
         curY += 20;
 
         if (currentTab == Tab.MAPS) {
-            curY += searchFieldYOffset; // Space reserved for MapArtStudioScreen's TextFieldWidget
+            curY += searchFieldYOffset;
             curY = renderMapFilters(ctx, tr, mouseX, mouseY, pad, curY);
             int footerH = multiSelection.isEmpty() ? 20 : 36;
             int listTop = curY;
@@ -532,7 +530,7 @@ public final class BrowserPanel {
                         + " (" + members.size() + ")";
                 ctx.drawString(tr, label, listX + 3, hdrY + 4, 0xFFE2E8F0, false);
 
-                // Quick [Sel] and [Grid] pills on cluster header
+
                 int sx = listX + listW - selW - fillW - 4;
                 int fx = listX + listW - fillW - 2;
                 boolean selHov = mouseX >= sx && mouseX < sx + selW && mouseY >= Math.max(top, hdrY + 1)
@@ -634,7 +632,7 @@ public final class BrowserPanel {
             MapStudioRenderUtils.drawBorder(ctx, tx, ty, tx + tileSize, ty + tileSize, borderCol, 1);
         }
 
-        // Corner status dots (top-right): green=inv, purple=frame, orange=not in group
+
         int dotX = tx + tileSize - 5;
         if (entry.sources.contains(MapSource.INVENTORY) || entry.sources.contains(MapSource.NESTED_INVENTORY)) {
             ctx.fill(dotX, ty + 2, dotX + 3, ty + 5, 0xFF22C55E);
@@ -651,7 +649,7 @@ public final class BrowserPanel {
             ctx.fill(tx + 2, ty + 2, tx + 5, ty + 5, 0xFFFACC15);
         }
 
-        // Tag pill overlay (bottom-left of thumbnail)
+
         List<String> tags = MapTagManager.getTagLabels(entry.colorsId);
         if (!tags.isEmpty()) {
             boolean blurredNsfw = tags.stream().anyMatch(t -> MapTag.NSFW.label.equalsIgnoreCase(t))
@@ -782,7 +780,7 @@ public final class BrowserPanel {
                 MapStudioRenderUtils.drawBorder(ctx, x + pad, curY, cardRight, curY + cardH - 4,
                         isActive ? 0xFF38BDF8 : (cardHov ? 0xFF475569 : 0xFF2E3648), 1);
 
-                // Mini 3-thumbnail collage on top-right
+
                 int previewCount = Math.min(3, g.resolved().size());
                 int collageW = previewCount * 16;
                 for (int p = 0; p < previewCount; ++p) {
@@ -799,7 +797,7 @@ public final class BrowserPanel {
                         g.missing().isEmpty() ? "" : " (" + g.missing().size() + " uncached)");
                 ctx.drawString(tr, trimToWidth(tr, counts, textMaxW), x + pad + 4, curY + 15, 0xFF94A3B8, false);
 
-                // Row 1: Use | Select All | Browse
+
                 int bx = x + pad + 4;
                 int by1 = curY + 29;
                 drawSmallBtn(ctx, tr, bx, by1, btnThird, 14, isActive ? "Active" : "Use", isActive, mouseX, mouseY,
@@ -819,7 +817,7 @@ public final class BrowserPanel {
                     rebuildFiltered();
                 }, "Filter Maps tab to members of this group");
 
-                // Row 2: ToGrid | Diff | Del
+
                 int by2 = curY + 45;
                 drawSmallBtn(ctx, tr, bx, by2, btnThird, 14, "ToGrid", false, mouseX, mouseY,
                         () -> host.onLoadGroupToCanvas(g),

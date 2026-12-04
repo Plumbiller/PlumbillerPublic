@@ -10,9 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Adds and renders repositionable/scalable MapartHelper action buttons on supported HandledScreens.
- */
+
 @Mixin(AbstractContainerScreen.class)
 public abstract class HandledScreenMapButtonsMixin extends Screen {
     @Shadow

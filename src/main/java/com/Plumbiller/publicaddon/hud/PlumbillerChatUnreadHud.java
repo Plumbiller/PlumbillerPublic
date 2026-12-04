@@ -11,9 +11,7 @@ import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import net.minecraft.client.Minecraft;
 
-/**
- * Optional, configurable HUD badge showing unread PlumbillerChat messages and pending friend requests.
- */
+
 public class PlumbillerChatUnreadHud extends HudElement {
     private static final Minecraft mc = Minecraft.getInstance();
 

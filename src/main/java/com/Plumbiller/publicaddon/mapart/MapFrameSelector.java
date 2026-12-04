@@ -34,10 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Tracks player-selected world corners (Left-Click = Corner 1, Right-Click = Corner 2)
- * on ItemFrameEntities for creating/appending mapart groups and exporting selected walls.
- */
+
 public final class MapFrameSelector {
     public record SelectionBox(BlockPos min, BlockPos max, String dimensionId) {
         public static SelectionBox fromCorners(BlockPos a, BlockPos b, String dimensionId) {
@@ -362,10 +359,7 @@ public final class MapFrameSelector {
         return new SelectionExtraction(frames.size(), filledMapFrames, skippedUnlocked, unloadedMaps, union, perBox);
     }
 
-    /**
-     * Saves the exact WxH relative grid coordinates & rotations for the latest selected wall
-     * under the same name in mapart_layouts/ so Studio ToGrid restores it without guessing.
-     */
+
     public static boolean saveWallLayoutForGroup(Minecraft mc, String groupName) {
         WallInfo wall = extractWallInfo(mc);
         return saveWallLayout(wall, groupName);
@@ -396,9 +390,7 @@ public final class MapFrameSelector {
         }
     }
 
-    /**
-     * Converts the latest completed flat wall selection into an ordered WallInfo for Studio or PNG export.
-     */
+
     public static WallInfo extractWallInfo(Minecraft mc) {
         if (mc == null || mc.level == null)
             return null;
@@ -418,7 +410,7 @@ public final class MapFrameSelector {
         if (frames.isEmpty())
             return null;
 
-        // Pick dominant wall facing
+
         Map<Direction, Integer> facingCounts = new HashMap<>();
         for (ItemFrame ife : frames) {
             facingCounts.merge(ife.getDirection(), 1, Integer::sum);
@@ -432,7 +424,7 @@ public final class MapFrameSelector {
             }
         }
 
-        // Only vertical walls fit cleanly into WallInfo N x M
+
         if (facing.getAxis().isVertical()) {
             facing = frames.getFirst().getNearestViewDirection();
         }
@@ -443,7 +435,7 @@ public final class MapFrameSelector {
         if (wallFrames.isEmpty())
             wallFrames = frames;
 
-        // Determine right vector matching how a player views a wall facing `wallDir`
+
         int minH = Integer.MAX_VALUE, maxH = Integer.MIN_VALUE;
         int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
@@ -563,7 +555,7 @@ public final class MapFrameSelector {
             return;
         }
 
-        // SOLID_AREA mode (RestrictedAreas-style bounding box lines + fill sides)
+
         for (SelectionBox box : boxes) {
             event.renderer.box(
                     box.min().getX(), box.min().getY(), box.min().getZ(),
@@ -589,7 +581,7 @@ public final class MapFrameSelector {
             return;
         for (SelectionBox b : existingBoxes) {
             if (b.contains(corner))
-                return; // already highlighted as part of completed box
+                return;
         }
         List<ItemFrame> atCorner = world.getEntitiesOfClass(ItemFrame.class,
                 new AABB(corner).inflate(0.25), e -> e.blockPosition().equals(corner));

@@ -5,9 +5,7 @@ import meteordevelopment.meteorclient.events.meteor.KeyInputEvent;
 import meteordevelopment.meteorclient.utils.misc.input.KeyAction;
 import meteordevelopment.orbit.EventHandler;
 
-/**
- * Bridges Meteor's KeyEvent (1.21.11) and KeyInputEvent (26.x).
- */
+
 public final class CompatKeyHandler {
     @FunctionalInterface
     public interface KeyCallback {

@@ -40,11 +40,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 
-/**
- * Custom Discord-styled E2E encrypted chat screen for PlumbillerChat.
- * Supports customizable user profiles, Discord-like presence states, user profile popouts,
- * live typing indicators, themes, skin/monogram avatars, and E2EE DMs & groups.
- */
+
 public class PlumbillerChatScreen extends CompatScreen {
     private static final Minecraft mc = Minecraft.getInstance();
 
@@ -73,7 +69,7 @@ public class PlumbillerChatScreen extends CompatScreen {
     private EditBox directorySearchBox;
     private EditBox groupNameBox;
 
-    // Profile editor fields
+
     private EditBox profileDisplayBox;
     private EditBox profileStatusBox;
     private EditBox profilePronounsBox;
@@ -83,7 +79,7 @@ public class PlumbillerChatScreen extends CompatScreen {
     private final Set<String> selectedGroupMembers = new HashSet<>();
     private boolean showGroupMembersModal = false;
 
-    // MapArt sharing & inspection state
+
     private MapSharePayload pendingMapShare = null;
     private boolean showMapPickerModal = false;
     private boolean pickerGroupTab = false;
@@ -760,7 +756,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             ctx.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, pal.textMuted);
         }
 
-        // Bottom Interactive Profile Bar (click to customize profile & status!)
+
         int profileY1 = screenH - profileBarH;
         boolean hProfile = mouseX >= railW && mouseX <= sideX2 && mouseY >= profileY1 && mouseY <= screenH;
         ctx.fill(railW, profileY1, sideX2, screenH, currentMode == Mode.PROFILE_EDIT ? pal.cardSelectedBg : (hProfile ? pal.cardHoverBg : pal.profileBarBg));
@@ -1025,7 +1021,7 @@ public class PlumbillerChatScreen extends CompatScreen {
         int inputContainerY = screenH - 52;
         int inputContainerW = mainW - 28;
 
-        // Animated "X is typing..." indicator
+
         if (!typers.isEmpty()) {
             int dots = (int) ((System.currentTimeMillis() / 380L) % 3L) + 1;
             String dotStr = ".".repeat(dots);
@@ -1059,7 +1055,7 @@ public class PlumbillerChatScreen extends CompatScreen {
 
         ctx.fill(inputContainerX, inputContainerY, inputContainerX + inputContainerW, inputContainerY + 38, pal.inputBg);
 
-        // "+" button to attach a mapart or group from collection
+
         int plusAttachX = inputContainerX + 6;
         int plusAttachY = inputContainerY + 6;
         boolean hAttach = mouseX >= plusAttachX && mouseX <= plusAttachX + 24 && mouseY >= plusAttachY && mouseY <= plusAttachY + 26;
@@ -1238,9 +1234,6 @@ public class PlumbillerChatScreen extends CompatScreen {
         ctx.drawString(this.font, cLabel, padX + (createW - cw) / 2, createY + 11, 0xFFFFFFFF, false);
     }
 
-    // =========================================================================
-    // My Profile & Status Editor View
-    // =========================================================================
 
     private void renderProfileEditorView(CompatGraphics ctx, Palette pal, boolean useSkin, int mainX, int mainY, int mainW, int screenH, int mouseX, int mouseY) {
         if (module == null) return;
@@ -1252,7 +1245,7 @@ public class PlumbillerChatScreen extends CompatScreen {
         int viewY2 = screenH - 44;
 
         AvatarMode avMode = module.profileAvatarMode.get();
-        // Compute total scrollable height
+
         int totalH = avMode != AvatarMode.MC_SKIN ? 445 : 405;
         int visibleH = Math.max(1, viewY2 - viewY1);
         int maxScroll = Math.max(0, totalH - visibleH);
@@ -1271,7 +1264,7 @@ public class PlumbillerChatScreen extends CompatScreen {
 
         ctx.enableScissor(mainX, viewY1, mainX + mainW, viewY2);
 
-        // 1. Live Preview Card
+
         int y = yTop;
         int prevH = 88;
         ctx.fill(padX - 1, y - 1, padX + contentW + 1, y + prevH + 1, pal.divider);
@@ -1296,7 +1289,7 @@ public class PlumbillerChatScreen extends CompatScreen {
 
         y += prevH + 12;
 
-        // 2. Status Mode Selector (4 pills)
+
         ctx.drawString(this.font, "Presence Status:", padX, y, pal.textSecondary, false);
         y += 13;
         PresenceState[] states = PresenceState.values();
@@ -1318,7 +1311,7 @@ public class PlumbillerChatScreen extends CompatScreen {
         }
         y += 30;
 
-        // 3. Banner Swatches
+
         ctx.drawString(this.font, "Profile Banner Color:", padX, y, pal.textSecondary, false);
         y += 13;
         int swSize = 18;
@@ -1332,7 +1325,7 @@ public class PlumbillerChatScreen extends CompatScreen {
         }
         y += 26;
 
-        // 4. Avatar Mode Toggle
+
         ctx.drawString(this.font, "Avatar Style:", padX, y, pal.textSecondary, false);
         int avBtnX = padX + 86;
         int avBtnW = Math.min(180, contentW - 86);
@@ -1341,7 +1334,7 @@ public class PlumbillerChatScreen extends CompatScreen {
         ctx.drawString(this.font, this.font.plainSubstrByWidth(avMode.toString() + " ↻", avBtnW - 10), avBtnX + 6, y + 2, pal.textPrimary, false);
         y += 22;
 
-        // 5. Text Field Positioning (paired cleanly)
+
         int halfW = Math.max(80, (contentW - 10) / 2);
         ctx.drawString(this.font, "Display Name:", padX, y, pal.textMuted, false);
         ctx.drawString(this.font, "Pronouns / Tag:", padX + halfW + 10, y, pal.textMuted, false);
@@ -1393,7 +1386,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             y += 28;
         }
 
-        // 6. Quick Privacy Toggles
+
         ctx.drawString(this.font, "Quick Privacy Toggles:", padX, y, pal.textSecondary, false);
         y += 13;
         int togW = Math.max(60, (contentW - 6) / 2);
@@ -1405,7 +1398,7 @@ public class PlumbillerChatScreen extends CompatScreen {
 
         ctx.disableScissor();
 
-        // Save Profile Button pinned at bottom
+
         int saveY = screenH - 36;
         drawActionButton(ctx, pal, padX, saveY, contentW, 26, "Save & Sync Profile", true, mouseX, mouseY);
     }
@@ -1417,9 +1410,6 @@ public class PlumbillerChatScreen extends CompatScreen {
         ctx.drawString(this.font, this.font.plainSubstrByWidth(label + ": " + (on ? "ON" : "OFF"), w - 22), x + 18, y + 6, on ? pal.textPrimary : pal.textMuted, false);
     }
 
-    // =========================================================================
-    // Other User Profile Popout Modal
-    // =========================================================================
 
     private void renderUserProfileModal(CompatGraphics ctx, Palette pal, boolean useSkin, DirectoryUser u, int mainX, int mainY, int mainW, int screenH, int mouseX, int mouseY) {
         int modalW = Math.min(340, Math.max(200, mainW - 24));
@@ -1431,24 +1421,24 @@ public class PlumbillerChatScreen extends CompatScreen {
         int bioLines = this.font.split(Component.literal(bioText), innerW - 12).size();
         int modalH = Math.min(screenH - 70, 215 + bioLines * 11);
 
-        // Dim backdrop slightly over main panel
+
         ctx.fill(mainX, mainY, mainX + mainW, screenH, 0x88000000);
 
         ctx.fill(modalX - 1, modalY - 1, modalX + modalW + 1, modalY + modalH + 1, pal.divider);
         ctx.fill(modalX, modalY, modalX + modalW, modalY + modalH, pal.sidebarBg);
 
-        // Banner
+
         int bannerCol = AvatarCache.parseHexColor(u.bannerColor, pal.accent);
         ctx.fill(modalX, modalY, modalX + modalW, modalY + 42, bannerCol);
 
-        // Close X
+
         int cx = modalX + modalW - 24;
         int cy = modalY + 6;
         boolean hClose = mouseX >= cx && mouseX <= cx + 18 && mouseY >= cy && mouseY <= cy + 18;
         ctx.fill(cx, cy, cx + 18, cy + 18, hClose ? pal.danger : 0xAA111214);
         ctx.drawString(this.font, "✕", cx + 6, cy + 5, 0xFFFFFFFF, false);
 
-        // Avatar + Status Dot
+
         int avX = modalX + 14;
         int avY = modalY + 18;
         ctx.fill(avX - 3, avY - 3, avX + 47, avY + 47, pal.sidebarBg);
@@ -1457,7 +1447,7 @@ public class PlumbillerChatScreen extends CompatScreen {
         ctx.fill(avX + 33, avY + 33, avX + 47, avY + 47, pal.sidebarBg);
         ctx.fill(avX + 35, avY + 35, avX + 45, avY + 45, dotCol);
 
-        // Identity text
+
         int y = modalY + 70;
         String nameLine = u.getDisplayLabel() + (u.pronouns != null && !u.pronouns.isBlank() ? ("  •  " + u.pronouns) : "");
         ctx.drawString(this.font, this.font.plainSubstrByWidth(nameLine, innerW), modalX + 12, y, pal.textPrimary, false);
@@ -1474,7 +1464,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             y += 13;
         }
 
-        // About Me Box
+
         y += 4;
         int bioBoxH = 22 + bioLines * 11;
         ctx.fill(modalX + 12, y, modalX + modalW - 12, y + bioBoxH, pal.cardBg);
@@ -1482,12 +1472,12 @@ public class PlumbillerChatScreen extends CompatScreen {
         drawWrappedLines(ctx, bioText, modalX + 18, y + 18, innerW - 12, 11, pal.textSecondary);
         y += bioBoxH + 8;
 
-        // Safety Key row
+
         String fpText = "E2E Key: " + ChatCrypto.formatSafetyNumber(u.fingerprint);
         ctx.drawString(this.font, this.font.plainSubstrByWidth(fpText, innerW - 60), modalX + 12, y + 4, u.keyChangedWarning ? pal.warning : pal.success, false);
         drawActionButton(ctx, pal, modalX + modalW - 68, y, 56, 16, u.keyChangedWarning ? "Trust" : "Copy", false, mouseX, mouseY);
 
-        // Action row at bottom of modal
+
         int btnY = modalY + modalH - 34;
         boolean isFriend = PlumbillerChatManager.isFriend(u.usernameLower);
         boolean incoming = PlumbillerChatManager.hasIncomingRequestFrom(u.usernameLower);
@@ -1559,7 +1549,7 @@ public class PlumbillerChatScreen extends CompatScreen {
         int card2Top = card1Bot + 10;
         String themeName = module != null ? module.themePreset.get().toString() : "Discord Dark";
         String pLine1 = "Click your avatar at the bottom-left to customize status, bio, banner & skin!";
-        String pLine2 = "Theme: " + themeName + " (custom colors in Meteor -> PlumbillerChat)";
+        String pLine2 = "Theme: " + themeName + " (switch here or in Meteor -> PlumbillerChat)";
         String pLine3 = "Friends: " + PlumbillerChatManager.getFriends().size()
                 + "  •  Groups: " + PlumbillerChatManager.getGroups().size()
                 + "  •  Users: " + PlumbillerChatManager.getDirectory().size();
@@ -1834,7 +1824,7 @@ public class PlumbillerChatScreen extends CompatScreen {
         int mainX = sideX2;
         int mainW = screenW - mainX;
 
-        // 0. Shared MapArt Inspector Modal interactions
+
         if (inspectedMapShare != null) {
             for (int i = modalHits.size() - 1; i >= 0; --i) {
                 CardHit hit = modalHits.get(i);
@@ -1855,7 +1845,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             return;
         }
 
-        // 0b. MapArt Attachment Picker Modal interactions
+
         if (showMapPickerModal) {
             if (mapPickerSearchBox != null && mapPickerSearchBox.isMouseOver(mouseX, mouseY)) {
                 this.setFocused(mapPickerSearchBox);
@@ -1880,7 +1870,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             return;
         }
 
-        // 0. User Profile Modal interactions
+
         if (inspectedUser != null) {
             DirectoryUser u = inspectedUser;
             int modalW = Math.min(340, Math.max(200, mainW - 24));
@@ -1891,7 +1881,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             int bioLines = this.font.split(Component.literal(bioText), innerW - 12).size();
             int modalH = Math.min(screenH - 70, 215 + bioLines * 11);
 
-            // Click outside modal or on X closes it
+
             int cx = modalX + modalW - 24;
             int cy = modalY + 6;
             if ((mouseX >= cx && mouseX <= cx + 18 && mouseY >= cy && mouseY <= cy + 18)
@@ -1901,7 +1891,7 @@ public class PlumbillerChatScreen extends CompatScreen {
                 return;
             }
 
-            // Copy / Trust key button
+
             int keyRowY = modalY + 70 + 25
                     + (u.customStatus != null && !u.customStatus.isBlank() ? 13 : 0)
                     + (u.online && u.currentServer != null && !u.currentServer.isBlank() ? 13 : 0)
@@ -1918,7 +1908,7 @@ public class PlumbillerChatScreen extends CompatScreen {
                 return;
             }
 
-            // Bottom modal action buttons
+
             int btnY = modalY + modalH - 34;
             if (mouseY >= btnY && mouseY <= btnY + 24) {
                 boolean isFriend = PlumbillerChatManager.isFriend(u.usernameLower);
@@ -2054,7 +2044,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             return;
         }
 
-        // Bottom-left Profile Bar Click -> Open My Profile & Status Editor!
+
         if (mouseX >= railW && mouseX <= sideX2 && mouseY >= screenH - 52 && mouseY <= screenH) {
             switchMode(Mode.PROFILE_EDIT);
             playClickSound();
@@ -2152,7 +2142,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             return;
         }
 
-        // Sidebar DM click
+
         if (mouseX >= railW + 6 && mouseX <= sideX2 - 6 && mouseY >= 68 && mouseY <= screenH - 52) {
             String filterQ = sidebarSearchBox != null ? sidebarSearchBox.getValue().trim().toLowerCase(Locale.ROOT) : "";
             List<StoredChat> filteredDms = new ArrayList<>();
@@ -2223,7 +2213,7 @@ public class PlumbillerChatScreen extends CompatScreen {
                 }
             }
 
-            // Clicking a message sender's avatar opens their profile!
+
             if (mouseX >= mainX + 12 && mouseX <= mainX + 46 && mouseY >= logY1 && mouseY <= logY2) {
                 List<StoredMessage> msgs = PlumbillerChatManager.getMessagesSnapshot(activeChat.chatId);
                 int maxTextW = Math.max(80, mainW - 80);
@@ -2310,7 +2300,7 @@ public class PlumbillerChatScreen extends CompatScreen {
                     boolean incoming = PlumbillerChatManager.hasIncomingRequestFrom(u.usernameLower);
                     boolean outgoing = PlumbillerChatManager.hasOutgoingRequestTo(u.usernameLower);
 
-                    // Clicking avatar/name on left opens profile popout!
+
                     int btnZoneStart = incoming ? (rightEdge - 118) : (isFriend ? (rightEdge - 118) : (rightEdge - 80));
                     if (mouseX < btnZoneStart) {
                         inspectedUser = u;
@@ -2373,7 +2363,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             int padX = mainX + 16;
             int contentW = Math.max(140, mainW - 32);
 
-            // Save button at bottom
+
             int saveY = screenH - 36;
             if (mouseX >= padX && mouseX <= padX + contentW && mouseY >= saveY && mouseY <= saveY + 26) {
                 if (profileDisplayBox != null) module.profileDisplayName.set(profileDisplayBox.getValue().trim());
@@ -2388,7 +2378,7 @@ public class PlumbillerChatScreen extends CompatScreen {
                 return;
             }
 
-            int y = 48 + 10 - profileScrollOffset + 88 + 12 + 13; // Status row Y
+            int y = 48 + 10 - profileScrollOffset + 88 + 12 + 13;
             PresenceState[] states = PresenceState.values();
             int gap = 6;
             int pillW = Math.max(40, (contentW - gap * 3) / 4);
@@ -2525,7 +2515,7 @@ public class PlumbillerChatScreen extends CompatScreen {
 
             String themeName = module != null ? module.themePreset.get().toString() : "Discord Dark";
             String pLine1 = "Click your avatar at the bottom-left to customize status, bio, banner & skin!";
-            String pLine2 = "Theme: " + themeName + " (custom colors in Meteor -> PlumbillerChat)";
+            String pLine2 = "Theme: " + themeName + " (switch here or in Meteor -> PlumbillerChat)";
             String pLine3 = "Friends: " + PlumbillerChatManager.getFriends().size()
                     + "  •  Groups: " + PlumbillerChatManager.getGroups().size()
                     + "  •  Users: " + PlumbillerChatManager.getDirectory().size();
@@ -2877,7 +2867,7 @@ public class PlumbillerChatScreen extends CompatScreen {
         ctx.drawString(this.font, "✕", closeX + 6, closeY + 5, 0xFFFFFFFF, false);
         modalHits.add(new CardHit(closeX, closeY, 18, 18, () -> inspectedMapShare = null));
 
-        // Left: Interactive NxM grid preview (clicking a tile inspects that tile!)
+
         int leftBoxSize = Math.min(180, (modalW - 30) / 2);
         int gx = modalX + 12;
         int gy = modalY + 34;
@@ -2913,7 +2903,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             ctx.drawString(this.font, "NSFW BLURRED", bx + 4, gy + leftBoxSize - 13, 0xFFFCA5A5, false);
         }
 
-        // Right: Inspector Metadata Details
+
         int ix = gx + leftBoxSize + 12;
         int iw = modalX + modalW - ix - 12;
         int iy = modalY + 34;

@@ -5,9 +5,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemDisplayContext;
 import org.joml.Vector3fc;
 
-/**
- * Version-independent baked quad &amp; display transform data for Future Items models.
- */
+
 public final class FutureModelData {
     private FutureModelData() {
     }

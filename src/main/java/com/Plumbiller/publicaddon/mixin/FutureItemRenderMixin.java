@@ -15,10 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Intercepts item model resolution to render future-version item/block models when running
- * an older client on a newer server. Short-circuits immediately when on the latest release.
- */
+
 @Mixin(ItemModelResolver.class)
 public abstract class FutureItemRenderMixin {
     @Inject(method = "appendItemLayers", at = @At("HEAD"), cancellable = true)

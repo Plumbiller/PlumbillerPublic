@@ -6,9 +6,7 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
 
-/**
- * Undo/Redo snapshot stack for NxM studio canvas mutations.
- */
+
 public final class CanvasHistory {
     public record Snapshot(int width, int height, GridCell[] cells) {
         public static Snapshot capture(int width, int height, GridCell[][] grid) {

@@ -2,6 +2,7 @@ package com.Plumbiller.publicaddon.mixin;
 
 import com.Plumbiller.publicaddon.ui.ModInfoScreen;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
+import com.Plumbiller.publicaddon.util.UpdateManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -28,5 +29,10 @@ public abstract class PauseScreenMixin extends Screen {
                 .build();
 
         this.addRenderableWidget(infoButton);
+    }
+
+    @Inject(method = "tick", at = @At("TAIL"))
+    private void checkUpdatePromptOnTick(CallbackInfo ci) {
+        UpdateManager.tryOpenPromptIfReady();
     }
 }

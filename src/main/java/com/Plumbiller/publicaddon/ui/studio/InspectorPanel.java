@@ -22,10 +22,7 @@ import net.minecraft.client.gui.Font;
 import com.Plumbiller.publicaddon.compat.CompatGraphics;
 import net.minecraft.world.level.material.MapColor;
 
-/**
- * Right sidebar of MapArt Studio: high-res preview, pixel loupe, analysis masks, full mapart metadata,
- * world frame locations, and group membership controls.
- */
+
 public final class InspectorPanel {
     public enum MaskMode {
         NONE("Normal"),
@@ -145,7 +142,7 @@ public final class InspectorPanel {
         int curY = top + 4 - scrollY;
         int startY = curY;
 
-        // 1) Large Preview
+
         int previewSize = Math.min(128, Math.max(84, innerW - 12));
         int px = x + (w - previewSize) / 2;
         int py = curY;
@@ -164,7 +161,7 @@ public final class InspectorPanel {
         MapStudioRenderUtils.drawBorder(ctx, px - 1, py - 1, px + previewSize + 1, py + previewSize + 1, 0xFF334155, 1);
         curY += previewSize + 4;
 
-        // Pixel loupe readout if hovering preview
+
         if (mouseY >= top && mouseY < bottom && mouseX >= px && mouseX < px + previewSize
                 && mouseY >= py && mouseY < py + previewSize && entry.state != null && entry.state.colors != null) {
             int mapPx = Math.clamp((int) ((mouseX - px) * 128.0 / previewSize), 0, 127);
@@ -188,7 +185,7 @@ public final class InspectorPanel {
             curY += 13;
         }
 
-        // Mask mode & preview rotation buttons
+
         int btnW = (innerW - 10) / 5;
         int bx = x + pad;
         for (MaskMode mm : MaskMode.values()) {
@@ -205,7 +202,7 @@ public final class InspectorPanel {
                 () -> host.onExportSingleMap(entry, previewRot), "Export this single map as PNG");
         curY += 18;
 
-        // 2) Identity
+
         curY = drawSectionHeader(ctx, tr, x + pad, curY, innerW, "Identity");
         curY = drawKV(ctx, tr, x + pad, curY, innerW, "Name", entry.getPrimaryName(), 0xFFF1F5F9);
         if (entry.knownNames.size() > 1) {
@@ -240,7 +237,7 @@ public final class InspectorPanel {
                     entry.isCensored ? 0xFFEF4444 : 0xFF22D3EE);
         }
 
-        // 2.5) Tags
+
         curY = drawSectionHeader(ctx, tr, x + pad, curY + 2, innerW, "Tags");
         List<String> activeTags = MapTagManager.getTagLabels(entry.colorsId);
         String tagText = activeTags.isEmpty() ? "None" : String.join(", ", activeTags);
@@ -268,7 +265,7 @@ public final class InspectorPanel {
         }
         curY += 16;
 
-        // 3) Technical Mapart Analysis
+
         MapColorData data = entry.getColorData();
         if (data != null) {
             curY = drawSectionHeader(ctx, tr, x + pad, curY + 2, innerW, "Mapart Analysis");
@@ -305,7 +302,7 @@ public final class InspectorPanel {
                 curY = drawKV(ctx, tr, x + pad, curY, innerW, "Flags", flags.trim(), 0xFFF87171);
             }
 
-            // Top color swatches
+
             List<ColorSwatch> swatches = MapStudioRenderUtils.computeTopSwatches(entry.state.colors, 12);
             if (!swatches.isEmpty()) {
                 int swSize = Math.max(8, (innerW - 22) / 12);
@@ -324,7 +321,7 @@ public final class InspectorPanel {
             }
         }
 
-        // 4) Sources & Item Frame Locations
+
         curY = drawSectionHeader(ctx, tr, x + pad, curY + 2, innerW, "Presence & Locations");
         String srcList = entry.sources.stream().map(MapSource::label).reduce((a, b) -> a + ", " + b).orElse("None");
         curY = drawKV(ctx, tr, x + pad, curY, innerW, "Sources", srcList, 0xFFCBD5E1);
@@ -346,7 +343,7 @@ public final class InspectorPanel {
             }
         }
 
-        // 5) Group Memberships
+
         curY = drawSectionHeader(ctx, tr, x + pad, curY + 2, innerW, "Groups");
         String activeGroup = MapGroupUtils.getCurrentGroupName();
         if (activeGroup != null) {
@@ -368,7 +365,7 @@ public final class InspectorPanel {
 
     private void renderMaskOverlay(CompatGraphics ctx, byte[] colors, int rotSteps, int px, int py, int previewSize) {
         byte[] rot = rotSteps == 0 ? colors : MapStudioRenderUtils.rotatedCopy(colors, rotSteps);
-        double step = previewSize / 64.0; // Sample 2x2 blocks for fast 60fps overlay
+        double step = previewSize / 64.0;
         for (int my = 0; my < 128; my += 2) {
             for (int mx = 0; mx < 128; mx += 2) {
                 int raw = rot[mx + my * 128] & 0xFF;

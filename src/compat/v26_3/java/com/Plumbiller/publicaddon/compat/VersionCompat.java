@@ -2,6 +2,7 @@ package com.Plumbiller.publicaddon.compat;
 
 import com.Plumbiller.publicaddon.mapart.MapPreviewTooltip;
 import com.Plumbiller.publicaddon.util.inv.ClickUtils;
+import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -26,6 +27,10 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.math.Fraction;
 import org.jspecify.annotations.NonNull;
+import org.lwjgl.sdl.SDLMouse;
+
+import java.net.URI;
+import java.nio.FloatBuffer;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,9 +38,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
-/**
- * Version-specific compatibility helpers for Minecraft 26.x.
- */
+
 public final class VersionCompat {
     private VersionCompat() {
     }
@@ -48,6 +51,10 @@ public final class VersionCompat {
 
     public static Screen getScreen(Minecraft mc) {
         return mc != null && mc.gui != null ? mc.gui.screen() : null;
+    }
+
+    public static boolean hasOverlay(Minecraft mc) {
+        return mc != null && mc.gui != null && mc.gui.overlay() != null;
     }
 
     public static void showTitle(Minecraft mc, Component title, Component subtitle, int fadeIn, int stay,
@@ -169,13 +176,13 @@ public final class VersionCompat {
     }
 
     public static boolean isMouseButtonDown(int button) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.mouseHandler == null)
-            return false;
+        int mask = SDLMouse.SDL_GetMouseState((FloatBuffer) null, (FloatBuffer) null);
         return switch (button) {
-            case InputConstants.MOUSE_BUTTON_LEFT -> mc.mouseHandler.isLeftPressed();
-            case InputConstants.MOUSE_BUTTON_RIGHT -> mc.mouseHandler.isRightPressed();
-            case InputConstants.MOUSE_BUTTON_MIDDLE -> mc.mouseHandler.isMiddlePressed();
+            case InputConstants.MOUSE_BUTTON_LEFT -> (mask & SDLMouse.SDL_BUTTON_LMASK) != 0;
+            case InputConstants.MOUSE_BUTTON_RIGHT -> (mask & SDLMouse.SDL_BUTTON_RMASK) != 0;
+            case InputConstants.MOUSE_BUTTON_MIDDLE -> (mask & SDLMouse.SDL_BUTTON_MMASK) != 0;
+            case InputConstants.MOUSE_BUTTON_4 -> (mask & SDLMouse.SDL_BUTTON_X1MASK) != 0;
+            case InputConstants.MOUSE_BUTTON_5 -> (mask & SDLMouse.SDL_BUTTON_X2MASK) != 0;
             default -> false;
         };
     }
@@ -188,6 +195,12 @@ public final class VersionCompat {
         } else {
             outXY[0] = 0.0;
             outXY[1] = 0.0;
+        }
+    }
+
+    public static void openUri(URI uri) {
+        if (uri != null) {
+            Blaze3D.openUri(uri);
         }
     }
 

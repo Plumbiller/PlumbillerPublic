@@ -8,9 +8,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 
-/**
- * Version-specific graphics wrapper for Minecraft 26.x (GuiGraphicsExtractor).
- */
+
 public final class CompatGraphics {
     private final GuiGraphicsExtractor raw;
 

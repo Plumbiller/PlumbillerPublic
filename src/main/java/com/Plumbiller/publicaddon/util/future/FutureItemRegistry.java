@@ -27,14 +27,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Diff-only registry and localization loader for future Minecraft versions.
- *
- * <p>On startup, checks Mojang's version manifest to determine {@code latest.release}.
- * If the running client is already on or newer than {@code latest.release}, it becomes a strict no-op.
- * Otherwise, it downloads only lightweight metadata and filters to items/blocks not present
- * in the running client's built-in registries.
- */
+
 public final class FutureItemRegistry {
     private static final String VERSION_MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
     private static final String MCMETA_ITEM_REG_FMT = "https://raw.githubusercontent.com/misode/mcmeta/%s-registries/item/data.min.json";
@@ -345,7 +338,7 @@ public final class FutureItemRegistry {
                 return Integer.compare(pa, pb);
             }
         }
-        // If numeric parts match, pre-release/snapshot string sorts lower than release
+
         boolean aPre = a != null && (a.contains("-") || a.contains("w") || a.contains("pre") || a.contains("rc"));
         boolean bPre = b != null && (b.contains("-") || b.contains("w") || b.contains("pre") || b.contains("rc"));
         if (aPre != bPre) {

@@ -33,10 +33,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Locates placed mapart ItemFrameEntities in the world, verifies line of sight,
- * aims the player camera toward them, and renders a temporary 3D highlight.
- */
+
 public final class MapLocateManager {
     private static final long HIGHLIGHT_DURATION_MS = 12_000L;
     private static final MapLocateManager INSTANCE = new MapLocateManager();

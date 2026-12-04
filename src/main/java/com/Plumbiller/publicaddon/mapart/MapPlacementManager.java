@@ -87,7 +87,7 @@ public final class MapPlacementManager {
     private final HashMap<String, PosData2D> posData2dForName = new HashMap<>();
     private volatile long restockDeadlineNanos;
 
-    // AutoHang state
+
     private Direction placeDir;
     private Level placeWorld;
     private ItemFrame lastIfe;
@@ -112,7 +112,7 @@ public final class MapPlacementManager {
     private boolean handRestockFailed;
     private ItemStack lastHandRestockFallbackStack;
 
-    // AutoUnHang state
+
     private Direction removeDir;
     private Level removeWorld;
     private int removeConstAxis;
@@ -122,7 +122,7 @@ public final class MapPlacementManager {
     private final int[] recentRemoveAttempts = new int[20];
     private int removeAttemptIdx;
 
-    // iFrame AutoPlace state
+
     private Block iframePlaceAgainstBlock;
     private Item iframeItem;
     private Direction iframeDir;
@@ -134,12 +134,12 @@ public final class MapPlacementManager {
             long expiresAtMs) {
     }
 
-    // Studio Blueprint state
+
     private StudioBlueprint studioBlueprint;
     private int studioProgressNotified = -1;
     private CanvasWarning canvasWarning;
 
-    // Group Unhang state
+
     private final LinkedHashSet<Integer> groupUnhangEntityIds = new LinkedHashSet<>();
     private String groupUnhangLabel;
     private int groupUnhangInitialCount;
@@ -220,10 +220,7 @@ public final class MapPlacementManager {
         groupUnhangInitialCount = 0;
     }
 
-    /**
-     * Validates an aimed wall (if looking at an item frame) before arming a StudioBlueprint from command/UI.
-     * Returns true if armed (and anchored if aimed wall fits), or false if aimed wall is too small.
-     */
+
     public boolean tryArmBlueprintWithWallCheck(Minecraft mc, StudioBlueprint bp, boolean notifyIfUnanchored) {
         clearCanvasWarning();
         if (bp == null || mc == null || mc.player == null || mc.level == null)
@@ -256,11 +253,7 @@ public final class MapPlacementManager {
         return true;
     }
 
-    /**
-     * Called from ClientPlayerInteractionManager Mixin HEAD BEFORE any place/rotate packet is sent.
-     * Ensures wall canvas has enough item-frame room for an unanchored StudioBlueprint before placing the 1st map.
-     * Returns true if the interaction MUST be cancelled.
-     */
+
     public boolean validateBlueprintBeforeInteract(Player player, InteractionHand hand, ItemFrame ife,
             MapartHelper cfg) {
         if (studioBlueprint == null || studioBlueprint.isAnchored() || player == null || hand != InteractionHand.MAIN_HAND)
@@ -312,7 +305,7 @@ public final class MapPlacementManager {
             st = MapItem.getSavedData(held, mc.level);
         }
         if (st == null)
-            return false; // Wait for server MapUpdate packet before assuming mismatch
+            return false;
         UUID actual = MapGroupUtils.getIdForMapState(st, false);
         return actual != null && !StudioBlueprint.matchesCell(expected, actual);
     }
@@ -358,14 +351,11 @@ public final class MapPlacementManager {
         return text == null ? null : text.getString();
     }
 
-    // ====================================================================================================
-    // Events from player interactions
-    // ====================================================================================================
 
     public InteractionResult onAttackEntity(Player player, Entity entity, MapartHelper cfg) {
         if (studioBlueprint != null && studioBlueprint.isAnchored()) {
             if (entity instanceof ItemFrame ife && studioBlueprint.isPlaneFrame(ife)) {
-                // Keep blueprint alive when removing a map on the blueprint plane
+
             } else {
                 clearStudioBlueprint();
                 MultiVersionCompat.displayClientMessage(player, Component.literal("Studio Blueprint disarmed"), true);
@@ -378,7 +368,7 @@ public final class MapPlacementManager {
                     && ifePosFilter().test(ife)
                     && (placement = getPlacement(ife.getItem(), cfg)) != null
                     && !placement.equals(ife.blockPosition())) {
-                // Player removed a misplaced map manually; keep auto-hang alive
+
             } else {
                 disableAutoPlace();
             }
@@ -519,9 +509,6 @@ public final class MapPlacementManager {
         }
     }
 
-    // ====================================================================================================
-    // Hand Restock prediction
-    // ====================================================================================================
 
     private PosData2D getPosData2D(List<String> posStrs, boolean isSideways) {
         boolean hasSpace = posStrs.stream().anyMatch(n -> n.indexOf(' ') != -1);
@@ -985,9 +972,6 @@ public final class MapPlacementManager {
         return slots.get(restockFromSlot);
     }
 
-    // ====================================================================================================
-    // AutoHang
-    // ====================================================================================================
 
     private static AxisData getAxisData(ItemFrame ife) {
         BlockPos bp = ife.blockPosition();
@@ -1816,9 +1800,6 @@ public final class MapPlacementManager {
                 mc.gameMode, player, data.ife, interactionPos, InteractionHand.MAIN_HAND));
     }
 
-    // ====================================================================================================
-    // Studio Blueprint Auto-Placer
-    // ====================================================================================================
 
     private void tickStudioBlueprint(LocalPlayer player, MapartHelper cfg) {
         if (studioBlueprint == null || !studioBlueprint.isAnchored() || ClickUtils.hasOngoingClicks())
@@ -1864,7 +1845,7 @@ public final class MapPlacementManager {
                     true);
         }
 
-        // 0) Detect and break any misplaced item or wrong map inside a blueprint target frame so hanging can retry
+
         for (CellTarget target : targets) {
             ItemFrame ife = frameMap.get(target.framePos());
             if (ife == null || ife.getItem().isEmpty())
@@ -1881,7 +1862,7 @@ public final class MapPlacementManager {
             }
         }
 
-        // 1) Fix rotation on any already-hung blueprint tile within reach
+
         for (CellTarget target : targets) {
             ItemFrame ife = frameMap.get(target.framePos());
             if (ife == null || !ife.getItem().is(Items.FILLED_MAP))
@@ -1902,7 +1883,7 @@ public final class MapPlacementManager {
             }
         }
 
-        // 2) Find nearest unhung target that matches a map in player inventory or bundles
+
         boolean canPlaceIframes = cfg.autoHangPlaceIframes.get();
         Direction wallFacing = studioBlueprint.wallFacing();
         List<Slot> slots = player.inventoryMenu.slots;
@@ -2036,9 +2017,6 @@ public final class MapPlacementManager {
                 mc.gameMode, player, targetIfe, interactionPos, InteractionHand.MAIN_HAND));
     }
 
-    // ====================================================================================================
-    // AutoUnHang
-    // ====================================================================================================
 
     private boolean onMapRemoved(ItemFrame ife, MapartHelper cfg) {
         try {
@@ -2185,7 +2163,7 @@ public final class MapPlacementManager {
         if (mc == null || mc.level == null || cfg == null)
             return;
 
-        // 1) Red highlight on item frames still left to unhang
+
         if (!groupUnhangEntityIds.isEmpty() && cfg.highlightUnhangTargets.get()) {
             Color side = cfg.unhangTargetSideColor.get();
             Color line = cfg.unhangTargetLineColor.get();
@@ -2199,7 +2177,7 @@ public final class MapPlacementManager {
             }
         }
 
-        // 2) Green highlight on recipient item frames while Studio Blueprint is armed & anchored
+
         if (studioBlueprint != null && studioBlueprint.isAnchored() && cfg.highlightPlacerTargets.get()) {
             Color side = cfg.placerTargetSideColor.get();
             Color line = cfg.placerTargetLineColor.get();
@@ -2248,7 +2226,7 @@ public final class MapPlacementManager {
             }
         }
 
-        // 3) Required canvas size warning area & missing item-frame slots
+
         if (canvasWarning != null) {
             String curDim = MultiVersionCompat.getWorldDimensionId(mc.level);
             if (System.currentTimeMillis() > canvasWarning.expiresAtMs() || !curDim.equals(canvasWarning.dimensionId())) {
@@ -2272,9 +2250,6 @@ public final class MapPlacementManager {
         }
     }
 
-    // ====================================================================================================
-    // iFrame Auto-Place
-    // ====================================================================================================
 
     private double distFromIframePlane(BlockPos bp) {
         return switch (iframeDir) {

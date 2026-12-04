@@ -19,9 +19,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Cancels problematic QUICK_CRAFT drags on nonstackables/banners/maps (1.21.11).
- */
+
 @Mixin(AbstractContainerMenu.class)
 public abstract class ScreenHandlerMapMixin {
     @Shadow

@@ -12,11 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.world.level.material.MapColor;
 
-/**
- * Arranges selected StudioMapEntry items purely by pixel-edge continuity without relying on map names
- * or user-specified grid dimensions, using dither-smoothed perceptual color/gradient dissimilarity,
- * mutual best-buddy compatibility normalization, collision-free rigid island stitching, and cyclic/2-opt polish.
- */
+
 public final class MapGridAutoArranger {
     public record ArrangeResult(int width, int height, GridCell[][] grid, int placedCount, int unplacedCount,
             int confidencePct, String summary) {
@@ -32,8 +28,8 @@ public final class MapGridAutoArranger {
     private record SeamEdge(int u, int v, boolean horizontal, double compat, double dissim) {
     }
 
-    private static final int BINS_DETAILED = 64; // stride 2px across 128px edge
-    private static final int BINS_COARSE = 32;   // stride 4px for huge n > 420
+    private static final int BINS_DETAILED = 64;
+    private static final int BINS_COARSE = 32;
     private static final int MAX_SOLVER_DIM = 512;
 
     private static final int[] COLOR_ARGB = new int[256];
@@ -51,16 +47,12 @@ public final class MapGridAutoArranger {
         }
     }
 
-    /**
-     * Dither-smoothed boundary descriptors along all 4 edges of a 128x128 tile.
-     * Separates the outermost 2px strip ("outer") from the adjacent 2px interior strip ("inner")
-     * so directional gradient prediction works cleanly even on ordered/Floyd-Steinberg dithered art.
-     */
+
     private static final class TileEdges {
         final int bins;
         final boolean hasColors;
 
-        // 0=top, 1=bottom, 2=left, 3=right; stored flat as [bin * 3 + c]
+
         final int[] topOuter, topInner;
         final int[] bottomOuter, bottomInner;
         final int[] leftOuter, leftInner;
@@ -88,7 +80,7 @@ public final class MapGridAutoArranger {
                 return;
             }
             hasColors = true;
-            int step = 128 / bins; // 2 or 4
+            int step = 128 / bins;
             for (int b = 0; b < bins; ++b) {
                 int center = b * step;
                 sampleHorizontal(colors, center, 0, 1, 2, 3, b, topOuter, topInner, topTrans);
@@ -247,7 +239,7 @@ public final class MapGridAutoArranger {
             edges[i] = new TileEdges(e.state != null ? e.state.colors : null, bins);
         }
 
-        // 1) Compute perceptual direct + gradient edge dissimilarity between every directed pair
+
         double[][] hDissim = new double[n][n];
         double[][] vDissim = new double[n][n];
         for (int i = 0; i < n; ++i) {
@@ -265,7 +257,7 @@ public final class MapGridAutoArranger {
             }
         }
 
-        // 2) Normalize into mutual best-buddy compatibility: compat > 0 iff mutual best buddies AND distinct
+
         double[][] hCompat = new double[n][n];
         double[][] vCompat = new double[n][n];
         computeMutualCompatibilities(n, hDissim, hCompat);
@@ -289,7 +281,7 @@ public final class MapGridAutoArranger {
         double medianBestDissim = estimateMedianBestDissim(n, hDissim, vDissim);
         List<Integer> seedOrder = rankContrastSeeds(n, hCompat, vCompat);
 
-        // 3) Evaluate candidate (W, H) grids (or spend full solver budget on player-specified WxH)
+
         List<int[]> candidates = hasKnownDims
                 ? List.of(new int[] { Math.clamp(knownW, 1, MAX_SOLVER_DIM), Math.clamp(knownH, 1, MAX_SOLVER_DIM) })
                 : buildCandidateDimensions(n);
@@ -445,7 +437,7 @@ public final class MapGridAutoArranger {
                 if (vCompat[j][i] > maxT)
                     maxT = vCompat[j][i];
             }
-            // Tiles with strong mutual buddies on multiple sides are anchors inside detailed image regions
+
             strength[i] = maxR + maxL + maxB + maxT;
         }
         Arrays.sort(idx, (a, b) -> Double.compare(strength[b], strength[a]));
@@ -501,8 +493,8 @@ public final class MapGridAutoArranger {
     }
 
     private static final class Component {
-        final Map<Integer, Coord> tiles = new HashMap<>(); // tileIdx -> local coord
-        final Map<Coord, Integer> coords = new HashMap<>(); // local coord -> tileIdx
+        final Map<Integer, Coord> tiles = new HashMap<>();
+        final Map<Coord, Integer> coords = new HashMap<>();
         int minX, maxX, minY, maxY;
 
         Component(int singleTile) {
@@ -527,7 +519,7 @@ public final class MapGridAutoArranger {
         double bestTotalQuality = Double.NEGATIVE_INFINITY;
         int bestIslandRemainder = Integer.MAX_VALUE;
 
-        // Kruskal confidence tiers -> rigid islands -> Paikin-Tal bounded growth -> cyclic + slice + 2-opt
+
         double[] tiers = deepSolve ? new double[] { 0.03, 0.08, 0.16, 0.28 } : new double[] { 0.06, 0.16 };
         for (double minTierCompat : tiers) {
             List<Component> islands = buildRigidIslands(n, w, h, sortedBuddyEdges, hDissim, vDissim, hCompat, vCompat,
@@ -541,7 +533,7 @@ public final class MapGridAutoArranger {
                 bestIslandRemainder = islands.size();
             }
 
-            // When dimensions are fixed by the player, also test starting from the 2nd largest rigid island
+
             if (deepSolve && islands.size() >= 2 && islands.get(1).tiles.size() >= 4) {
                 List<Component> altOrder = new ArrayList<>(islands);
                 Component second = altOrder.remove(1);
@@ -556,7 +548,7 @@ public final class MapGridAutoArranger {
             }
         }
 
-        // Contrast seed trials (extra seeds when solving user's known dimensions)
+
         int seedTrials = deepSolve
                 ? (n <= 400 ? Math.min(n, 6) : 2)
                 : (n <= 32 ? Math.min(n, 4) : (n <= 150 ? 2 : 1));
@@ -572,7 +564,7 @@ public final class MapGridAutoArranger {
             }
         }
 
-        // Compute summary statistics (buddy ratio & avg seam dissimilarity)
+
         int seamCount = 0;
         int buddyMatches = 0;
         double dissimSum = 0.0;
@@ -609,9 +601,7 @@ public final class MapGridAutoArranger {
         return new DimScore(w, h, bestPlacement, bestTotalQuality, avgDissim, buddyRatio, bestIslandRemainder);
     }
 
-    /**
-     * Collision-free multi-seam verified Kruskal island builder constrained to bounding box <= (w, h).
-     */
+
     private static List<Component> buildRigidIslands(int n, int w, int h, List<SeamEdge> sortedEdges,
             double[][] hDissim, double[][] vDissim, double[][] hCompat, double[][] vCompat,
             double medianBestDissim, double minCompat) {
@@ -622,7 +612,7 @@ public final class MapGridAutoArranger {
 
         double maxAllowedBadDissim = medianBestDissim * 3.8 + 45.0;
 
-        // Pass 1: single/multi-edge high confidence merges; Pass 2: multi-neighbor seam merges at compat > 0
+
         for (int pass = 0; pass < 2; ++pass) {
             double threshold = pass == 0 ? minCompat : 0.005;
             for (SeamEdge edge : sortedEdges) {
@@ -633,7 +623,7 @@ public final class MapGridAutoArranger {
                 if (compA == compB)
                     continue;
 
-                // Keep larger component as A
+
                 Coord posU = compA.tiles.get(edge.u());
                 Coord posV = compB.tiles.get(edge.v());
                 int offX = posU.x() + (edge.horizontal() ? 1 : 0) - posV.x();
@@ -646,7 +636,7 @@ public final class MapGridAutoArranger {
                 if (newMaxX - newMinX + 1 > w || newMaxY - newMinY + 1 > h)
                     continue;
 
-                // Check overlap & evaluate ALL newly created seams between compA and compB
+
                 boolean collision = false;
                 int touchCount = 0;
                 double sumCompat = 0.0;
@@ -697,9 +687,9 @@ public final class MapGridAutoArranger {
                 if (touchCount >= 2 && (sumCompat / touchCount) < -0.10)
                     continue;
 
-                // Perform merge (absorb smaller into larger, translating coordinates cleanly)
+
                 if (compB.tiles.size() > compA.tiles.size()) {
-                    // Swap roles so we mutate the larger component and update fewer owner pointers
+
                     Component tmp = compA;
                     compA = compB;
                     compB = tmp;
@@ -727,11 +717,7 @@ public final class MapGridAutoArranger {
         return result;
     }
 
-    /**
-     * Anchors at the largest rigid island and runs Paikin-Tal bounded best-buddy growth inside WxH.
-     * Also snaps whole secondary islands in when an unplaced tile connects cleanly to a secondary island
-     * without overflowing WxH or colliding with already placed tiles.
-     */
+
     private static int[] assembleFromIslands(int n, int w, int h, List<Component> islands,
             double[][] hDissim, double[][] vDissim, double[][] hCompat, double[][] vCompat,
             double medianBestDissim) {
@@ -824,7 +810,7 @@ public final class MapGridAutoArranger {
                     }
                     double meanDissim = dissimSum / touchCount;
                     double boxBonus = expandsBox ? (compatSum > 0.05 ? 0.0 : -0.15) : 0.08;
-                    // Mutual best buddies ALWAYS go before ambiguous flat seams; interior pockets go before box expansion
+
                     double priority = compatSum + strongNeighbors * 0.14 + (touchCount - 1) * 0.08
                             - meanDissim * 0.0025 + boxBonus;
                     if (priority > localBestScore) {
@@ -842,7 +828,7 @@ public final class MapGridAutoArranger {
             if (bestCell == null || bestTile == -1)
                 break;
 
-            // Check if bestTile belongs to an unplaced rigid island that fits completely right here
+
             Component secIsland = islandByTile.get(bestTile);
             boolean snappedIsland = false;
             if (secIsland != null && secIsland != anchor) {
@@ -931,7 +917,7 @@ public final class MapGridAutoArranger {
             }
         }
 
-        // Match any straggler tiles into the best-fitting empty slots instead of arbitrary linear dumping
+
         for (int tile = 0; tile < n; ++tile) {
             if (used[tile])
                 continue;
@@ -988,10 +974,7 @@ public final class MapGridAutoArranger {
         }
     }
 
-    /**
-     * Global cyclic 2D shift optimization (fixes toroidal border wraps), row/column band slides,
-     * and targeted 2-opt seam polish.
-     */
+
     private static int[] refinePlacement(int n, int w, int h, int[] initial, double[][] hDissim, double[][] vDissim,
             double[][] hCompat, double[][] vCompat, boolean deepSolve) {
         int[] cur = initial.clone();
@@ -1003,7 +986,7 @@ public final class MapGridAutoArranger {
         while (improved && rounds-- > 0) {
             improved = false;
 
-            // Cyclic 2D wrap shift for ALL grids up to 4096 cells (critical when islands start near a border)
+
             if (totalSlots <= 4096) {
                 int[] bestShift = cur;
                 double bestShiftQ = curQuality;
@@ -1033,7 +1016,7 @@ public final class MapGridAutoArranger {
                 }
             }
 
-            // Whole-row and whole-column relocation slides (fixes misplaced edge rows/cols cleanly)
+
             if (deepSolve && w <= 80 && h <= 80 && (w > 1 || h > 1)) {
                 int[] afterRow = h > 1 ? slideBestBand(w, h, cur, true, hDissim, vDissim, hCompat, vCompat) : cur;
                 if (afterRow != cur) {
@@ -1049,7 +1032,7 @@ public final class MapGridAutoArranger {
                 }
             }
 
-            // Pairwise 2-opt swaps focused on all slots (for <= 400 slots) or weakest-neighbor slots first
+
             for (int i = 0; i < totalSlots; ++i) {
                 int ri = i / w, ci = i % w;
                 if (totalSlots > 400 && cur[i] >= 0 && !hasWeakNeighbor(w, h, cur, ri, ci, hCompat, vCompat)) {
@@ -1141,7 +1124,7 @@ public final class MapGridAutoArranger {
             double[][] hCompat, double[][] vCompat) {
         double compat = horiz ? hCompat[a][b] : vCompat[a][b];
         double dissim = horiz ? hDissim[a][b] : vDissim[a][b];
-        // Valid matches stay positive so filled cells prefer remaining contiguous over empty holes
+
         return (compat > 0.0 ? compat * 280.0 : 0.0) + (220.0 - dissim);
     }
 
@@ -1234,7 +1217,7 @@ public final class MapGridAutoArranger {
 
             double direct = redmeanDistance(ar, ag, ab, br, bg, bb);
 
-            // Extrapolate local color slope conservatively from interior into border
+
             int predBr = Math.clamp(ar + ((ar - aInner[idx]) >> 1), 0, 255);
             int predBg = Math.clamp(ag + ((ag - aInner[idx + 1]) >> 1), 0, 255);
             int predBb = Math.clamp(ab + ((ab - aInner[idx + 2]) >> 1), 0, 255);
@@ -1246,7 +1229,7 @@ public final class MapGridAutoArranger {
             double gradErr = 0.5 * (redmeanDistance(br, bg, bb, predBr, predBg, predBb)
                     + redmeanDistance(ar, ag, ab, predAr, predAg, predAb));
 
-            // Huber-capped per-bin error prevents 1-pixel outlier aliasing from dominating the whole seam
+
             double sampleErr = Math.min(240.0, direct * 1.15 + gradErr * 0.45);
             sum += sampleErr;
         }
@@ -1341,9 +1324,7 @@ public final class MapGridAutoArranger {
         return dissim;
     }
 
-    /**
-     * Used by the Seams overlay: higher score = smoother continuity (>= 260 green, >= 80 yellow, < 80 red).
-     */
+
     public static int pairEdgeScore(GridCell a, GridCell b, boolean horizontal, Map<UUID, StudioMapEntry> lookup) {
         TileEdges ea = cellEdges(a, lookup, BINS_COARSE);
         TileEdges eb = cellEdges(b, lookup, BINS_COARSE);

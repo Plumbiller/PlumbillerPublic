@@ -747,9 +747,7 @@ public final class MapStateCacher {
         }
     }
 
-    /**
-     * Deletes a mapart from in-memory caches for the given server so it is removed from RAM.
-     */
+
     public static void deleteFromMemory(String server, Set<Integer> mapIds, Set<String> names, byte[] matchColors) {
         if (server == null || server.isBlank())
             return;
@@ -796,9 +794,7 @@ public final class MapStateCacher {
         }
     }
 
-    /**
-     * Stores an imported map state (for example received over PlumbillerChat) into the current server cache.
-     */
+
     @SuppressWarnings("unchecked")
     public static boolean addImportedMapState(String name, MapItemSavedData state) {
         if (name == null || name.isBlank() || state == null || state.colors == null)

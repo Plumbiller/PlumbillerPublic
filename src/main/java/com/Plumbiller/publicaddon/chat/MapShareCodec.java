@@ -49,11 +49,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
-/**
- * Encodes single maparts and NxM mapart groups (with relative grid coordinates, tags,
- * inspector metadata, and GZIP-compressed 128x128 pixel arrays) into JSON payloads
- * sent inside PlumbillerChat's E2E RSA+AES-GCM encrypted envelopes.
- */
+
 public final class MapShareCodec {
     private static final Gson GSON = new GsonBuilder().create();
     private static final int SHARE_ID_BASE = -1_800_000;
@@ -67,7 +63,7 @@ public final class MapShareCodec {
 
     public static final class MapSharePayload {
         public int version = 1;
-        public String kind = "SINGLE"; // "SINGLE" | "GROUP"
+        public String kind = "SINGLE";
         public String title = "MapArt";
         public int width = 1;
         public int height = 1;
@@ -189,7 +185,7 @@ public final class MapShareCodec {
         if (grid == null || lookup == null || width <= 0 || height <= 0)
             return null;
 
-        // Trim empty outer rows/columns so shared relative coordinates start cleanly at (0,0)
+
         int minC = width, maxC = -1, minR = height, maxR = -1;
         for (int r = 0; r < Math.min(height, grid.length); ++r) {
             if (grid[r] == null)
@@ -258,7 +254,7 @@ public final class MapShareCodec {
         if (group == null || catalog == null || group.resolved().isEmpty())
             return null;
 
-        // 1) Try saved NxM layout JSON for this group first
+
         try {
             StudioLayoutDto dto = MapStudioRenderUtils.loadLayout(group.name());
             if (dto != null && dto.cells != null && !dto.cells.isEmpty()) {
@@ -283,7 +279,7 @@ public final class MapShareCodec {
         } catch (Exception ignored) {
         }
 
-        // 2) Try matching hung item-frame wall nearby
+
         for (WallInfo wall : catalog.walls) {
             int minC = wall.width(), maxC = -1, minR = wall.height(), maxR = -1;
             int matched = 0;
@@ -323,7 +319,7 @@ public final class MapShareCodec {
             }
         }
 
-        // 3) Auto-arrange by pixel continuity if small/medium, otherwise pack cleanly in a grid
+
         List<StudioMapEntry> entries = group.resolved();
         if (entries.size() == 1) {
             MapSharePayload single = buildSingle(entries.getFirst());
@@ -550,10 +546,7 @@ public final class MapShareCodec {
         MapStudioRenderUtils.drawBorder(ctx, ox - 1, oy - 1, ox + drawW + 1, oy + drawH + 1, 0xFF334155, 1);
     }
 
-    /**
-     * Imports a received MapSharePayload into the player's local MapStateCacher, MapTagManager,
-     * and (if a multi-map group) saves a .group file and .json layout so it appears immediately in MapArt Studio.
-     */
+
     public static String saveToLocalCollection(MapSharePayload payload) {
         if (payload == null || payload.tiles.isEmpty())
             return "Nothing to save.";

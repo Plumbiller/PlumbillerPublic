@@ -21,10 +21,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import net.minecraft.world.phys.AABB;
 
-/**
- * Armed NxM mapart layout blueprint used by MapPlacementManager to auto-hang and rotate maps
- * in world item frames by matching image UUIDs rather than relying on item names.
- */
+
 public final class StudioBlueprint {
     public record CellTarget(int col, int row, BlockPos framePos, int targetRotSteps) {
     }
@@ -177,10 +174,7 @@ public final class StudioBlueprint {
         return downDir;
     }
 
-    /**
-     * Validates that the connected item-frame wall containing {@code refFramePos} has enough room and
-     * item frames to fit every non-empty tile of this WxH blueprint before placing the first map.
-     */
+
     public CanvasValidationResult validateWallRoom(Level world, BlockPos refFramePos, int anchorCol, int anchorRow,
             Direction facing, Direction playerHorizFacing) {
         Direction[] axes = resolvePlaneAxes(facing, playerHorizFacing);
@@ -200,7 +194,7 @@ public final class StudioBlueprint {
             allPlanePos.add(f.blockPosition());
         }
 
-        // BFS connected component of the target wall canvas (8-connected so 1 missing inner frame still stays in-wall)
+
         Set<BlockPos> component = new HashSet<>();
         Queue<BlockPos> queue = new ArrayDeque<>();
         if (allPlanePos.contains(refFramePos)) {
@@ -234,8 +228,7 @@ public final class StudioBlueprint {
         int wallW = component.isEmpty() ? 0 : (maxH - minH + 1);
         int wallH = component.isEmpty() ? 0 : (maxV - minV + 1);
 
-        // If the connected wall matches or is smaller than the blueprint dimensions and anchor is (0,0),
-        // align impliedTopLeft to the wall's top-left so warnings/fits frame the exact existing wall cleanly.
+
         if (anchorCol == 0 && anchorRow == 0 && wallW <= width && wallH <= height && !component.isEmpty()) {
             BlockPos wallTopLeft = refFramePos.relative(rDir, minH).relative(dDir, minV);
             impliedTopLeft = wallTopLeft;

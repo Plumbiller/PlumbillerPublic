@@ -29,9 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Texture lookup, pixel rotation, swatch analysis, PNG export, and layout JSON persistence for MapArt Studio.
- */
+
 public final class MapStudioRenderUtils {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 

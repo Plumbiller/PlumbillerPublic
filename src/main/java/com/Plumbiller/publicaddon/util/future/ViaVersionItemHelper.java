@@ -7,10 +7,7 @@ import net.minecraft.world.item.component.CustomData;
 
 import java.util.Optional;
 
-/**
- * Extracts protocol translation metadata markers from {@link DataComponents#CUSTOM_DATA}
- * on rewritten server-to-client item stacks.
- */
+
 public final class ViaVersionItemHelper {
     private ViaVersionItemHelper() {
     }
@@ -36,7 +33,7 @@ public final class ViaVersionItemHelper {
             return null;
         }
 
-        // 1. Prefer explicit string identifiers first
+
         for (String key : tag.keySet()) {
             if (isIdKey(key)) {
                 Optional<String> s = tag.getString(key);
@@ -49,7 +46,7 @@ public final class ViaVersionItemHelper {
             }
         }
 
-        // 2. Check nested compounds (e.g. ViaVersion / ViaBackwards custom payloads)
+
         for (String key : tag.keySet()) {
             if (key.startsWith("VV|") || key.startsWith("VB|")
                     || key.equalsIgnoreCase("viaversion") || key.equalsIgnoreCase("viafabricplus")) {
@@ -63,7 +60,7 @@ public final class ViaVersionItemHelper {
             }
         }
 
-        // 3. Numeric protocol ID fallback (e.g. "VB|Protocol26_3To26_2|id": 1235)
+
         for (String key : tag.keySet()) {
             if (isIdKey(key)) {
                 Optional<Integer> rawInt = tag.getInt(key);

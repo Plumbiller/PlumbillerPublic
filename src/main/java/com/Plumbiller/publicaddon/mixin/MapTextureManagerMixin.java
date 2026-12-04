@@ -12,10 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Intercepts map texture lookups to display a blurred substitute when a map is tagged NSFW
- * and MapartHelper's blur-nsfw-maps option is enabled.
- */
+
 @Mixin(MapTextureManager.class)
 public abstract class MapTextureManagerMixin {
     @Shadow

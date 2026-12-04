@@ -11,9 +11,7 @@ import net.minecraft.world.level.saveddata.maps.MapId;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Lists nearby hung item frames holding filled maps with missing/deleted server MapStates.
- */
+
 public class DeletedMapsNearbyCommand extends CompatCommand {
     public DeletedMapsNearbyCommand() {
         super("deletedmapsnearby", "Lists nearby item frames holding maps whose MapState is null/deleted.");

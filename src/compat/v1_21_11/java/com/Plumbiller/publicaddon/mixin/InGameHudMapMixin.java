@@ -8,9 +8,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-/**
- * Applies MapartHelper map highlight colors to the held item HUD name (1.21.11).
- */
+
 @Mixin(Gui.class)
 public abstract class InGameHudMapMixin {
     @ModifyVariable(method = "renderSelectedItemName", at = @At("STORE"), ordinal = 0)

@@ -14,10 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
-/**
- * Tracks container content/slot packets to correlate future-version items across slots.
- * Short-circuits immediately when running on the latest Minecraft release.
- */
+
 @Mixin(ClientPacketListener.class)
 public abstract class ViaVersionPacketMixin {
     @Inject(method = "handleContainerContent", at = @At("TAIL"))

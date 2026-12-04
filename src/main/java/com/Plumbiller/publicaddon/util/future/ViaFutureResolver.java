@@ -16,10 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Resolves rewritten placeholder stacks to future-version item IDs belonging strictly
- * to the DIFF set between the running client version and the latest Minecraft release.
- */
+
 public final class ViaFutureResolver {
     private static final Pattern VB_ITEM_PATTERN = Pattern.compile("vb\\.(?:item|block)\\.([a-z0-9_\\-]+)");
     private static final Pattern MC_KEY_PATTERN = Pattern.compile("(?:item|block)\\.minecraft\\.([a-z0-9_\\-]+)");
@@ -40,7 +37,7 @@ public final class ViaFutureResolver {
             return null;
         }
 
-        // Fast slot override check if caller provided container coordinates
+
         if (containerId >= 0 && slot >= 0) {
             String tracked = DisplayFutureItems.getFutureItemInSlot(containerId, slot);
             if (tracked != null && FutureItemRegistry.isDiffFutureItem(tracked)) {
@@ -66,7 +63,7 @@ public final class ViaFutureResolver {
     }
 
     private static String doResolve(ItemStack stack) {
-        // 1. CustomModelData strings injected by modern protocol translators (e.g. strings=[minecraft:straw_bed])
+
         CustomModelData cmd = stack.get(DataComponents.CUSTOM_MODEL_DATA);
         if (cmd != null) {
             List<String> strings = cmd.strings();
@@ -80,7 +77,7 @@ public final class ViaFutureResolver {
             }
         }
 
-        // 2. ItemModel component pointing directly to a future identifier
+
         Identifier itemModel = stack.get(DataComponents.ITEM_MODEL);
         if (itemModel != null) {
             String candidate = FutureItemRegistry.cleanItemId(itemModel.getPath());
@@ -89,7 +86,7 @@ public final class ViaFutureResolver {
             }
         }
 
-        // 3. Translatable keys, version-prefixed names ("26.2 Sulfur Cube Bucket"), or localized names
+
         String fromCustomName = extractFromComponent(stack.get(DataComponents.CUSTOM_NAME), 0);
         if (fromCustomName != null) {
             return fromCustomName;
@@ -99,13 +96,13 @@ public final class ViaFutureResolver {
             return fromItemName;
         }
 
-        // 4. CustomData component markers ("VV|...", "VB|Protocol...|id", etc.)
+
         String fromCustomData = ViaVersionItemHelper.extractFutureIdFromCustomData(stack);
         if (fromCustomData != null) {
             return fromCustomData;
         }
 
-        // 5. Fallback hover name text (handles merged/default component names with version prefix)
+
         try {
             String hover = stack.getHoverName().getString();
             String fromHover = matchTextToDiffId(hover);
@@ -115,7 +112,7 @@ public final class ViaFutureResolver {
         } catch (Exception ignored) {
         }
 
-        // 6. Lore lines containing minecraft:<id>
+
         ItemLore lore = stack.get(DataComponents.LORE);
         if (lore != null) {
             for (Component line : lore.lines()) {
@@ -207,7 +204,7 @@ public final class ViaFutureResolver {
             }
         }
 
-        // Match version-prefixed display names such as "26.2 Sulfur Cube Bucket" or "26.3 Straw Bed"
+
         Matcher vm = VERSION_NAME_PATTERN.matcher(trimmed);
         if (vm.matches()) {
             String unprefixed = vm.group(1).trim();
