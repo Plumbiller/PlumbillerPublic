@@ -33,6 +33,7 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 
 
 public final class PlumbillerChatManager {
@@ -45,6 +46,13 @@ public final class PlumbillerChatManager {
         t.setDaemon(true);
         return t;
     });
+    private static final ExecutorService HISTORY_WRITER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "PlumbillerChat-History");
+        t.setDaemon(true);
+        return t;
+    });
+    private static volatile Map<String, ChatStorage.StoredChat> pendingHistorySnapshot = null;
+    private static final Object HISTORY_WRITE_LOCK = new Object();
 
     private static boolean initialized = false;
     private static final Object STATE_LOCK = new Object();
@@ -63,6 +71,7 @@ public final class PlumbillerChatManager {
     private static final List<Runnable> listeners = Collections.synchronizedList(new ArrayList<>());
     private static final Map<String, List<String>> typingByChat = new ConcurrentHashMap<>();
     private static final Map<String, ShareChunkBuffer> incomingShareChunks = new ConcurrentHashMap<>();
+    private static final Set<String> blockedUsers = ConcurrentHashMap.newKeySet();
 
     private static final class ShareChunkBuffer {
         final int total;
@@ -77,6 +86,7 @@ public final class PlumbillerChatManager {
     private static volatile boolean fastSync = false;
     private static volatile String activeChatId = null;
     private static volatile long lastSyncAtMs = 0L;
+    private static volatile long serverClockOffsetMs = 0L;
     private static volatile String lastRelayError = null;
     private static volatile boolean relayConnected = false;
     private static volatile long lastTypingSentMs = 0L;
@@ -206,6 +216,9 @@ public final class PlumbillerChatManager {
 
             chats.clear();
             chats.putAll(ChatStorage.loadHistory());
+
+            blockedUsers.clear();
+            blockedUsers.addAll(ChatStorage.loadBlockedUsers());
         }
     }
 
@@ -599,6 +612,18 @@ public final class PlumbillerChatManager {
 
             JsonObject root = JsonParser.parseString(syncResp.body()).getAsJsonObject();
 
+            long serverNow = System.currentTimeMillis();
+            if (root.has("serverTime") && root.get("serverTime").isJsonPrimitive()) {
+                try {
+                    long srv = root.get("serverTime").getAsLong();
+                    if (srv > 0L) {
+                        serverNow = srv;
+                        serverClockOffsetMs = srv - System.currentTimeMillis();
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
             Map<String, DirectoryUser> byLower = new HashMap<>();
             List<DirectoryUser> newDir = parseUserArray(root.getAsJsonArray("directory"), byLower);
             List<DirectoryUser> newFriends = parseUserArray(root.getAsJsonArray("friends"), null);
@@ -607,9 +632,8 @@ public final class PlumbillerChatManager {
             List<GroupInfo> newGroups = parseGroupArray(root.getAsJsonArray("groups"));
 
 
-            if (mod != null && mod.respectIgnoreList.get()) {
-                newIncoming.removeIf(u -> Ignore.isIgnored(u.username));
-            }
+            newIncoming.removeIf(u -> isBlocked(u.usernameLower)
+                    || (mod != null && mod.respectIgnoreList.get() && Ignore.isIgnored(u.username)));
 
 
             Set<String> prevIncoming = new HashSet<>();
@@ -678,10 +702,34 @@ public final class PlumbillerChatManager {
                 groups.addAll(newGroups);
             }
 
+            if (root.has("blockedUsers") && root.get("blockedUsers").isJsonArray()) {
+                Set<String> serverBlocked = new LinkedHashSet<>();
+                for (JsonElement el : root.getAsJsonArray("blockedUsers")) {
+                    if (el.isJsonPrimitive()) {
+                        String b = el.getAsString().trim().toLowerCase(Locale.ROOT);
+                        if (!b.isEmpty()) serverBlocked.add(b);
+                    }
+                }
+                if (!blockedUsers.equals(serverBlocked)) {
+                    blockedUsers.clear();
+                    blockedUsers.addAll(serverBlocked);
+                    ChatStorage.saveBlockedUsers(blockedUsers);
+                }
+            }
+
+
+            boolean historyDirty = false;
+            Set<String> activeGroupIds = new HashSet<>();
+            for (GroupInfo g : newGroups) {
+                if (g != null && g.id != null) {
+                    activeGroupIds.add(g.id);
+                }
+            }
 
             synchronized (STATE_LOCK) {
                 for (DirectoryUser f : newFriends) {
                     String cid = canonicalDirectChatId(identity.usernameLower, f.usernameLower);
+                    boolean existed = chats.containsKey(cid);
                     ChatStorage.StoredChat chat = chats.computeIfAbsent(cid, id -> {
                         ChatStorage.StoredChat c = new ChatStorage.StoredChat();
                         c.chatId = id;
@@ -690,10 +738,15 @@ public final class PlumbillerChatManager {
                         c.otherUsernameLower = f.usernameLower;
                         return c;
                     });
+                    if (!existed || !Objects.equals(chat.title, f.username)
+                            || !Objects.equals(chat.otherUsernameLower, f.usernameLower)) {
+                        historyDirty = true;
+                    }
                     chat.title = f.username;
                     chat.otherUsernameLower = f.usernameLower;
                 }
                 for (GroupInfo g : newGroups) {
+                    boolean existed = chats.containsKey(g.id);
                     ChatStorage.StoredChat chat = chats.computeIfAbsent(g.id, id -> {
                         ChatStorage.StoredChat c = new ChatStorage.StoredChat();
                         c.chatId = id;
@@ -702,8 +755,27 @@ public final class PlumbillerChatManager {
                         c.createdBy = g.createdBy;
                         return c;
                     });
+                    if (!existed || !Objects.equals(chat.title, g.name)
+                            || !Objects.equals(chat.createdBy, g.createdBy)) {
+                        historyDirty = true;
+                    }
                     chat.title = g.name;
                     chat.createdBy = g.createdBy;
+                }
+                boolean pruned = chats.entrySet().removeIf(e -> {
+                    ChatStorage.StoredChat c = e.getValue();
+                    if (c == null || !"GROUP".equalsIgnoreCase(c.chatType)) {
+                        return false;
+                    }
+                    if (!activeGroupIds.contains(e.getKey())) {
+                        String prefix = "|" + e.getKey() + "|";
+                        incomingShareChunks.keySet().removeIf(k -> k.contains(prefix));
+                        return true;
+                    }
+                    return false;
+                });
+                if (pruned) {
+                    historyDirty = true;
                 }
             }
 
@@ -722,14 +794,18 @@ public final class PlumbillerChatManager {
                     String iv = getStr(obj, "iv");
                     String ciphertext = getStr(obj, "ciphertext");
                     String signature = getStr(obj, "signature");
-                    long timestamp = obj.has("timestamp") ? obj.get("timestamp").getAsLong() : System.currentTimeMillis();
+                    long timestamp = obj.has("timestamp") ? obj.get("timestamp").getAsLong() : serverNow;
+                    long serverCreatedAt = (obj.has("created_at") && obj.get("created_at").isJsonPrimitive())
+                            ? obj.get("created_at").getAsLong()
+                            : Math.min(timestamp, serverNow);
 
                     ackIds.add(msgId);
 
                     DirectoryUser senderUser = byLower.get(senderLower);
                     String senderDisplay = senderUser != null ? senderUser.username : senderLower;
 
-                    if (mod != null && mod.respectIgnoreList.get() && Ignore.isIgnored(senderDisplay)) {
+                    if (isBlocked(senderLower)
+                            || (mod != null && mod.respectIgnoreList.get() && Ignore.isIgnored(senderDisplay))) {
                         continue;
                     }
 
@@ -804,15 +880,19 @@ public final class PlumbillerChatManager {
                         stored.senderLower = senderLower;
                         stored.content = msgText;
                         stored.mapShareJson = mapShareJson;
-                        stored.timestamp = timestamp;
+                        stored.timestamp = serverCreatedAt > 0L ? serverCreatedAt : timestamp;
+                        stored.displayOrder = stored.timestamp;
                         stored.replyToSender = replySender;
                         stored.replyToPreview = replyPreview;
                         stored.signatureVerified = senderPub != null;
                         stored.fromMe = senderLower.equals(identity.usernameLower);
 
                         boolean inserted = insertMessageIntoChat(stored, senderDisplay, senderLower);
-                        if (inserted && !stored.fromMe) {
-                            alertIncomingMessage(stored);
+                        if (inserted) {
+                            historyDirty = true;
+                            if (!stored.fromMe) {
+                                alertIncomingMessage(stored);
+                            }
                         }
                     } catch (Exception e) {
                         Main.LOG.warn("Failed to decrypt PlumbillerChat message {}: {}", msgId, e.getMessage());
@@ -828,9 +908,9 @@ public final class PlumbillerChatManager {
                 sendSigned("POST", "/messages/ack", GSON.toJson(ack), identity.usernameLower, myPrivateKey);
             }
 
-            if (mod == null || mod.saveLocalHistory.get()) {
+            if (historyDirty && (mod == null || mod.saveLocalHistory.get())) {
                 synchronized (STATE_LOCK) {
-                    ChatStorage.saveHistory(new LinkedHashMap<>(chats));
+                    scheduleSaveHistoryLocked();
                 }
             }
 
@@ -842,7 +922,12 @@ public final class PlumbillerChatManager {
                     if (entry.getValue().isJsonArray()) {
                         List<String> names = new ArrayList<>();
                         for (JsonElement n : entry.getValue().getAsJsonArray()) {
-                            if (n.isJsonPrimitive()) names.add(n.getAsString());
+                            if (n.isJsonPrimitive()) {
+                                String nameStr = n.getAsString();
+                                if (!isBlocked(nameStr)) {
+                                    names.add(nameStr);
+                                }
+                            }
                         }
                         if (!names.isEmpty()) {
                             typingByChat.put(entry.getKey(), names);
@@ -856,6 +941,39 @@ public final class PlumbillerChatManager {
             relayConnected = false;
             lastRelayError = e.getMessage();
             notifyListeners();
+        }
+    }
+
+    private static long syncedNowMs() {
+        return System.currentTimeMillis() + serverClockOffsetMs;
+    }
+
+    private static long messageOrderKey(ChatStorage.StoredMessage m) {
+        if (m == null) return 0L;
+        return m.displayOrder > 0L ? m.displayOrder : m.timestamp;
+    }
+
+    private static void scheduleSaveHistoryLocked() {
+        Map<String, ChatStorage.StoredChat> snap = new LinkedHashMap<>(chats.size());
+        for (Map.Entry<String, ChatStorage.StoredChat> e : chats.entrySet()) {
+            snap.put(e.getKey(), copyChatSnapshot(e.getValue()));
+        }
+        synchronized (HISTORY_WRITE_LOCK) {
+            boolean alreadyQueued = pendingHistorySnapshot != null;
+            pendingHistorySnapshot = snap;
+            if (!alreadyQueued) {
+                HISTORY_WRITER.execute(() -> {
+                    while (true) {
+                        Map<String, ChatStorage.StoredChat> toWrite;
+                        synchronized (HISTORY_WRITE_LOCK) {
+                            toWrite = pendingHistorySnapshot;
+                            pendingHistorySnapshot = null;
+                        }
+                        if (toWrite == null) break;
+                        ChatStorage.saveHistory(toWrite);
+                    }
+                });
+            }
         }
     }
 
@@ -879,9 +997,19 @@ public final class PlumbillerChatManager {
                 }
             }
 
+            long maxOrder = 0L;
+            if (!chat.messages.isEmpty()) {
+                maxOrder = messageOrderKey(chat.messages.getLast());
+            }
+            if (msg.fromMe) {
+                msg.displayOrder = Math.max(msg.timestamp, maxOrder + 1L);
+            } else if (msg.displayOrder <= 0L) {
+                msg.displayOrder = msg.timestamp;
+            }
+
             chat.messages.add(msg);
-            chat.messages.sort(Comparator.comparingLong(m -> m.timestamp));
-            chat.lastActivity = Math.max(chat.lastActivity, msg.timestamp);
+            chat.messages.sort(Comparator.comparingLong(PlumbillerChatManager::messageOrderKey));
+            chat.lastActivity = Math.max(chat.lastActivity, messageOrderKey(msg));
 
             Minecraft mc = Minecraft.getInstance();
             boolean screenOpenAndViewingThis = mc != null
@@ -982,6 +1110,144 @@ public final class PlumbillerChatManager {
         });
     }
 
+    public static boolean isBlocked(String usernameOrLower) {
+        if (usernameOrLower == null || usernameOrLower.isBlank()) return false;
+        return blockedUsers.contains(usernameOrLower.trim().toLowerCase(Locale.ROOT));
+    }
+
+    public static Set<String> getBlockedUsersSnapshot() {
+        return new LinkedHashSet<>(blockedUsers);
+    }
+
+    public static CompletableFuture<ActionResult> blockUser(String username) {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!isConfigured() || username == null || username.isBlank()) {
+                return new ActionResult(false, "Invalid username.");
+            }
+            String lower = username.trim().toLowerCase(Locale.ROOT);
+            if (identity != null && lower.equals(identity.usernameLower)) {
+                return new ActionResult(false, "You cannot block yourself.");
+            }
+            blockedUsers.add(lower);
+            ChatStorage.saveBlockedUsers(blockedUsers);
+
+            synchronized (incomingRequests) {
+                incomingRequests.removeIf(u -> lower.equals(u.usernameLower));
+            }
+            synchronized (outgoingRequests) {
+                outgoingRequests.removeIf(u -> lower.equals(u.usernameLower));
+            }
+            synchronized (STATE_LOCK) {
+                String cid = canonicalDirectChatId(identity.usernameLower, lower);
+                ChatStorage.StoredChat chat = chats.get(cid);
+                if (chat != null) {
+                    chat.unreadCount = 0;
+                    PlumbillerChat mod = getModule();
+                    if (mod == null || mod.saveLocalHistory.get()) {
+                        scheduleSaveHistoryLocked();
+                    }
+                }
+            }
+
+            try {
+                JsonObject body = new JsonObject();
+                body.addProperty("username", username.trim());
+                sendSigned("POST", "/users/block", GSON.toJson(body), identity.usernameLower, myPrivateKey);
+            } catch (Exception ignored) {
+            }
+
+            notifyListeners();
+            return new ActionResult(true, "Blocked " + username.trim() + ".");
+        });
+    }
+
+    public static CompletableFuture<ActionResult> unblockUser(String username) {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!isConfigured() || username == null || username.isBlank()) {
+                return new ActionResult(false, "Invalid username.");
+            }
+            String lower = username.trim().toLowerCase(Locale.ROOT);
+            blockedUsers.remove(lower);
+            ChatStorage.saveBlockedUsers(blockedUsers);
+
+            try {
+                JsonObject body = new JsonObject();
+                body.addProperty("username", username.trim());
+                sendSigned("POST", "/users/unblock", GSON.toJson(body), identity.usernameLower, myPrivateKey);
+            } catch (Exception ignored) {
+            }
+
+            notifyListeners();
+            return new ActionResult(true, "Unblocked " + username.trim() + ".");
+        });
+    }
+
+    public static boolean isGroupOwner(GroupInfo grp) {
+        return identity != null && grp != null && grp.createdBy != null
+                && grp.createdBy.equalsIgnoreCase(identity.usernameLower);
+    }
+
+    public static CompletableFuture<ActionResult> addGroupMember(String groupId, String username) {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!isConfigured()) return new ActionResult(false, "Not configured.");
+            if (groupId == null || groupId.isBlank() || username == null || username.isBlank()) {
+                return new ActionResult(false, "Invalid group or username.");
+            }
+            GroupInfo grp = getGroupById(groupId);
+            if (grp == null) return new ActionResult(false, "Group not synced yet.");
+            if (!isGroupOwner(grp)) return new ActionResult(false, "Only the group owner can add members.");
+            try {
+                JsonObject body = new JsonObject();
+                body.addProperty("groupId", groupId);
+                body.addProperty("username", username.trim());
+                HttpResponse<String> resp = sendSigned("POST", "/groups/add", GSON.toJson(body),
+                        identity.usernameLower, myPrivateKey);
+                if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                    syncBlocking();
+                    return new ActionResult(true, "Added " + username.trim() + " to group.");
+                }
+                if (resp.statusCode() == 404) {
+                    return new ActionResult(false, "Relay does not support /groups/add yet (worker update needed).");
+                }
+                return new ActionResult(false, extractError(resp.body(), "HTTP " + resp.statusCode()));
+            } catch (Exception e) {
+                return new ActionResult(false, e.getMessage());
+            }
+        });
+    }
+
+    public static CompletableFuture<ActionResult> kickGroupMember(String groupId, String username) {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!isConfigured()) return new ActionResult(false, "Not configured.");
+            if (groupId == null || groupId.isBlank() || username == null || username.isBlank()) {
+                return new ActionResult(false, "Invalid group or username.");
+            }
+            GroupInfo grp = getGroupById(groupId);
+            if (grp == null) return new ActionResult(false, "Group not synced yet.");
+            if (!isGroupOwner(grp)) return new ActionResult(false, "Only the group owner can kick members.");
+            if (username.trim().equalsIgnoreCase(identity.usernameLower)) {
+                return new ActionResult(false, "Use Leave Group to leave your own group.");
+            }
+            try {
+                JsonObject body = new JsonObject();
+                body.addProperty("groupId", groupId);
+                body.addProperty("username", username.trim());
+                HttpResponse<String> resp = sendSigned("POST", "/groups/kick", GSON.toJson(body),
+                        identity.usernameLower, myPrivateKey);
+                if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                    syncBlocking();
+                    return new ActionResult(true, "Removed " + username.trim() + " from group.");
+                }
+                if (resp.statusCode() == 404) {
+                    return new ActionResult(false, "Relay does not support /groups/kick yet (worker update needed).");
+                }
+                return new ActionResult(false, extractError(resp.body(), "HTTP " + resp.statusCode()));
+            } catch (Exception e) {
+                return new ActionResult(false, e.getMessage());
+            }
+        });
+    }
+
     public static CompletableFuture<ActionResult> leaveGroup(String groupId) {
         return CompletableFuture.supplyAsync(() -> {
             if (!isConfigured()) return new ActionResult(false, "Not configured.");
@@ -993,7 +1259,10 @@ public final class PlumbillerChatManager {
                 if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
                     synchronized (STATE_LOCK) {
                         chats.remove(groupId);
-                        ChatStorage.saveHistory(new LinkedHashMap<>(chats));
+                        PlumbillerChat mod = getModule();
+                        if (mod == null || mod.saveLocalHistory.get()) {
+                            scheduleSaveHistoryLocked();
+                        }
                     }
                     syncBlocking();
                     return new ActionResult(true, "Left group.");
@@ -1015,7 +1284,7 @@ public final class PlumbillerChatManager {
                 return new ActionResult(false, "Invalid message");
             }
 
-            long ts = System.currentTimeMillis();
+            long ts = syncedNowMs();
             String trimmed = text.trim();
 
             JsonObject inner = new JsonObject();
@@ -1039,6 +1308,9 @@ public final class PlumbillerChatManager {
                     }
                 }
             } else {
+                if (isBlocked(chat.otherUsernameLower)) {
+                    return new ActionResult(false, "User is blocked. Unblock them first to send messages.");
+                }
                 DirectoryUser target = findUserByLower(chat.otherUsernameLower);
                 if (target == null) return new ActionResult(false, "Recipient not found in relay directory.");
                 recipients.add(target);
@@ -1062,7 +1334,7 @@ public final class PlumbillerChatManager {
             PlumbillerChat mod = getModule();
             if (mod == null || mod.saveLocalHistory.get()) {
                 synchronized (STATE_LOCK) {
-                    ChatStorage.saveHistory(new LinkedHashMap<>(chats));
+                    scheduleSaveHistoryLocked();
                 }
             }
             notifyListeners();
@@ -1107,6 +1379,9 @@ public final class PlumbillerChatManager {
                 if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
                     return new ActionResult(true, "Sent");
                 }
+                if (resp.statusCode() == 403 && "GROUP".equalsIgnoreCase(chat.chatType)) {
+                    syncNowAsync();
+                }
                 return new ActionResult(false, extractError(resp.body(), "HTTP " + resp.statusCode()));
             } catch (Exception e) {
                 return new ActionResult(false, e.getMessage());
@@ -1120,12 +1395,22 @@ public final class PlumbillerChatManager {
             MapShareCodec.MapSharePayload payload,
             ChatStorage.StoredMessage replyTo
     ) {
+        return sendMapShare(chat, caption, payload, replyTo, null);
+    }
+
+    public static CompletableFuture<ActionResult> sendMapShare(
+            ChatStorage.StoredChat chat,
+            String caption,
+            MapShareCodec.MapSharePayload payload,
+            ChatStorage.StoredMessage replyTo,
+            Consumer<String> progressCallback
+    ) {
         return CompletableFuture.supplyAsync(() -> {
             if (!isConfigured() || chat == null || payload == null || payload.tiles.isEmpty()) {
                 return new ActionResult(false, "Invalid mapart share payload");
             }
 
-            long ts = System.currentTimeMillis();
+            long ts = syncedNowMs();
             String trimmedCaption = caption != null ? caption.trim() : "";
             String shareJson = MapShareCodec.toJson(payload);
             String dimTag = payload.isGroup() ? (" (" + payload.width + "x" + payload.height + ")") : "";
@@ -1143,6 +1428,9 @@ public final class PlumbillerChatManager {
                     }
                 }
             } else {
+                if (isBlocked(chat.otherUsernameLower)) {
+                    return new ActionResult(false, "User is blocked. Unblock them first to send messages.");
+                }
                 DirectoryUser target = findUserByLower(chat.otherUsernameLower);
                 if (target == null) return new ActionResult(false, "Recipient not found in relay directory.");
                 recipients.add(target);
@@ -1169,7 +1457,7 @@ public final class PlumbillerChatManager {
                 insertMessageIntoChat(localMsg, identity.username, identity.usernameLower);
                 if (mod == null || mod.saveLocalHistory.get()) {
                     synchronized (STATE_LOCK) {
-                        ChatStorage.saveHistory(new LinkedHashMap<>(chats));
+                        scheduleSaveHistoryLocked();
                     }
                 }
                 notifyListeners();
@@ -1177,86 +1465,111 @@ public final class PlumbillerChatManager {
             }
 
             try {
-                List<String> innerPayloads = new ArrayList<>();
-                if (shareJson.length() <= 2_400) {
-                    JsonObject inner = new JsonObject();
-                    inner.addProperty("text", displayContent);
-                    if (localMsg.replyToSender != null) {
-                        inner.addProperty("replyToSender", localMsg.replyToSender);
-                        inner.addProperty("replyToPreview", localMsg.replyToPreview);
-                    }
-                    inner.add("mapShare", JsonParser.parseString(shareJson));
-                    innerPayloads.add(GSON.toJson(inner));
-                } else {
-                    String gzB64 = MapShareCodec.gzipToB64(shareJson);
-                    String transferId = UUID.randomUUID().toString();
-                    int chunkSize = 2_400;
-                    int total = Math.max(1, (gzB64.length() + chunkSize - 1) / chunkSize);
-                    for (int ci = 0; ci < total; ++ci) {
-                        int start = ci * chunkSize;
-                        int end = Math.min(gzB64.length(), start + chunkSize);
-                        JsonObject inner = new JsonObject();
-                        inner.addProperty("text", ci == 0 ? displayContent : "");
-                        if (ci == 0 && localMsg.replyToSender != null) {
-                            inner.addProperty("replyToSender", localMsg.replyToSender);
-                            inner.addProperty("replyToPreview", localMsg.replyToPreview);
+                boolean singleInline = shareJson.length() <= 2_400;
+                String gzB64 = singleInline ? null : MapShareCodec.gzipToB64(shareJson);
+                String transferId = UUID.randomUUID().toString();
+                int[] chunkSizesToTry = { 64_000, 32_000, 12_000, 6_000, 2_400 };
+                int sizeIdx = 0;
+
+                while (true) {
+                    int chunkSize = chunkSizesToTry[sizeIdx];
+                    List<String> innerPayloads = buildShareInnerPayloads(
+                            singleInline, shareJson, gzB64, transferId, chunkSize,
+                            displayContent, localMsg.replyToSender, localMsg.replyToPreview);
+
+                    boolean tooLargeOnFirst = false;
+                    int total = innerPayloads.size();
+
+                    for (int pi = 0; pi < total; ++pi) {
+                        if (pi > 0) {
+                            Thread.sleep(total > 1 ? 150L : 25L);
                         }
-                        JsonObject chk = new JsonObject();
-                        chk.addProperty("transferId", transferId);
-                        chk.addProperty("index", ci);
-                        chk.addProperty("total", total);
-                        chk.addProperty("data", gzB64.substring(start, end));
-                        inner.add("mapShareChunk", chk);
-                        innerPayloads.add(GSON.toJson(inner));
-                    }
-                }
+                        if (total > 1 && progressCallback != null) {
+                            progressCallback.accept(
+                                    "Sharing '" + payload.title + "' (" + (pi + 1) + "/" + total + ")...");
+                        }
 
-                for (int pi = 0; pi < innerPayloads.size(); ++pi) {
-                    if (pi > 0) {
-                        Thread.sleep(25L);
-                    }
-                    long msgTs = ts + pi;
-                    String payloadJson = innerPayloads.get(pi);
-                    JsonObject reqBody = new JsonObject();
-                    reqBody.addProperty("chatType", chat.chatType);
-                    reqBody.addProperty("chatId", chat.chatId);
-                    JsonArray envelopes = new JsonArray();
+                        long msgTs = ts + pi;
+                        String payloadJson = innerPayloads.get(pi);
+                        JsonObject reqBody = new JsonObject();
+                        reqBody.addProperty("chatType", chat.chatType);
+                        reqBody.addProperty("chatId", chat.chatId);
+                        JsonArray envelopes = new JsonArray();
 
-                    for (DirectoryUser recipient : recipients) {
-                        PublicKey recPub = ChatCrypto.decodePublicKey(recipient.publicKey);
-                        ChatCrypto.EncryptedPayload enc = ChatCrypto.encryptMessage(
-                                chat.chatType,
-                                chat.chatId,
-                                identity.usernameLower,
-                                recipient.usernameLower,
-                                msgTs,
-                                payloadJson,
-                                recPub,
-                                myPrivateKey
-                        );
-                        JsonObject env = new JsonObject();
-                        env.addProperty("id", UUID.randomUUID().toString());
-                        env.addProperty("recipient", recipient.usernameLower);
-                        env.addProperty("encryptedKey", enc.encryptedKey);
-                        env.addProperty("iv", enc.iv);
-                        env.addProperty("ciphertext", enc.ciphertext);
-                        env.addProperty("signature", enc.signature);
-                        env.addProperty("timestamp", msgTs);
-                        envelopes.add(env);
-                    }
+                        for (DirectoryUser recipient : recipients) {
+                            PublicKey recPub = ChatCrypto.decodePublicKey(recipient.publicKey);
+                            ChatCrypto.EncryptedPayload enc = ChatCrypto.encryptMessage(
+                                    chat.chatType,
+                                    chat.chatId,
+                                    identity.usernameLower,
+                                    recipient.usernameLower,
+                                    msgTs,
+                                    payloadJson,
+                                    recPub,
+                                    myPrivateKey
+                            );
+                            JsonObject env = new JsonObject();
+                            env.addProperty("id", UUID.randomUUID().toString());
+                            env.addProperty("recipient", recipient.usernameLower);
+                            env.addProperty("encryptedKey", enc.encryptedKey);
+                            env.addProperty("iv", enc.iv);
+                            env.addProperty("ciphertext", enc.ciphertext);
+                            env.addProperty("signature", enc.signature);
+                            env.addProperty("timestamp", msgTs);
+                            envelopes.add(env);
+                        }
 
-                    reqBody.add("envelopes", envelopes);
-                    HttpResponse<String> resp = sendSigned("POST", "/messages/send", GSON.toJson(reqBody),
-                            identity.usernameLower, myPrivateKey);
-                    if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                        return new ActionResult(false, extractError(resp.body(), "HTTP " + resp.statusCode()));
+                        reqBody.add("envelopes", envelopes);
+                        String bodyStr = GSON.toJson(reqBody);
+
+                        int attempts = 0;
+                        final int maxRateLimitRetries = 8;
+                        while (true) {
+                            HttpResponse<String> resp = sendSigned("POST", "/messages/send", bodyStr,
+                                    identity.usernameLower, myPrivateKey);
+                            int code = resp.statusCode();
+                            if (code >= 200 && code < 300) {
+                                break;
+                            }
+                            String errMsg = extractError(resp.body(), "HTTP " + code);
+                            String errLower = errMsg.toLowerCase(Locale.ROOT);
+                            boolean isTooLarge = code == 413 || (code == 400 && (errLower.contains("large")
+                                    || errLower.contains("size") || errLower.contains("length") || errLower.contains("limit")));
+                            if (!singleInline && pi == 0 && isTooLarge && sizeIdx + 1 < chunkSizesToTry.length) {
+                                sizeIdx++;
+                                tooLargeOnFirst = true;
+                                break;
+                            }
+                            boolean isRateLimited = code == 429 || errLower.contains("rate limit") || errLower.contains("slow down");
+                            if (isRateLimited && attempts < maxRateLimitRetries) {
+                                long waitMs = resolveRetryDelayMs(resp, attempts);
+                                attempts++;
+                                if (progressCallback != null) {
+                                    progressCallback.accept("Rate limited sending '" + payload.title + "' — waiting "
+                                            + ((waitMs + 999L) / 1000L)
+                                            + "s (chunk " + (pi + 1) + "/" + total + ")...");
+                                }
+                                Thread.sleep(waitMs);
+                                continue;
+                            }
+                            if (code == 403 && "GROUP".equalsIgnoreCase(chat.chatType)) {
+                                syncNowAsync();
+                            }
+                            return new ActionResult(false, errMsg);
+                        }
+                        if (tooLargeOnFirst) {
+                            break;
+                        }
+                    }
+                    if (!tooLargeOnFirst) {
+                        break;
                     }
                 }
 
                 insertMessageIntoChat(localMsg, identity.username, identity.usernameLower);
                 if (mod == null || mod.saveLocalHistory.get()) {
                     synchronized (STATE_LOCK) {
-                        ChatStorage.saveHistory(new LinkedHashMap<>(chats));
+                        scheduleSaveHistoryLocked();
                     }
                 }
                 notifyListeners();
@@ -1265,6 +1578,64 @@ public final class PlumbillerChatManager {
                 return new ActionResult(false, e.getMessage());
             }
         });
+    }
+
+    private static List<String> buildShareInnerPayloads(
+            boolean singleInline,
+            String shareJson,
+            String gzB64,
+            String transferId,
+            int chunkSize,
+            String displayContent,
+            String replyToSender,
+            String replyToPreview
+    ) {
+        List<String> innerPayloads = new ArrayList<>();
+        if (singleInline) {
+            JsonObject inner = new JsonObject();
+            inner.addProperty("text", displayContent);
+            if (replyToSender != null) {
+                inner.addProperty("replyToSender", replyToSender);
+                inner.addProperty("replyToPreview", replyToPreview);
+            }
+            inner.add("mapShare", JsonParser.parseString(shareJson));
+            innerPayloads.add(GSON.toJson(inner));
+            return innerPayloads;
+        }
+        int total = Math.max(1, (gzB64.length() + chunkSize - 1) / chunkSize);
+        for (int ci = 0; ci < total; ++ci) {
+            int start = ci * chunkSize;
+            int end = Math.min(gzB64.length(), start + chunkSize);
+            JsonObject inner = new JsonObject();
+            inner.addProperty("text", ci == 0 ? displayContent : "");
+            if (ci == 0 && replyToSender != null) {
+                inner.addProperty("replyToSender", replyToSender);
+                inner.addProperty("replyToPreview", replyToPreview);
+            }
+            JsonObject chk = new JsonObject();
+            chk.addProperty("transferId", transferId);
+            chk.addProperty("index", ci);
+            chk.addProperty("total", total);
+            chk.addProperty("data", gzB64.substring(start, end));
+            inner.add("mapShareChunk", chk);
+            innerPayloads.add(GSON.toJson(inner));
+        }
+        return innerPayloads;
+    }
+
+    private static long resolveRetryDelayMs(HttpResponse<String> resp, int attempt) {
+        Optional<String> retryAfter = resp.headers().firstValue("Retry-After");
+        if (retryAfter.isPresent()) {
+            try {
+                long sec = Long.parseLong(retryAfter.get().trim());
+                if (sec > 0) {
+                    return Math.min(30_000L, sec * 1000L + 250L);
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        long[] schedule = { 2000L, 4000L, 8000L, 12000L, 16000L, 20000L, 25000L, 30000L };
+        return schedule[Math.min(attempt, schedule.length - 1)];
     }
 
     public static ChatStorage.StoredChat openOrCreateLocalDirectChat(DirectoryUser user) {
@@ -1298,7 +1669,7 @@ public final class PlumbillerChatManager {
                 changed = true;
                 PlumbillerChat mod = getModule();
                 if (mod == null || mod.saveLocalHistory.get()) {
-                    ChatStorage.saveHistory(new LinkedHashMap<>(chats));
+                    scheduleSaveHistoryLocked();
                 }
             }
         }
@@ -1314,7 +1685,7 @@ public final class PlumbillerChatManager {
                 chat.messages.removeIf(m -> Objects.equals(m.id, msgId));
                 PlumbillerChat mod = getModule();
                 if (mod == null || mod.saveLocalHistory.get()) {
-                    ChatStorage.saveHistory(new LinkedHashMap<>(chats));
+                    scheduleSaveHistoryLocked();
                 }
             }
         }
@@ -1329,7 +1700,7 @@ public final class PlumbillerChatManager {
                 chat.unreadCount = 0;
                 PlumbillerChat mod = getModule();
                 if (mod == null || mod.saveLocalHistory.get()) {
-                    ChatStorage.saveHistory(new LinkedHashMap<>(chats));
+                    scheduleSaveHistoryLocked();
                 }
             }
         }
@@ -1354,11 +1725,31 @@ public final class PlumbillerChatManager {
         synchronized (STATE_LOCK) {
             List<ChatStorage.StoredChat> list = new ArrayList<>(chats.size());
             for (ChatStorage.StoredChat c : chats.values()) {
-                list.add(copyChatSnapshot(c));
+                list.add(copyChatSummarySnapshot(c));
             }
             list.sort((a, b) -> Long.compare(b.lastActivity, a.lastActivity));
             return list;
         }
+    }
+
+    public static ChatStorage.StoredChat getChatById(String chatId) {
+        if (chatId == null) return null;
+        synchronized (STATE_LOCK) {
+            ChatStorage.StoredChat c = chats.get(chatId);
+            return c != null ? copyChatSummarySnapshot(c) : null;
+        }
+    }
+
+    private static ChatStorage.StoredChat copyChatSummarySnapshot(ChatStorage.StoredChat src) {
+        ChatStorage.StoredChat copy = new ChatStorage.StoredChat();
+        copy.chatId = src.chatId;
+        copy.chatType = src.chatType;
+        copy.title = src.title;
+        copy.otherUsernameLower = src.otherUsernameLower;
+        copy.createdBy = src.createdBy;
+        copy.lastActivity = src.lastActivity;
+        copy.unreadCount = src.unreadCount;
+        return copy;
     }
 
     public static List<ChatStorage.StoredMessage> getMessagesSnapshot(String chatId) {

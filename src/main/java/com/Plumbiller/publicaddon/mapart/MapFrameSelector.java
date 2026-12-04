@@ -7,6 +7,7 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.modules.MapartHelper.SelectorDisplayMode;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
+import com.Plumbiller.publicaddon.util.inv.InvUtils;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -361,27 +362,55 @@ public final class MapFrameSelector {
 
 
     public static boolean saveWallLayoutForGroup(Minecraft mc, String groupName) {
+        return saveWallLayoutForGroup(mc, groupName, null);
+    }
+
+    public static boolean saveWallLayoutForGroup(Minecraft mc, String groupName, Set<UUID> allowedUuids) {
         WallInfo wall = extractWallInfo(mc);
-        return saveWallLayout(wall, groupName);
+        return saveWallLayout(wall, groupName, allowedUuids);
     }
 
     public static boolean saveWallLayoutForBox(Minecraft mc, SelectionBox box, String groupName) {
-        WallInfo wall = extractWallInfoForBox(mc, box);
-        return saveWallLayout(wall, groupName);
+        return saveWallLayoutForBox(mc, box, groupName, null);
     }
 
-    private static boolean saveWallLayout(WallInfo wall, String groupName) {
+    public static boolean saveWallLayoutForBox(Minecraft mc, SelectionBox box, String groupName,
+            Set<UUID> allowedUuids) {
+        WallInfo wall = extractWallInfoForBox(mc, box);
+        return saveWallLayout(wall, groupName, allowedUuids);
+    }
+
+    private static boolean belongsToAllowedSet(UUID uuid, Set<UUID> allowedUuids) {
+        if (uuid == null || allowedUuids == null)
+            return true;
+        if (allowedUuids.contains(uuid))
+            return true;
+        if (MapGroupUtils.getUnlockedHandling() != UnlockedMapHandling.UNIQUE) {
+            UUID toggled = new UUID(InvUtils.toggleLsb(uuid.getMostSignificantBits()), uuid.getLeastSignificantBits());
+            return allowedUuids.contains(toggled);
+        }
+        return false;
+    }
+
+    private static boolean saveWallLayout(WallInfo wall, String groupName, Set<UUID> allowedUuids) {
         if (wall == null || groupName == null || groupName.isBlank())
             return false;
         GridCell[][] grid = new GridCell[wall.height()][wall.width()];
+        int kept = 0;
         for (int r = 0; r < wall.height(); ++r) {
             for (int c = 0; c < wall.width(); ++c) {
                 int idx = r * wall.width() + c;
                 if (idx < wall.cells().size()) {
-                    grid[r][c] = wall.cells().get(idx);
+                    GridCell cell = wall.cells().get(idx);
+                    if (cell != null && cell.colorsId() != null && belongsToAllowedSet(cell.colorsId(), allowedUuids)) {
+                        grid[r][c] = cell;
+                        kept++;
+                    }
                 }
             }
         }
+        if (kept == 0)
+            return false;
         try {
             MapStudioRenderUtils.saveLayout(groupName, wall.width(), wall.height(), grid, groupName);
             return true;

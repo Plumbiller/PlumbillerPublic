@@ -861,7 +861,16 @@ public class MapartHelper extends Module {
         return inst;
     }
 
+    public static boolean isModuleActive() {
+        MapartHelper inst = get();
+        return inst != null && inst.isActive();
+    }
+
     private void applyCacheConfig() {
+        if (!isActive()) {
+            MapStateCacher.disableCaching();
+            return;
+        }
         MapStateCacher.configure(
                 cacheMode.get(),
                 cacheUnlocked.get(),
@@ -901,7 +910,7 @@ public class MapartHelper extends Module {
         placementManager.resetAll();
         MapGuiOverlay.onScreenClosed();
         MapStateTracker.clearSessionState();
-        MapStateCacher.saveAllDirty();
+        MapStateCacher.flushAndDisableCaching();
         loadedPosContainerHandler = null;
         echestCacheLoaded = false;
     }

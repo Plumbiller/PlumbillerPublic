@@ -21,6 +21,7 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.WallInfo;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
+import com.Plumbiller.publicaddon.util.inv.InvUtils;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import java.io.ByteArrayInputStream;
@@ -41,24 +42,34 @@ import java.util.UUID;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import com.Plumbiller.publicaddon.compat.CompatGraphics;
+import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 
 public final class MapShareCodec {
     private static final Gson GSON = new GsonBuilder().create();
-    private static final int SHARE_ID_BASE = -1_800_000;
+    private static final int MAX_PARSED_CACHE = 256;
+    private static final int MAX_SHARE_TEXTURES = 4096;
 
-    private static final Map<String, MapSharePayload> parsedCache = new HashMap<>();
-    private static final Map<String, DecodedTileTexture> tileTextureCache = new HashMap<>();
-    private static int nextShareTextureId = SHARE_ID_BASE;
+    private static final Map<String, MapSharePayload> parsedCache = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, MapSharePayload> eldest) {
+            return size() > MAX_PARSED_CACHE;
+        }
+    };
+    private static final Map<String, ShareTextureEntry> tileTextureCache = new LinkedHashMap<>(128, 0.75f, true);
+    private static final List<Identifier> pendingTextureReleases = new ArrayList<>();
+    private static long nextShareTextureId = 1L;
 
-    private record DecodedTileTexture(MapId mapId, MapItemSavedData state, byte[] rawColors) {
+    private record ShareTextureEntry(Identifier textureId, DynamicTexture texture) {
     }
 
     public static final class MapSharePayload {
@@ -146,8 +157,6 @@ public final class MapShareCodec {
                 if (parsed.height <= 0)
                     parsed.height = 1;
                 synchronized (parsedCache) {
-                    if (parsedCache.size() > 256)
-                        parsedCache.clear();
                     parsedCache.put(json, parsed);
                 }
                 return parsed;
@@ -250,30 +259,55 @@ public final class MapShareCodec {
         return p;
     }
 
+    private static boolean belongsToGroup(UUID uuid, Set<UUID> groupUuids) {
+        if (uuid == null || groupUuids == null || groupUuids.isEmpty())
+            return false;
+        if (groupUuids.contains(uuid))
+            return true;
+        if (MapGroupUtils.getUnlockedHandling() != MapGroupUtils.UnlockedMapHandling.UNIQUE) {
+            UUID toggled = new UUID(InvUtils.toggleLsb(uuid.getMostSignificantBits()), uuid.getLeastSignificantBits());
+            return groupUuids.contains(toggled);
+        }
+        return false;
+    }
+
     public static MapSharePayload buildFromGroup(GroupInfo group, MapStudioCatalog catalog) {
         if (group == null || catalog == null || group.resolved().isEmpty())
             return null;
 
-
+        Set<UUID> allowedUuids = group.uuids();
         try {
             StudioLayoutDto dto = MapStudioRenderUtils.loadLayout(group.name());
-            if (dto != null && dto.cells != null && !dto.cells.isEmpty()) {
+            boolean groupMatchesDto = dto != null && dto.cells != null && !dto.cells.isEmpty()
+                    && (dto.linkedGroup == null || dto.linkedGroup.isBlank()
+                            || dto.linkedGroup.equalsIgnoreCase(group.name()));
+            if (groupMatchesDto) {
                 int w = Math.max(1, dto.width);
                 int h = Math.max(1, dto.height);
                 GridCell[][] g = new GridCell[h][w];
+                Set<UUID> matchedInLayout = new HashSet<>();
                 for (LayoutCellDto lc : dto.cells) {
                     if (lc.col >= 0 && lc.col < w && lc.row >= 0 && lc.row < h && lc.uuid != null) {
                         UUID id = UUID.fromString(lc.uuid);
                         StudioMapEntry resolved = catalog.findEntryForGroupUuid(id);
-                        if (resolved != null) {
+                        if (resolved != null && (belongsToGroup(id, allowedUuids)
+                                || belongsToGroup(resolved.colorsId, allowedUuids))) {
                             g[lc.row][lc.col] = new GridCell(resolved.colorsId, lc.rotSteps, lc.hintName, lc.hintMapId);
+                            matchedInLayout.add(resolved.colorsId);
                         }
                     }
                 }
-                MapSharePayload fromLayout = buildFromGrid(group.name(), w, h, g, catalog.byUuid);
-                if (fromLayout != null) {
-                    fromLayout.kind = "GROUP";
-                    return fromLayout;
+                int minRequired = Math.max(1, (int) Math.ceil(group.resolved().size() * 0.5));
+                if (matchedInLayout.size() >= minRequired) {
+                    MapSharePayload fromLayout = buildFromGrid(group.name(), w, h, g, catalog.byUuid);
+                    if (fromLayout != null) {
+                        fromLayout.kind = "GROUP";
+                        return fromLayout;
+                    }
+                } else {
+                    Main.LOG.warn(
+                            "MapShareCodec: Ignoring stale or mismatched layout '{}' ({} matched vs {} resolved in group)",
+                            group.name(), matchedInLayout.size(), group.resolved().size());
                 }
             }
         } catch (Exception ignored) {
@@ -282,15 +316,15 @@ public final class MapShareCodec {
 
         for (WallInfo wall : catalog.walls) {
             int minC = wall.width(), maxC = -1, minR = wall.height(), maxR = -1;
-            int matched = 0;
+            Set<UUID> matchedUnique = new HashSet<>();
             for (int r = 0; r < wall.height(); ++r) {
                 for (int c = 0; c < wall.width(); ++c) {
                     int idx = r * wall.width() + c;
                     if (idx >= wall.cells().size())
                         continue;
                     GridCell cell = wall.cells().get(idx);
-                    if (cell != null && cell.colorsId() != null && group.uuids().contains(cell.colorsId())) {
-                        matched++;
+                    if (cell != null && cell.colorsId() != null && belongsToGroup(cell.colorsId(), allowedUuids)) {
+                        matchedUnique.add(cell.colorsId());
                         minC = Math.min(minC, c);
                         maxC = Math.max(maxC, c);
                         minR = Math.min(minR, r);
@@ -298,7 +332,8 @@ public final class MapShareCodec {
                     }
                 }
             }
-            if (matched >= 2 && matched >= Math.ceil(group.uuids().size() * 0.6)) {
+            int wallReq = Math.min(group.resolved().size(), Math.max(2, (int) Math.ceil(allowedUuids.size() * 0.6)));
+            if (matchedUnique.size() >= wallReq) {
                 int cw = maxC - minC + 1;
                 int ch = maxR - minR + 1;
                 GridCell[][] g = new GridCell[ch][cw];
@@ -306,7 +341,7 @@ public final class MapShareCodec {
                     for (int c = minC; c <= maxC; ++c) {
                         int idx = r * wall.width() + c;
                         GridCell cell = idx < wall.cells().size() ? wall.cells().get(idx) : null;
-                        if (cell != null && group.uuids().contains(cell.colorsId())) {
+                        if (cell != null && belongsToGroup(cell.colorsId(), allowedUuids)) {
                             g[r - minR][c - minC] = cell;
                         }
                     }
@@ -496,22 +531,92 @@ public final class MapShareCodec {
         if (mc == null || tile == null || tile.colorsGzipB64 == null)
             return null;
         int rot = Math.floorMod(rotSteps, 4);
-        String key = (tile.uuid != null ? tile.uuid : tile.name) + ":" + rot + ":" + forceBlur;
-        DecodedTileTexture cached;
+        String key = (tile.uuid != null ? tile.uuid : tile.name) + ":"
+                + Integer.toHexString(tile.colorsGzipB64.hashCode()) + "_" + tile.colorsGzipB64.length()
+                + ":" + rot + ":" + forceBlur;
         synchronized (tileTextureCache) {
-            cached = tileTextureCache.get(key);
-            if (cached == null) {
-                MapItemSavedData ms = buildMapStateForTile(tile, rot, forceBlur);
-                if (ms == null)
-                    return null;
-                byte[] raw = decodeTileColors(tile);
-                cached = new DecodedTileTexture(new MapId(nextShareTextureId--), ms, raw);
-                if (tileTextureCache.size() > 512)
-                    tileTextureCache.clear();
-                tileTextureCache.put(key, cached);
+            ShareTextureEntry existing = tileTextureCache.get(key);
+            if (existing != null && existing.texture().getPixels() != null) {
+                return existing.textureId();
+            }
+            byte[] raw = decodeTileColors(tile);
+            if (raw == null)
+                return null;
+            return registerOrReplaceShareTextureLocked(mc, key, raw, rot, forceBlur);
+        }
+    }
+
+    public static void flushPendingTextureReleases(Minecraft mc) {
+        if (mc == null || mc.getTextureManager() == null)
+            return;
+        List<Identifier> toRelease;
+        synchronized (tileTextureCache) {
+            if (pendingTextureReleases.isEmpty())
+                return;
+            toRelease = new ArrayList<>(pendingTextureReleases);
+            pendingTextureReleases.clear();
+        }
+        for (Identifier id : toRelease) {
+            try {
+                mc.getTextureManager().release(id);
+            } catch (Exception ignored) {
             }
         }
-        return mc.getMapTextureManager().prepareMapTexture(cached.mapId(), cached.state());
+    }
+
+    public static Identifier getOrCreatePreviewTexture(Minecraft mc, UUID colorsId, byte[] rawColors, int rotSteps,
+            boolean forceBlur) {
+        if (mc == null || rawColors == null || rawColors.length != 128 * 128)
+            return null;
+        int rot = Math.floorMod(rotSteps, 4);
+        String key = (colorsId != null ? colorsId.toString() : ("raw_" + java.util.Arrays.hashCode(rawColors)))
+                + ":" + rot + ":" + forceBlur;
+        synchronized (tileTextureCache) {
+            ShareTextureEntry existing = tileTextureCache.get(key);
+            if (existing != null && existing.texture().getPixels() != null) {
+                return existing.textureId();
+            }
+            return registerOrReplaceShareTextureLocked(mc, key, rawColors, rot, forceBlur);
+        }
+    }
+
+    private static Identifier registerOrReplaceShareTextureLocked(Minecraft mc, String key, byte[] rawColors, int rot,
+            boolean forceBlur) {
+        if (mc.getTextureManager() == null)
+            return null;
+        byte[] finalColors = rot == 0 ? rawColors : MapStudioRenderUtils.rotatedCopy(rawColors, rot);
+        if (forceBlur) {
+            finalColors = MapTagManager.createBlurredColors(finalColors);
+        }
+        if (finalColors == null || finalColors.length != 128 * 128)
+            return null;
+
+        NativeImage img = new NativeImage(128, 128, false);
+        for (int y = 0; y < 128; ++y) {
+            int rowOff = y * 128;
+            for (int x = 0; x < 128; ++x) {
+                img.setPixel(x, y, MapColor.getColorFromPackedId(finalColors[rowOff + x] & 0xFF));
+            }
+        }
+        Identifier texId = Identifier.fromNamespaceAndPath("publicaddon", "map_share/" + (nextShareTextureId++));
+        DynamicTexture dynTex = new DynamicTexture(texId::toString, img);
+        mc.getTextureManager().register(texId, dynTex);
+
+        ShareTextureEntry prev = tileTextureCache.put(key, new ShareTextureEntry(texId, dynTex));
+        if (prev != null && !prev.textureId().equals(texId)) {
+            pendingTextureReleases.add(prev.textureId());
+        }
+        while (tileTextureCache.size() > MAX_SHARE_TEXTURES) {
+            var it = tileTextureCache.entrySet().iterator();
+            if (!it.hasNext())
+                break;
+            var eldest = it.next();
+            if (eldest.getKey().equals(key))
+                break;
+            it.remove();
+            pendingTextureReleases.add(eldest.getValue().textureId());
+        }
+        return texId;
     }
 
     public static void drawPayloadPreview(Minecraft mc, CompatGraphics ctx, MapSharePayload payload,
@@ -523,9 +628,9 @@ public final class MapShareCodec {
         int cols = Math.max(1, payload.width);
         int rows = Math.max(1, payload.height);
         double scale = Math.min((double) boxW / cols, (double) boxH / rows);
-        int tilePx = Math.max(4, (int) Math.floor(scale));
-        int drawW = tilePx * cols;
-        int drawH = tilePx * rows;
+        int tilePx = Math.max(1, (int) Math.floor(scale));
+        int drawW = Math.min(boxW, tilePx * cols);
+        int drawH = Math.min(boxH, tilePx * rows);
         int ox = boxX + (boxW - drawW) / 2;
         int oy = boxY + (boxH - drawH) / 2;
 
@@ -540,7 +645,9 @@ public final class MapShareCodec {
             if (tex != null) {
                 int tx = ox + cell.col * tilePx;
                 int ty = oy + cell.row * tilePx;
-                MultiVersionCompat.drawTexture(ctx, tex, tx, ty, tilePx, tilePx, false);
+                if (tx + tilePx <= ox + drawW && ty + tilePx <= oy + drawH) {
+                    MultiVersionCompat.drawTexture(ctx, tex, tx, ty, tilePx, tilePx, false);
+                }
             }
         }
         MapStudioRenderUtils.drawBorder(ctx, ox - 1, oy - 1, ox + drawW + 1, oy + drawH + 1, 0xFF334155, 1);

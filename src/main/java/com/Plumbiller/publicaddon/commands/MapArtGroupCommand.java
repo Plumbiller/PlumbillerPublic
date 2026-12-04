@@ -238,7 +238,7 @@ public class MapArtGroupCommand extends CompatCommand {
         }
         MapGroupUtils.setCurrentGroup(set, name);
         MapStateTracker.invalidateHighlightCaches();
-        boolean layoutSaved = MapFrameSelector.saveWallLayoutForGroup(mc, name);
+        boolean layoutSaved = MapFrameSelector.saveWallLayoutForGroup(mc, name, set);
         info("Created & activated group '%s' with %d unique map(s) from %d frame(s)%s.",
                 name, set.size(), ex.filledMapFrames(),
                 layoutSaved ? " (saved WxH layout for Studio)" : "");
@@ -276,7 +276,7 @@ public class MapArtGroupCommand extends CompatCommand {
             String groupName = boxes.size() == 1 ? prefix : (prefix + "_" + (i + 1));
             if (MapGroupUtils.saveGroupBytes(groupName, MapGroupUtils.encodeGroupSet(boxSet))) {
                 if (i < worldBoxes.size()) {
-                    MapFrameSelector.saveWallLayoutForBox(mc, worldBoxes.get(i), groupName);
+                    MapFrameSelector.saveWallLayoutForBox(mc, worldBoxes.get(i), groupName, boxSet);
                 }
                 created++;
                 lastCreatedName = groupName;

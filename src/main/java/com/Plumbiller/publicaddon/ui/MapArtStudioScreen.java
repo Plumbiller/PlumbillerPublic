@@ -1835,20 +1835,39 @@ public class MapArtStudioScreen extends CompatScreen
 
         try {
             StudioLayoutDto dto = MapStudioRenderUtils.loadLayout(group.name());
-            if (dto != null && dto.cells != null && !dto.cells.isEmpty()) {
+            boolean groupMatchesDto = dto != null && dto.cells != null && !dto.cells.isEmpty()
+                    && (dto.linkedGroup == null || dto.linkedGroup.isBlank()
+                            || dto.linkedGroup.equalsIgnoreCase(group.name()));
+            if (groupMatchesDto) {
                 int w = Math.clamp(dto.width, 1, CanvasViewport.MAX_GRID_DIM);
                 int h = Math.clamp(dto.height, 1, CanvasViewport.MAX_GRID_DIM);
                 GridCell[][] loaded = new GridCell[h][w];
+                Set<UUID> matchedInLayout = new HashSet<>();
                 for (LayoutCellDto lc : dto.cells) {
                     if (lc.col >= 0 && lc.col < w && lc.row >= 0 && lc.row < h && lc.uuid != null) {
-                        loaded[lc.row][lc.col] = new GridCell(UUID.fromString(lc.uuid), lc.rotSteps, lc.hintName,
-                                lc.hintMapId);
+                        UUID id = UUID.fromString(lc.uuid);
+                        StudioMapEntry resolved = catalog != null ? catalog.findEntryForGroupUuid(id) : null;
+                        boolean inGroup = group.uuids().contains(id)
+                                || (resolved != null && group.uuids().contains(resolved.colorsId));
+                        if (!inGroup && MapGroupUtils.getUnlockedHandling() != MapGroupUtils.UnlockedMapHandling.UNIQUE) {
+                            UUID toggled = new UUID(InvUtils.toggleLsb(id.getMostSignificantBits()),
+                                    id.getLeastSignificantBits());
+                            inGroup = group.uuids().contains(toggled);
+                        }
+                        if (inGroup) {
+                            UUID targetId = resolved != null ? resolved.colorsId : id;
+                            loaded[lc.row][lc.col] = new GridCell(targetId, lc.rotSteps, lc.hintName, lc.hintMapId);
+                            matchedInLayout.add(targetId);
+                        }
                     }
                 }
-                canvas.applyArrangedGrid(w, h, loaded);
-                activeBrushEntry = null;
-                onShowToast("Loaded saved " + w + "x" + h + " layout for '" + group.name() + "'");
-                return;
+                int minReq = group.resolved().isEmpty() ? 1 : Math.max(1, (int) Math.ceil(group.resolved().size() * 0.5));
+                if (matchedInLayout.size() >= minReq) {
+                    canvas.applyArrangedGrid(w, h, loaded);
+                    activeBrushEntry = null;
+                    onShowToast("Loaded saved " + w + "x" + h + " layout for '" + group.name() + "'");
+                    return;
+                }
             }
         } catch (Exception ignored) {
         }

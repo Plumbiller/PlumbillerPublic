@@ -46,10 +46,13 @@ public final class ChatStorage {
         public String content;
         public String mapShareJson;
         public long timestamp;
+        public long displayOrder;
         public String replyToSender;
         public String replyToPreview;
         public boolean signatureVerified = true;
         public boolean fromMe;
+        public transient MapShareCodec.MapSharePayload cachedSharePayload;
+        public transient boolean sharePayloadChecked;
     }
 
     public static class StoredChat {
@@ -77,6 +80,10 @@ public final class ChatStorage {
 
     public static Path getHistoryFile() {
         return getChatRootDir().resolve("chat_history.json");
+    }
+
+    public static Path getBlockedUsersFile() {
+        return getChatRootDir().resolve("blocked_users.json");
     }
 
     public static Path getBackupsDir() {
@@ -168,6 +175,43 @@ public final class ChatStorage {
             Files.writeString(getHistoryFile(), GSON.toJson(chats), StandardCharsets.UTF_8);
         } catch (Exception e) {
             Main.LOG.error("Failed to save chat history", e);
+        }
+    }
+
+    public static synchronized Set<String> loadBlockedUsers() {
+        try {
+            Path file = getBlockedUsersFile();
+            if (!Files.exists(file)) return new LinkedHashSet<>();
+            String raw = Files.readString(file, StandardCharsets.UTF_8);
+            Type type = new TypeToken<LinkedHashSet<String>>() {}.getType();
+            Set<String> set = GSON.fromJson(raw, type);
+            if (set == null) return new LinkedHashSet<>();
+            Set<String> normalized = new LinkedHashSet<>();
+            for (String s : set) {
+                if (s != null && !s.isBlank()) {
+                    normalized.add(s.trim().toLowerCase(Locale.ROOT));
+                }
+            }
+            return normalized;
+        } catch (Exception e) {
+            Main.LOG.error("Failed to load blocked users", e);
+            return new LinkedHashSet<>();
+        }
+    }
+
+    public static synchronized void saveBlockedUsers(Collection<String> blocked) {
+        try {
+            Set<String> clean = new LinkedHashSet<>();
+            if (blocked != null) {
+                for (String s : blocked) {
+                    if (s != null && !s.isBlank()) {
+                        clean.add(s.trim().toLowerCase(Locale.ROOT));
+                    }
+                }
+            }
+            Files.writeString(getBlockedUsersFile(), GSON.toJson(clean), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            Main.LOG.error("Failed to save blocked users", e);
         }
     }
 }

@@ -78,6 +78,8 @@ public class PlumbillerChatScreen extends CompatScreen {
 
     private final Set<String> selectedGroupMembers = new HashSet<>();
     private boolean showGroupMembersModal = false;
+    private boolean groupModalAddMode = false;
+    private int groupModalScrollOffset = 0;
 
 
     private MapSharePayload pendingMapShare = null;
@@ -111,8 +113,10 @@ public class PlumbillerChatScreen extends CompatScreen {
     private int memberListScrollOffset = 0;
     private int profileScrollOffset = 0;
 
-    private boolean lastMouseLeftState = false;
-    private boolean lastMouseRightState = false;
+    private List<StoredChat> cachedDirectChats = Collections.emptyList();
+    private List<StoredChat> cachedGroupChats = Collections.emptyList();
+    private boolean chatsCacheReady = false;
+
     private boolean lastEnterState = false;
     private boolean suppressInputTypingSignal = false;
 
@@ -260,12 +264,22 @@ public class PlumbillerChatScreen extends CompatScreen {
             showMapPickerModal = false;
             return;
         }
+        if (showGroupMembersModal) {
+            showGroupMembersModal = false;
+            groupModalAddMode = false;
+            return;
+        }
+        if (inspectedUser != null) {
+            inspectedUser = null;
+            return;
+        }
         if (activeChat != null) {
             PlumbillerChatManager.clearLocalTyping(activeChat.chatId);
         }
         PlumbillerChatManager.removeListener(syncListener);
         PlumbillerChatManager.setFastSync(false);
         PlumbillerChatManager.setActiveChatId(null);
+        MapShareCodec.flushPendingTextureReleases(mc);
         super.onClose();
     }
 
@@ -276,21 +290,35 @@ public class PlumbillerChatScreen extends CompatScreen {
 
     private void refreshData() {
         List<StoredChat> all = PlumbillerChatManager.getAllChats();
+        List<StoredChat> dms = new ArrayList<>();
+        List<StoredChat> grps = new ArrayList<>();
         StoredChat found = null;
-        if (activeChat != null) {
-            for (StoredChat c : all) {
-                if (Objects.equals(c.chatId, activeChat.chatId)) {
-                    found = c;
-                    break;
-                }
+        for (StoredChat c : all) {
+            if ("GROUP".equalsIgnoreCase(c.chatType)) {
+                grps.add(c);
+            } else if ("DIRECT".equalsIgnoreCase(c.chatType)) {
+                dms.add(c);
+            }
+            if (activeChat != null && Objects.equals(c.chatId, activeChat.chatId)) {
+                found = c;
             }
         }
+        this.cachedDirectChats = dms;
+        this.cachedGroupChats = grps;
+        this.chatsCacheReady = true;
+
         if (found != null) {
             activeChat = found;
-        } else if (!all.isEmpty()) {
-            activeChat = all.get(0);
         } else {
-            activeChat = null;
+            if (activeChat != null && "GROUP".equalsIgnoreCase(activeChat.chatType)) {
+                String removedName = activeChat.title != null ? activeChat.title : "group";
+                showGroupMembersModal = false;
+                groupModalAddMode = false;
+                replyingTo = null;
+                activeContextMenu = null;
+                showBanner("Removed from #" + removedName + ".");
+            }
+            activeChat = !all.isEmpty() ? all.get(0) : null;
         }
         if (inspectedUser != null && inspectedUser.usernameLower != null) {
             DirectoryUser updated = PlumbillerChatManager.findUserByLower(inspectedUser.usernameLower);
@@ -304,6 +332,8 @@ public class PlumbillerChatScreen extends CompatScreen {
         this.currentMode = mode;
         this.activeContextMenu = null;
         this.showGroupMembersModal = false;
+        this.groupModalAddMode = false;
+        this.groupModalScrollOffset = 0;
         this.showMapPickerModal = false;
         this.inspectedMapShare = null;
         this.chatScrollOffset = 0;
@@ -369,19 +399,28 @@ public class PlumbillerChatScreen extends CompatScreen {
     }
 
     private List<StoredChat> getGroupChats() {
-        List<StoredChat> out = new ArrayList<>();
-        for (StoredChat c : PlumbillerChatManager.getAllChats()) {
-            if ("GROUP".equalsIgnoreCase(c.chatType)) out.add(c);
+        if (!chatsCacheReady) {
+            refreshData();
         }
-        return out;
+        return cachedGroupChats;
     }
 
     private List<StoredChat> getDirectChats() {
-        List<StoredChat> out = new ArrayList<>();
-        for (StoredChat c : PlumbillerChatManager.getAllChats()) {
-            if ("DIRECT".equalsIgnoreCase(c.chatType)) out.add(c);
+        if (!chatsCacheReady) {
+            refreshData();
         }
-        return out;
+        return cachedDirectChats;
+    }
+
+    private static MapSharePayload getSharePayloadCached(StoredMessage msg) {
+        if (msg == null || msg.mapShareJson == null || msg.mapShareJson.isBlank()) {
+            return null;
+        }
+        if (!msg.sharePayloadChecked) {
+            msg.cachedSharePayload = MapShareCodec.fromJson(msg.mapShareJson);
+            msg.sharePayloadChecked = true;
+        }
+        return msg.cachedSharePayload;
     }
 
     private List<DirectoryUser> getFilteredDirectory() {
@@ -416,7 +455,7 @@ public class PlumbillerChatScreen extends CompatScreen {
         List<FormattedCharSequence> lines = this.font.split(Component.literal(body), Math.max(40, maxTextW));
         int lineH = compact ? 10 : 12;
         int replyExtra = (msg != null && msg.replyToPreview != null) ? 12 : 0;
-        int mapCardExtra = (msg != null && MapShareCodec.fromJson(msg.mapShareJson) != null) ? 116 : 0;
+        int mapCardExtra = getSharePayloadCached(msg) != null ? 116 : 0;
         int base = compact ? 16 : 20;
         return base + replyExtra + mapCardExtra + (Math.max(1, lines.size()) * lineH);
     }
@@ -436,6 +475,10 @@ public class PlumbillerChatScreen extends CompatScreen {
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         if (showMapPickerModal) {
             this.mapPickerScrollOffset = Math.max(0, this.mapPickerScrollOffset + (int) (-verticalAmount * 24.0));
+            return true;
+        }
+        if (showGroupMembersModal) {
+            this.groupModalScrollOffset = Math.max(0, this.groupModalScrollOffset + (int) (-verticalAmount * 24.0));
             return true;
         }
         if (inspectedMapShare != null) {
@@ -491,6 +534,7 @@ public class PlumbillerChatScreen extends CompatScreen {
 
     @Override
     protected void renderCompat(CompatGraphics context, int mouseX, int mouseY, float delta) {
+        MapShareCodec.flushPendingTextureReleases(mc);
         if (pickerCatalogFuture != null && pickerCatalogFuture.isDone()) {
             var done = pickerCatalogFuture;
             pickerCatalogFuture = null;
@@ -793,9 +837,13 @@ public class PlumbillerChatScreen extends CompatScreen {
         int closeBtnW = 28;
         int grpBtnW = 58;
         int usersBtnW = 48;
+        int membersBtnW = 58;
+        boolean showMembersBtn = currentMode == Mode.CHAT_VIEW && activeChat != null
+                && "GROUP".equalsIgnoreCase(activeChat.chatType);
         int closeBtnX = screenW - 12 - closeBtnW;
         int grpBtnX = closeBtnX - 6 - grpBtnW;
         int usersBtnX = grpBtnX - 6 - usersBtnW;
+        int membersBtnX = usersBtnX - 6 - membersBtnW;
 
         String prefix = "";
         String title = "PlumbillerChat";
@@ -838,13 +886,22 @@ public class PlumbillerChatScreen extends CompatScreen {
             title = "Profile & Relay";
         }
 
-        int maxTitleW = Math.max(40, usersBtnX - (mainX + 16) - 10);
+        int maxTitleW = Math.max(40, (showMembersBtn ? membersBtnX : usersBtnX) - (mainX + 16) - 10);
         String clippedTitle = this.font.plainSubstrByWidth(prefix + title, maxTitleW);
         int titleY = headerSub != null ? 10 : 19;
         ctx.drawString(this.font, clippedTitle, mainX + 16, titleY, pal.textPrimary, false);
         if (headerSub != null) {
             int subCol = headerSub.startsWith("⚠") ? pal.warning : pal.textMuted;
             ctx.drawString(this.font, this.font.plainSubstrByWidth(headerSub, maxTitleW), mainX + 16, 26, subCol, false);
+        }
+
+        if (showMembersBtn) {
+            boolean hMem = mouseX >= membersBtnX && mouseX <= membersBtnX + membersBtnW
+                    && mouseY >= headerBtnY && mouseY <= headerBtnY + headerBtnH;
+            ctx.fill(membersBtnX, headerBtnY, membersBtnX + membersBtnW, headerBtnY + headerBtnH,
+                    (hMem || showGroupMembersModal) ? pal.accent : pal.cardBg);
+            int mw = this.font.width("Members");
+            ctx.drawString(this.font, "Members", membersBtnX + (membersBtnW - mw) / 2, headerBtnY + 8, 0xFFFFFFFF, false);
         }
 
         boolean hUsers = mouseX >= usersBtnX && mouseX <= usersBtnX + usersBtnW && mouseY >= headerBtnY && mouseY <= headerBtnY + headerBtnH;
@@ -895,7 +952,16 @@ public class PlumbillerChatScreen extends CompatScreen {
         int topOffset = 4;
         if ("DIRECT".equalsIgnoreCase(activeChat.chatType)) {
             DirectoryUser peer = PlumbillerChatManager.findUserByLower(activeChat.otherUsernameLower);
-            if (peer != null && peer.keyChangedWarning) {
+            if (PlumbillerChatManager.isBlocked(activeChat.otherUsernameLower)) {
+                ctx.fill(mainX + 16, mainY + 6, mainX + mainW - 16, mainY + 28, pal.danger);
+                ctx.drawString(this.font,
+                        this.font.plainSubstrByWidth("You have blocked this user.", mainW - 120),
+                        mainX + 24, mainY + 13, 0xFFFFFFFF, false);
+                int unblkX = mainX + mainW - 92;
+                ctx.fill(unblkX, mainY + 9, unblkX + 68, mainY + 25, pal.railBg);
+                ctx.drawString(this.font, "Unblock", unblkX + 14, mainY + 13, 0xFFFFFFFF, false);
+                topOffset = 34;
+            } else if (peer != null && peer.keyChangedWarning) {
                 ctx.fill(mainX + 16, mainY + 6, mainX + mainW - 16, mainY + 28, pal.warning);
                 ctx.drawString(this.font, this.font.plainSubstrByWidth("⚠ " + peer.username + "'s RSA key changed!", mainW - 120),
                         mainX + 24, mainY + 13, 0xFF111111, false);
@@ -990,7 +1056,7 @@ public class PlumbillerChatScreen extends CompatScreen {
                         ctx.drawString(this.font, line, textColX, bodyY, pal.textSecondary, false);
                         bodyY += compact ? 10 : 12;
                     }
-                    MapSharePayload sharePayload = MapShareCodec.fromJson(msg.mapShareJson);
+                    MapSharePayload sharePayload = getSharePayloadCached(msg);
                     if (sharePayload != null) {
                         renderMapShareCard(ctx, pal, sharePayload, textColX, bodyY + 2, maxTextW, logY1, logY2, mouseX, mouseY);
                     }
@@ -1037,11 +1103,12 @@ public class PlumbillerChatScreen extends CompatScreen {
         if (pendingMapShare != null) {
             int abY = inputContainerY - replyBarH - 22;
             ctx.fill(inputContainerX, abY, inputContainerX + inputContainerW, abY + 20, pal.cardSelectedBg);
+            MapShareCodec.drawPayloadPreview(mc, ctx, pendingMapShare, inputContainerX + 4, abY + 2, 16, 16);
             String dimInfo = pendingMapShare.isGroup()
                     ? (" (" + pendingMapShare.width + "x" + pendingMapShare.height + ", " + pendingMapShare.tiles.size() + " maps)")
                     : " (1x1)";
             String aText = "Attached MapArt: " + pendingMapShare.title + dimInfo;
-            ctx.drawString(this.font, this.font.plainSubstrByWidth(aText, inputContainerW - 36), inputContainerX + 10, abY + 6, pal.textPrimary, false);
+            ctx.drawString(this.font, this.font.plainSubstrByWidth(aText, inputContainerW - 48), inputContainerX + 24, abY + 6, pal.textPrimary, false);
             ctx.drawString(this.font, "✕", inputContainerX + inputContainerW - 18, abY + 6, pal.danger, false);
         }
 
@@ -1122,25 +1189,32 @@ public class PlumbillerChatScreen extends CompatScreen {
                 ctx.fill(padX + 30, y + 28, padX + 36, y + 34, dotCol);
 
                 int rightEdge = padX + contentW - 8;
+                boolean isBlocked = PlumbillerChatManager.isBlocked(u.usernameLower);
                 boolean isFriend = PlumbillerChatManager.isFriend(u.usernameLower);
                 boolean incoming = PlumbillerChatManager.hasIncomingRequestFrom(u.usernameLower);
                 boolean outgoing = PlumbillerChatManager.hasOutgoingRequestTo(u.usernameLower);
 
-                int reservedBtnW = incoming ? 124 : (isFriend ? 124 : (outgoing || u.acceptFriendRequests ? 86 : 74));
+                int reservedBtnW = isBlocked ? 80 : (incoming ? 124 : (isFriend ? 124 : (outgoing || u.acceptFriendRequests ? 86 : 74)));
                 int textMaxW = Math.max(50, contentW - 56 - reservedBtnW);
 
                 String titleTxt = u.displayName != null ? (u.displayName + " (@" + u.username + ")") : u.username;
                 ctx.drawString(this.font, this.font.plainSubstrByWidth(titleTxt, textMaxW), padX + 44, y + 7, pal.textPrimary, false);
 
-                String statusStr = u.online
+                String statusStr = isBlocked ? "Blocked"
+                        : (u.online
                         ? ((u.currentServer != null && !u.currentServer.isEmpty()) ? (PlumbillerChatManager.getStatusLabel(u.presenceState) + " @ " + u.currentServer) : PlumbillerChatManager.getStatusLabel(u.presenceState))
-                        : "Offline";
-                if (u.customStatus != null && !u.customStatus.isBlank()) {
+                        : "Offline");
+                if (!isBlocked && u.customStatus != null && !u.customStatus.isBlank()) {
                     statusStr += " • " + u.customStatus;
                 }
-                ctx.drawString(this.font, this.font.plainSubstrByWidth(statusStr, textMaxW), padX + 44, y + 21, u.online ? dotCol : pal.textMuted, false);
+                ctx.drawString(this.font, this.font.plainSubstrByWidth(statusStr, textMaxW), padX + 44, y + 21,
+                        isBlocked ? pal.danger : (u.online ? dotCol : pal.textMuted), false);
 
-                if (incoming) {
+                if (isBlocked) {
+                    int blkX = rightEdge - 74;
+                    ctx.fill(blkX, y + 8, blkX + 74, y + 32, pal.cardSelectedBg);
+                    ctx.drawString(this.font, "Unblock", blkX + 14, y + 16, pal.danger, false);
+                } else if (incoming) {
                     int accX = rightEdge - 118;
                     int decX = rightEdge - 56;
                     ctx.fill(accX, y + 8, accX + 56, y + 32, pal.success);
@@ -1419,7 +1493,7 @@ public class PlumbillerChatScreen extends CompatScreen {
 
         String bioText = (u.bio != null && !u.bio.isBlank()) ? u.bio : "No bio set.";
         int bioLines = this.font.split(Component.literal(bioText), innerW - 12).size();
-        int modalH = Math.min(screenH - 70, 215 + bioLines * 11);
+        int modalH = Math.min(screenH - 64, 245 + bioLines * 11);
 
 
         ctx.fill(mainX, mainY, mainX + mainW, screenH, 0x88000000);
@@ -1478,26 +1552,37 @@ public class PlumbillerChatScreen extends CompatScreen {
         drawActionButton(ctx, pal, modalX + modalW - 68, y, 56, 16, u.keyChangedWarning ? "Trust" : "Copy", false, mouseX, mouseY);
 
 
-        int btnY = modalY + modalH - 34;
+        int blkBtnY = modalY + modalH - 32;
+        int btnY = blkBtnY - 28;
+        boolean isBlocked = PlumbillerChatManager.isBlocked(u.usernameLower);
         boolean isFriend = PlumbillerChatManager.isFriend(u.usernameLower);
         boolean incoming = PlumbillerChatManager.hasIncomingRequestFrom(u.usernameLower);
         boolean outgoing = PlumbillerChatManager.hasOutgoingRequestTo(u.usernameLower);
 
-        if (incoming) {
+        if (incoming && !isBlocked) {
             int hw = (innerW - 8) / 2;
             drawActionButton(ctx, pal, modalX + 12, btnY, hw, 24, "Accept Friend", true, mouseX, mouseY);
             drawActionButton(ctx, pal, modalX + 12 + hw + 8, btnY, hw, 24, "Decline", false, mouseX, mouseY);
-        } else if (isFriend) {
+        } else if (isFriend && !isBlocked) {
             int hw = (innerW - 8) / 2;
             drawActionButton(ctx, pal, modalX + 12, btnY, hw, 24, "Send Message", true, mouseX, mouseY);
             drawActionButton(ctx, pal, modalX + 12 + hw + 8, btnY, hw, 24, "Remove Friend", false, mouseX, mouseY);
-        } else if (outgoing) {
+        } else if (outgoing && !isBlocked) {
             drawActionButton(ctx, pal, modalX + 12, btnY, innerW, 24, "Cancel Friend Request", false, mouseX, mouseY);
-        } else if (u.acceptFriendRequests) {
+        } else if (!isBlocked && u.acceptFriendRequests) {
             drawActionButton(ctx, pal, modalX + 12, btnY, innerW, 24, "+ Send Friend Request", true, mouseX, mouseY);
-        } else if (u.allowNonFriendDms) {
+        } else if (!isBlocked && u.allowNonFriendDms) {
             drawActionButton(ctx, pal, modalX + 12, btnY, innerW, 24, "Send Message", true, mouseX, mouseY);
         }
+
+        boolean hBlk = mouseX >= modalX + 12 && mouseX <= modalX + 12 + innerW
+                && mouseY >= blkBtnY && mouseY <= blkBtnY + 22;
+        ctx.fill(modalX + 12, blkBtnY, modalX + 12 + innerW, blkBtnY + 22,
+                isBlocked ? (hBlk ? pal.accentHover : pal.accent) : (hBlk ? pal.danger : pal.cardBg));
+        String blkLabel = isBlocked ? "Unblock User" : "Block User";
+        int bkw = this.font.width(blkLabel);
+        ctx.drawString(this.font, blkLabel, modalX + 12 + (innerW - bkw) / 2, blkBtnY + 7,
+                isBlocked || hBlk ? 0xFFFFFFFF : pal.danger, false);
     }
 
     private void renderNetworkInfoView(CompatGraphics ctx, Palette pal, int mainX, int mainY, int mainW, int screenH, int mouseX, int mouseY) {
@@ -1591,39 +1676,167 @@ public class PlumbillerChatScreen extends CompatScreen {
         GroupInfo grp = PlumbillerChatManager.getGroupById(activeChat.chatId);
         if (grp == null) return;
 
-        int modalW = Math.min(320, mainW - 24);
-        int modalH = Math.min(280, screenH - 90);
+        boolean isOwner = PlumbillerChatManager.isGroupOwner(grp);
+        if (!isOwner) {
+            groupModalAddMode = false;
+        }
+        ChatStorage.LocalIdentity me = PlumbillerChatManager.getIdentity();
+
+        int modalW = Math.min(350, mainW - 24);
+        int modalH = Math.min(310, screenH - 80);
         int modalX = mainX + (mainW - modalW) / 2;
         int modalY = mainY + 20;
 
+        ctx.fill(mainX, mainY, mainX + mainW, screenH, 0x88000000);
         ctx.fill(modalX - 1, modalY - 1, modalX + modalW + 1, modalY + modalH + 1, pal.accent);
         ctx.fill(modalX, modalY, modalX + modalW, modalY + modalH, pal.railBg);
         ctx.fill(modalX, modalY, modalX + modalW, modalY + 30, pal.sidebarBg);
-        ctx.drawString(this.font, this.font.plainSubstrByWidth("MEMBERS - #" + grp.name, modalW - 44), modalX + 10, modalY + 11, pal.textPrimary, false);
 
-        boolean hClose = mouseX >= modalX + modalW - 26 && mouseX <= modalX + modalW - 6 && mouseY >= modalY + 5 && mouseY <= modalY + 25;
-        ctx.fill(modalX + modalW - 26, modalY + 5, modalX + modalW - 6, modalY + 25, hClose ? pal.danger : pal.cardBg);
-        ctx.drawString(this.font, "✕", modalX + modalW - 19, modalY + 9, 0xFFFFFFFF, false);
-
-        int itemY = modalY + 38;
-        for (DirectoryUser m : grp.members) {
-            if (itemY + 28 > modalY + modalH - 8) break;
-            boolean hov = mouseX >= modalX + 8 && mouseX <= modalX + modalW - 8 && mouseY >= itemY && mouseY <= itemY + 26;
-            ctx.fill(modalX + 8, itemY, modalX + modalW - 8, itemY + 26, hov ? pal.cardHoverBg : pal.sidebarBg);
-            AvatarCache.drawAvatar(ctx, this.font, m.username, m.avatarMode, m.avatarValue, modalX + 14, itemY + 3, 20, pal.accent, useSkin);
-            ctx.drawString(this.font, this.font.plainSubstrByWidth(m.getDisplayLabel(), modalW - 140), modalX + 40, itemY + 9, pal.textPrimary, false);
-            String status = m.online ? (m.currentServer != null ? m.currentServer : PlumbillerChatManager.getStatusLabel(m.presenceState)) : "Offline";
-            String clippedStatus = this.font.plainSubstrByWidth(status, 88);
-            int sw = this.font.width(clippedStatus);
-            ctx.drawString(this.font, clippedStatus, modalX + modalW - 14 - sw, itemY + 9, m.online ? PlumbillerChatManager.getStatusColor(m.presenceState, pal) : pal.textMuted, false);
-            itemY += 30;
+        int headerRightUsed = 32;
+        if (isOwner) {
+            String modeLabel = groupModalAddMode ? "Members" : "+ Add";
+            int modeW = Math.max(54, this.font.width(modeLabel) + 14);
+            int modeX = modalX + modalW - 32 - modeW;
+            drawActionButton(ctx, pal, modeX, modalY + 5, modeW, 20, modeLabel, !groupModalAddMode, mouseX, mouseY);
+            modalHits.add(new CardHit(modeX, modalY + 5, modeW, 20, () -> {
+                groupModalAddMode = !groupModalAddMode;
+                groupModalScrollOffset = 0;
+            }));
+            headerRightUsed += modeW + 6;
         }
+
+        String hdrText = groupModalAddMode ? ("ADD MEMBER - #" + grp.name) : ("MEMBERS (" + grp.members.size() + ") - #" + grp.name);
+        ctx.drawString(this.font, this.font.plainSubstrByWidth(hdrText, modalW - 18 - headerRightUsed),
+                modalX + 10, modalY + 11, pal.textPrimary, false);
+
+        int closeX = modalX + modalW - 26;
+        int closeY = modalY + 5;
+        boolean hClose = mouseX >= closeX && mouseX <= closeX + 20 && mouseY >= closeY && mouseY <= closeY + 20;
+        ctx.fill(closeX, closeY, closeX + 20, closeY + 20, hClose ? pal.danger : pal.cardBg);
+        ctx.drawString(this.font, "✕", closeX + 7, closeY + 6, 0xFFFFFFFF, false);
+        modalHits.add(new CardHit(closeX, closeY, 20, 20, () -> {
+            showGroupMembersModal = false;
+            groupModalAddMode = false;
+        }));
+
+        int listTop = modalY + 36;
+        int listBottom = modalY + modalH - 8;
+        int viewH = Math.max(20, listBottom - listTop);
+        int rowH = 30;
+
+        ctx.enableScissor(modalX + 4, listTop, modalX + modalW - 4, listBottom);
+        if (!groupModalAddMode) {
+            int maxScroll = Math.max(0, grp.members.size() * rowH - viewH);
+            groupModalScrollOffset = Mth.clamp(groupModalScrollOffset, 0, maxScroll);
+            int itemY = listTop - groupModalScrollOffset;
+            for (DirectoryUser m : grp.members) {
+                if (itemY + rowH >= listTop && itemY <= listBottom) {
+                    boolean isSelf = me != null && me.usernameLower.equalsIgnoreCase(m.usernameLower);
+                    boolean mOwner = grp.createdBy != null && grp.createdBy.equalsIgnoreCase(m.usernameLower);
+                    boolean showKick = isOwner && !isSelf;
+
+                    int hitTop = Math.max(listTop, itemY);
+                    int hitBot = Math.min(listBottom, itemY + 26);
+                    boolean hov = mouseX >= modalX + 8 && mouseX <= modalX + modalW - 8 && mouseY >= hitTop && mouseY <= hitBot;
+                    ctx.fill(modalX + 8, itemY, modalX + modalW - 8, itemY + 26, hov ? pal.cardHoverBg : pal.sidebarBg);
+                    AvatarCache.drawAvatar(ctx, this.font, m.username, m.avatarMode, m.avatarValue, modalX + 14, itemY + 3, 20, pal.accent, useSkin);
+
+                    int rightReserve = showKick ? 124 : 84;
+                    String label = m.getDisplayLabel() + (mOwner ? " [Owner]" : "");
+                    ctx.drawString(this.font, this.font.plainSubstrByWidth(label, modalW - 48 - rightReserve),
+                            modalX + 40, itemY + 9, mOwner ? pal.warning : pal.textPrimary, false);
+
+                    int kickBtnW = 40;
+                    int statusRight = showKick ? (modalX + modalW - 14 - kickBtnW - 6) : (modalX + modalW - 14);
+                    String status = m.online ? (m.currentServer != null ? m.currentServer : PlumbillerChatManager.getStatusLabel(m.presenceState)) : "Offline";
+                    String clippedStatus = this.font.plainSubstrByWidth(status, 68);
+                    int sw = this.font.width(clippedStatus);
+                    ctx.drawString(this.font, clippedStatus, statusRight - sw, itemY + 9,
+                            m.online ? PlumbillerChatManager.getStatusColor(m.presenceState, pal) : pal.textMuted, false);
+
+                    if (hitBot > hitTop) {
+                        int profileHitW = showKick ? (modalW - 16 - kickBtnW - 6) : (modalW - 16);
+                        modalHits.add(new CardHit(modalX + 8, hitTop, profileHitW, hitBot - hitTop, () -> {
+                            showGroupMembersModal = false;
+                            groupModalAddMode = false;
+                            if (isSelf) {
+                                switchMode(Mode.PROFILE_EDIT);
+                            } else {
+                                inspectedUser = m;
+                            }
+                        }));
+                    }
+
+                    if (showKick) {
+                        int kx = modalX + modalW - 12 - kickBtnW;
+                        boolean hKick = mouseX >= kx && mouseX <= kx + kickBtnW && mouseY >= hitTop && mouseY <= hitBot;
+                        ctx.fill(kx, itemY + 4, kx + kickBtnW, itemY + 22, hKick ? pal.danger : pal.cardBg);
+                        int kw = this.font.width("Kick");
+                        ctx.drawString(this.font, "Kick", kx + (kickBtnW - kw) / 2, itemY + 9,
+                                hKick ? 0xFFFFFFFF : pal.danger, false);
+                        if (hitBot > hitTop) {
+                            modalHits.add(new CardHit(kx, hitTop, kickBtnW, hitBot - hitTop, () -> {
+                                PlumbillerChatManager.kickGroupMember(grp.id, m.username)
+                                        .thenAccept(r -> {
+                                            if (mc != null) mc.execute(() -> showBanner(r.message));
+                                        });
+                            }));
+                        }
+                    }
+                }
+                itemY += rowH;
+            }
+        } else {
+            Set<String> memberSet = new HashSet<>();
+            for (DirectoryUser m : grp.members) {
+                if (m.usernameLower != null) memberSet.add(m.usernameLower);
+            }
+            List<DirectoryUser> candidates = new ArrayList<>();
+            for (DirectoryUser f : PlumbillerChatManager.getFriends()) {
+                if (f.usernameLower != null && !memberSet.contains(f.usernameLower) && !PlumbillerChatManager.isBlocked(f.usernameLower)) {
+                    candidates.add(f);
+                }
+            }
+            if (candidates.isEmpty()) {
+                ctx.drawString(this.font, "All your friends are already in this group.", modalX + 14, listTop + 10, pal.textMuted, false);
+            }
+            int maxScroll = Math.max(0, candidates.size() * rowH - viewH);
+            groupModalScrollOffset = Mth.clamp(groupModalScrollOffset, 0, maxScroll);
+            int itemY = listTop - groupModalScrollOffset;
+            for (DirectoryUser f : candidates) {
+                if (itemY + rowH >= listTop && itemY <= listBottom) {
+                    int hitTop = Math.max(listTop, itemY);
+                    int hitBot = Math.min(listBottom, itemY + 26);
+                    boolean hov = mouseX >= modalX + 8 && mouseX <= modalX + modalW - 8 && mouseY >= hitTop && mouseY <= hitBot;
+                    ctx.fill(modalX + 8, itemY, modalX + modalW - 8, itemY + 26, hov ? pal.cardHoverBg : pal.sidebarBg);
+                    AvatarCache.drawAvatar(ctx, this.font, f.username, f.avatarMode, f.avatarValue, modalX + 14, itemY + 3, 20, pal.accent, useSkin);
+                    ctx.drawString(this.font, this.font.plainSubstrByWidth(f.getDisplayLabel(), modalW - 115),
+                            modalX + 40, itemY + 9, pal.textPrimary, false);
+
+                    int addBtnW = 54;
+                    int ax = modalX + modalW - 12 - addBtnW;
+                    drawActionButton(ctx, pal, ax, itemY + 4, addBtnW, 18, "+ Add", true, mouseX, mouseY);
+                    if (hitBot > hitTop) {
+                        modalHits.add(new CardHit(ax, hitTop, addBtnW, hitBot - hitTop, () -> {
+                            PlumbillerChatManager.addGroupMember(grp.id, f.username)
+                                    .thenAccept(r -> {
+                                        if (mc != null) mc.execute(() -> showBanner(r.message));
+                                    });
+                        }));
+                    }
+                }
+                itemY += rowH;
+            }
+        }
+        ctx.disableScissor();
     }
 
     private void renderContextMenuOverlay(CompatGraphics ctx, Palette pal, int mouseX, int mouseY) {
         if (activeContextMenu == null) return;
         int mw = 156;
-        int mh = 76;
+        boolean hasFourthItem = (activeContextMenu.targetChat != null && !"GROUP".equalsIgnoreCase(activeContextMenu.targetChat.chatType) && activeContextMenu.targetChat.otherUsernameLower != null)
+                || (activeContextMenu.targetMessage != null && !activeContextMenu.targetMessage.fromMe);
+        int mh = hasFourthItem ? 100 : 76;
         int mx = Math.min(activeContextMenu.x, this.width - mw - 4);
         int my = Math.min(activeContextMenu.y, this.height - mh - 4);
 
@@ -1635,10 +1848,20 @@ public class PlumbillerChatScreen extends CompatScreen {
             drawMenuItem(ctx, pal, mx, my + 4, mw, "Mark as Read", pal.textPrimary, pal.accent, mouseX, mouseY);
             drawMenuItem(ctx, pal, mx, my + 28, mw, "Clear Local History", pal.textPrimary, pal.accent, mouseX, mouseY);
             drawMenuItem(ctx, pal, mx, my + 52, mw, isGroup ? "Leave Group" : "Remove Friend", pal.danger, pal.danger, mouseX, mouseY);
+            if (!isGroup && activeContextMenu.targetChat.otherUsernameLower != null) {
+                boolean blocked = PlumbillerChatManager.isBlocked(activeContextMenu.targetChat.otherUsernameLower);
+                drawMenuItem(ctx, pal, mx, my + 76, mw, blocked ? "Unblock User" : "Block User",
+                        blocked ? pal.warning : pal.danger, pal.danger, mouseX, mouseY);
+            }
         } else if (activeContextMenu.targetMessage != null) {
             drawMenuItem(ctx, pal, mx, my + 4, mw, "Reply", pal.textPrimary, pal.accent, mouseX, mouseY);
             drawMenuItem(ctx, pal, mx, my + 28, mw, "Copy Text", pal.textPrimary, pal.accent, mouseX, mouseY);
             drawMenuItem(ctx, pal, mx, my + 52, mw, "Delete Locally", pal.danger, pal.danger, mouseX, mouseY);
+            if (!activeContextMenu.targetMessage.fromMe) {
+                boolean blocked = PlumbillerChatManager.isBlocked(activeContextMenu.targetMessage.senderLower);
+                drawMenuItem(ctx, pal, mx, my + 76, mw, blocked ? "Unblock Sender" : "Block Sender",
+                        blocked ? pal.warning : pal.danger, pal.danger, mouseX, mouseY);
+            }
         }
     }
 
@@ -1677,13 +1900,18 @@ public class PlumbillerChatScreen extends CompatScreen {
 
         PlumbillerChatManager.clearLocalTyping(activeChat.chatId);
         var future = attached != null
-                ? PlumbillerChatManager.sendMapShare(activeChat, trimmed, attached, reply)
+                ? PlumbillerChatManager.sendMapShare(activeChat, trimmed, attached, reply,
+                        status -> {
+                            if (mc != null) mc.execute(() -> showBanner(status));
+                        })
                 : PlumbillerChatManager.sendMessage(activeChat, trimmed, reply);
         future.thenAccept(res -> {
             if (mc != null) {
                 mc.execute(() -> {
                     if (!res.ok) {
                         showBanner("Send failed: " + res.message);
+                    } else if (attached != null) {
+                        showBanner("Sent '" + attached.title + "'!");
                     }
                     refreshData();
                 });
@@ -1691,12 +1919,40 @@ public class PlumbillerChatScreen extends CompatScreen {
         });
     }
 
-    private void handleMouseInput(int mouseX, int mouseY) {
-        if (this.minecraft == null) return;
-        boolean leftDown = MultiVersionCompat.isLeftMouseDown();
-        boolean rightDown = MultiVersionCompat.isRightMouseDown();
+    @Override
+    protected boolean onMouseClickedCompat(double mouseX, double mouseY, int button, boolean doubled) {
+        if (this.minecraft == null) return false;
+        int mx = (int) Math.round(mouseX);
+        int my = (int) Math.round(mouseY);
+        if (button == 0) {
+            onLeftClick(mx, my);
+            return true;
+        }
+        if (button == 1) {
+            onRightClick(mx, my);
+            return true;
+        }
+        return false;
+    }
 
-        if (leftDown && isDraggingScrollbar && activeChat != null) {
+    @Override
+    protected boolean onMouseReleasedCompat(double mouseX, double mouseY, int button) {
+        if (button == 0 && isDraggingScrollbar) {
+            isDraggingScrollbar = false;
+            return true;
+        }
+        return false;
+    }
+
+    private void handleMouseInput(int mouseX, int mouseY) {
+        if (this.minecraft == null || !isDraggingScrollbar) return;
+        boolean leftDown = MultiVersionCompat.isLeftMouseDown();
+        if (!leftDown) {
+            isDraggingScrollbar = false;
+            return;
+        }
+
+        if (activeChat != null) {
             List<StoredMessage> dragMsgs = PlumbillerChatManager.getMessagesSnapshot(activeChat.chatId);
             double dy = mouseY - scrollDragStartY;
             int logY1 = 52;
@@ -1714,23 +1970,10 @@ public class PlumbillerChatScreen extends CompatScreen {
                 this.chatScrollOffset = (int) Mth.clamp(scrollDragStartOffset + scrollChange, 0, maxScroll);
             }
         }
-
-        if (!leftDown && lastMouseLeftState) {
-            isDraggingScrollbar = false;
-        }
-        if (leftDown && !lastMouseLeftState) {
-            onLeftClick(mouseX, mouseY);
-        }
-        if (rightDown && !lastMouseRightState) {
-            onRightClick(mouseX, mouseY);
-        }
-
-        lastMouseLeftState = leftDown;
-        lastMouseRightState = rightDown;
     }
 
     private void onRightClick(int mouseX, int mouseY) {
-        if (inspectedUser != null || showMapPickerModal || inspectedMapShare != null) return;
+        if (inspectedUser != null || showGroupMembersModal || showMapPickerModal || inspectedMapShare != null) return;
 
         int railW = railWidth();
         int sideW = sideWidth();
@@ -1879,7 +2122,7 @@ public class PlumbillerChatScreen extends CompatScreen {
             int innerW = modalW - 24;
             String bioText = (u.bio != null && !u.bio.isBlank()) ? u.bio : "No bio set.";
             int bioLines = this.font.split(Component.literal(bioText), innerW - 12).size();
-            int modalH = Math.min(screenH - 70, 215 + bioLines * 11);
+            int modalH = Math.min(screenH - 64, 245 + bioLines * 11);
 
 
             int cx = modalX + modalW - 24;
@@ -1908,9 +2151,23 @@ public class PlumbillerChatScreen extends CompatScreen {
                 return;
             }
 
+            int blkBtnY = modalY + modalH - 32;
+            int btnY = blkBtnY - 28;
+            boolean isBlocked = PlumbillerChatManager.isBlocked(u.usernameLower);
 
-            int btnY = modalY + modalH - 34;
-            if (mouseY >= btnY && mouseY <= btnY + 24) {
+            if (mouseX >= modalX + 12 && mouseX <= modalX + 12 + innerW && mouseY >= blkBtnY && mouseY <= blkBtnY + 22) {
+                if (isBlocked) {
+                    PlumbillerChatManager.unblockUser(u.username)
+                            .thenAccept(r -> mc.execute(() -> showBanner(r.message)));
+                } else {
+                    PlumbillerChatManager.blockUser(u.username)
+                            .thenAccept(r -> mc.execute(() -> showBanner(r.message)));
+                }
+                playClickSound();
+                return;
+            }
+
+            if (!isBlocked && mouseY >= btnY && mouseY <= btnY + 24) {
                 boolean isFriend = PlumbillerChatManager.isFriend(u.usernameLower);
                 boolean incoming = PlumbillerChatManager.hasIncomingRequestFrom(u.usernameLower);
                 boolean outgoing = PlumbillerChatManager.hasOutgoingRequestTo(u.usernameLower);
@@ -1958,36 +2215,31 @@ public class PlumbillerChatScreen extends CompatScreen {
         }
 
         if (showGroupMembersModal && activeChat != null && "GROUP".equalsIgnoreCase(activeChat.chatType)) {
-            int modalW = Math.min(320, mainW - 24);
-            int modalX = mainX + (mainW - modalW) / 2;
-            int modalY = 48 + 20;
-            if (mouseX >= modalX + modalW - 26 && mouseX <= modalX + modalW - 6 && mouseY >= modalY + 5 && mouseY <= modalY + 25) {
-                showGroupMembersModal = false;
-                playClickSound();
-                return;
-            }
-            GroupInfo grp = PlumbillerChatManager.getGroupById(activeChat.chatId);
-            if (grp != null && mouseX >= modalX + 8 && mouseX <= modalX + modalW - 8 && mouseY >= modalY + 38) {
-                int idx = (mouseY - (modalY + 38)) / 30;
-                if (idx >= 0 && idx < grp.members.size()) {
-                    DirectoryUser member = grp.members.get(idx);
-                    ChatStorage.LocalIdentity me = PlumbillerChatManager.getIdentity();
-                    if (me != null && me.usernameLower.equals(member.usernameLower)) {
-                        showGroupMembersModal = false;
-                        switchMode(Mode.PROFILE_EDIT);
-                    } else {
-                        showGroupMembersModal = false;
-                        inspectedUser = member;
-                    }
+            for (int i = modalHits.size() - 1; i >= 0; --i) {
+                CardHit hit = modalHits.get(i);
+                if (hit.contains(mouseX, mouseY)) {
+                    hit.action().run();
                     playClickSound();
                     return;
                 }
             }
+            int modalW = Math.min(350, mainW - 24);
+            int modalH = Math.min(310, screenH - 80);
+            int modalX = mainX + (mainW - modalW) / 2;
+            int modalY = 48 + 20;
+            if (mouseX < modalX || mouseX > modalX + modalW || mouseY < modalY || mouseY > modalY + modalH) {
+                showGroupMembersModal = false;
+                groupModalAddMode = false;
+                playClickSound();
+            }
+            return;
         }
 
         if (activeContextMenu != null) {
             int mw = 156;
-            int mh = 76;
+            boolean hasFourthItem = (activeContextMenu.targetChat != null && !"GROUP".equalsIgnoreCase(activeContextMenu.targetChat.chatType) && activeContextMenu.targetChat.otherUsernameLower != null)
+                    || (activeContextMenu.targetMessage != null && !activeContextMenu.targetMessage.fromMe);
+            int mh = hasFourthItem ? 100 : 76;
             int mx = Math.min(activeContextMenu.x, this.width - mw - 4);
             int my = Math.min(activeContextMenu.y, this.height - mh - 4);
             if (activeContextMenu.targetChat != null) {
@@ -2014,6 +2266,19 @@ public class PlumbillerChatScreen extends CompatScreen {
                     playClickSound();
                     return;
                 }
+                if (hasFourthItem && mouseX >= mx && mouseX <= mx + mw && mouseY >= my + 76 && mouseY <= my + 98) {
+                    String other = target.otherUsernameLower;
+                    activeContextMenu = null;
+                    if (PlumbillerChatManager.isBlocked(other)) {
+                        PlumbillerChatManager.unblockUser(other)
+                                .thenAccept(r -> mc.execute(() -> showBanner(r.message)));
+                    } else {
+                        PlumbillerChatManager.blockUser(other)
+                                .thenAccept(r -> mc.execute(() -> showBanner(r.message)));
+                    }
+                    playClickSound();
+                    return;
+                }
             } else if (activeContextMenu.targetMessage != null) {
                 StoredMessage msg = activeContextMenu.targetMessage;
                 if (mouseX >= mx && mouseX <= mx + mw && mouseY >= my + 4 && mouseY <= my + 26) {
@@ -2036,6 +2301,19 @@ public class PlumbillerChatScreen extends CompatScreen {
                         PlumbillerChatManager.deleteMessageLocally(activeChat.chatId, msg.id);
                     }
                     activeContextMenu = null;
+                    playClickSound();
+                    return;
+                }
+                if (hasFourthItem && mouseX >= mx && mouseX <= mx + mw && mouseY >= my + 76 && mouseY <= my + 98) {
+                    String sender = msg.sender != null ? msg.sender : msg.senderLower;
+                    activeContextMenu = null;
+                    if (PlumbillerChatManager.isBlocked(sender)) {
+                        PlumbillerChatManager.unblockUser(sender)
+                                .thenAccept(r -> mc.execute(() -> showBanner(r.message)));
+                    } else {
+                        PlumbillerChatManager.blockUser(sender)
+                                .thenAccept(r -> mc.execute(() -> showBanner(r.message)));
+                    }
                     playClickSound();
                     return;
                 }
@@ -2108,13 +2386,28 @@ public class PlumbillerChatScreen extends CompatScreen {
         int closeBtnW = 28;
         int grpBtnW = 58;
         int usersBtnW = 48;
+        int membersBtnW = 58;
+        boolean showMembersBtn = currentMode == Mode.CHAT_VIEW && activeChat != null
+                && "GROUP".equalsIgnoreCase(activeChat.chatType);
         int closeBtnX = screenW - 12 - closeBtnW;
         int grpBtnX = closeBtnX - 6 - grpBtnW;
         int usersBtnX = grpBtnX - 6 - usersBtnW;
+        int membersBtnX = usersBtnX - 6 - membersBtnW;
 
-        if (currentMode == Mode.CHAT_VIEW && activeChat != null && mouseX >= mainX + 16 && mouseX <= usersBtnX - 8 && mouseY >= 8 && mouseY <= 38) {
+        if (showMembersBtn && mouseX >= membersBtnX && mouseX <= membersBtnX + membersBtnW
+                && mouseY >= headerBtnY && mouseY <= headerBtnY + headerBtnH) {
+            showGroupMembersModal = !showGroupMembersModal;
+            groupModalAddMode = false;
+            groupModalScrollOffset = 0;
+            playClickSound();
+            return;
+        }
+        if (currentMode == Mode.CHAT_VIEW && activeChat != null && mouseX >= mainX + 16
+                && mouseX <= (showMembersBtn ? membersBtnX : usersBtnX) - 8 && mouseY >= 8 && mouseY <= 38) {
             if ("GROUP".equalsIgnoreCase(activeChat.chatType)) {
                 showGroupMembersModal = !showGroupMembersModal;
+                groupModalAddMode = false;
+                groupModalScrollOffset = 0;
                 playClickSound();
                 return;
             } else {
@@ -2178,7 +2471,15 @@ public class PlumbillerChatScreen extends CompatScreen {
 
             if ("DIRECT".equalsIgnoreCase(activeChat.chatType)) {
                 DirectoryUser peer = PlumbillerChatManager.findUserByLower(activeChat.otherUsernameLower);
-                if (peer != null && peer.keyChangedWarning) {
+                if (PlumbillerChatManager.isBlocked(activeChat.otherUsernameLower)) {
+                    int unblkX = mainX + mainW - 92;
+                    if (mouseX >= unblkX && mouseX <= unblkX + 68 && mouseY >= 48 + 9 && mouseY <= 48 + 25) {
+                        PlumbillerChatManager.unblockUser(activeChat.otherUsernameLower)
+                                .thenAccept(r -> mc.execute(() -> showBanner(r.message)));
+                        playClickSound();
+                        return;
+                    }
+                } else if (peer != null && peer.keyChangedWarning) {
                     int trustX = mainX + mainW - 92;
                     if (mouseX >= trustX && mouseX <= trustX + 68 && mouseY >= 48 + 9 && mouseY <= 48 + 25) {
                         PlumbillerChatManager.acknowledgeKeyChange(peer.usernameLower);
@@ -2296,19 +2597,28 @@ public class PlumbillerChatScreen extends CompatScreen {
                 if (idx >= 0 && idx < users.size()) {
                     DirectoryUser u = users.get(idx);
                     int rightEdge = padX + contentW - 8;
+                    boolean isBlocked = PlumbillerChatManager.isBlocked(u.usernameLower);
                     boolean isFriend = PlumbillerChatManager.isFriend(u.usernameLower);
                     boolean incoming = PlumbillerChatManager.hasIncomingRequestFrom(u.usernameLower);
                     boolean outgoing = PlumbillerChatManager.hasOutgoingRequestTo(u.usernameLower);
 
 
-                    int btnZoneStart = incoming ? (rightEdge - 118) : (isFriend ? (rightEdge - 118) : (rightEdge - 80));
+                    int btnZoneStart = isBlocked ? (rightEdge - 74)
+                            : (incoming ? (rightEdge - 118) : (isFriend ? (rightEdge - 118) : (rightEdge - 80)));
                     if (mouseX < btnZoneStart) {
                         inspectedUser = u;
                         playClickSound();
                         return;
                     }
 
-                    if (incoming) {
+                    if (isBlocked) {
+                        int blkX = rightEdge - 74;
+                        if (mouseX >= blkX && mouseX <= blkX + 74) {
+                            PlumbillerChatManager.unblockUser(u.username)
+                                    .thenAccept(r -> mc.execute(() -> showBanner(r.message)));
+                            playClickSound();
+                        }
+                    } else if (incoming) {
                         int accX = rightEdge - 118;
                         int decX = rightEdge - 56;
                         if (mouseX >= accX && mouseX <= accX + 56) {
@@ -2770,13 +3080,7 @@ public class PlumbillerChatScreen extends CompatScreen {
                     ctx.fill(padX, curY, padX + innerW, curY + rowH - 4, hov ? pal.cardHoverBg : pal.cardBg);
                     if (e.state != null && e.state.colors != null && mc != null) {
                         boolean blur = MapTagManager.hasTag(e.colorsId, MapTag.NSFW) && MapartHelper.isBlurNsfwActive();
-                        MapShareCodec.SharedMapTile tmpTile = new MapShareCodec.SharedMapTile();
-                        tmpTile.uuid = e.colorsId.toString();
-                        tmpTile.name = e.getPrimaryName();
-                        tmpTile.locked = e.isLocked();
-                        tmpTile.scale = e.state.scale;
-                        tmpTile.colorsGzipB64 = Base64.getEncoder().encodeToString(MapShareCodec.gzipBytes(e.state.colors));
-                        var tex = MapShareCodec.getOrCreateTileTexture(mc, tmpTile, 0, blur);
+                        var tex = MapShareCodec.getOrCreatePreviewTexture(mc, e.colorsId, e.state.colors, 0, blur);
                         if (tex != null) {
                             com.Plumbiller.publicaddon.util.MultiVersionCompat.drawTexture(ctx, tex, padX + 4, curY + 3, 30, 30, false);
                         }
@@ -2829,7 +3133,12 @@ public class PlumbillerChatScreen extends CompatScreen {
                     int hitBot = Math.min(listBottom, curY + rowH - 4);
                     if (hitBot > hitTop) {
                         modalHits.add(new CardHit(padX, hitTop, innerW, hitBot - hitTop, () -> {
-                            pendingMapShare = MapShareCodec.buildFromGroup(g, pickerCatalog);
+                            MapSharePayload built = MapShareCodec.buildFromGroup(g, pickerCatalog);
+                            if (built == null) {
+                                showBanner("Failed to package group '" + g.name() + "'.");
+                                return;
+                            }
+                            pendingMapShare = built;
                             showMapPickerModal = false;
                             if (inputMsgBox != null) this.setFocused(inputMsgBox);
                         }));
@@ -2875,7 +3184,7 @@ public class PlumbillerChatScreen extends CompatScreen {
 
         int cols = Math.max(1, p.width);
         int rows = Math.max(1, p.height);
-        int tilePx = Math.max(8, Math.min(leftBoxSize / cols, leftBoxSize / rows));
+        int tilePx = Math.max(1, Math.min(leftBoxSize / cols, leftBoxSize / rows));
         int ox = gx + (leftBoxSize - tilePx * cols) / 2;
         int oy = gy + (leftBoxSize - tilePx * rows) / 2;
         ctx.fill(gx, gy, gx + leftBoxSize, gy + leftBoxSize, pal.railBg);

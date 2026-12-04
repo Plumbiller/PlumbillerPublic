@@ -31,6 +31,9 @@ public abstract class MapNetworkMixin {
 
     @Inject(method = "handleMapItemData", at = @At("TAIL"))
     private void plumbiller$afterMapUpdate(ClientboundMapItemDataPacket packet, CallbackInfo ci) {
+        MapartHelper module = MapartHelper.get();
+        if (module == null || !module.isActive())
+            return;
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null)
             return;
@@ -43,8 +46,7 @@ public abstract class MapNetworkMixin {
             Main.LOG.debug("MapNetworkMixin: received fully transparent map state id={}", id);
         }
         MapGroupUtils.markMapAvailable(id);
-        MapartHelper module = MapartHelper.get();
-        if (module != null && module.isActive() && module.cacheById.get()) {
+        if (module.cacheById.get()) {
             MapStateCacher.addMapStateById(id, state);
         }
     }

@@ -1,6 +1,7 @@
 package com.Plumbiller.publicaddon.mapart;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.util.FileManager;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
@@ -79,12 +80,12 @@ public final class MapStateCacher {
     public static final String BY_PLAYER_EC = "player_ecs";
     public static final String BY_CONTAINER = "containers";
 
-    private static volatile CacheMode cacheMode = CacheMode.MEMORY_AND_DISK;
-    private static volatile boolean cacheUnlocked = true;
+    private static volatile CacheMode cacheMode = CacheMode.OFF;
+    private static volatile boolean cacheUnlocked = false;
     private static volatile boolean cacheById = false;
-    private static volatile boolean cacheByName = true;
+    private static volatile boolean cacheByName = false;
     private static volatile boolean cacheByInvPos = false;
-    private static volatile boolean cacheByEcPos = true;
+    private static volatile boolean cacheByEcPos = false;
     private static volatile boolean cacheByContainerPos = false;
 
     private static volatile UUID lastClickedBlockHash = new UUID(0, 0);
@@ -119,6 +120,10 @@ public final class MapStateCacher {
 
     public static void configure(CacheMode mode, boolean unlocked, boolean id, boolean name,
             boolean invPos, boolean ecPos, boolean containerPos) {
+        if (!MapartHelper.isModuleActive()) {
+            disableCaching();
+            return;
+        }
         cacheMode = mode != null ? mode : CacheMode.OFF;
         cacheUnlocked = unlocked;
         cacheById = id;
@@ -128,28 +133,56 @@ public final class MapStateCacher {
         cacheByContainerPos = containerPos;
     }
 
+    public static void disableCaching() {
+        cacheMode = CacheMode.OFF;
+        cacheUnlocked = false;
+        cacheById = false;
+        cacheByName = false;
+        cacheByInvPos = false;
+        cacheByEcPos = false;
+        cacheByContainerPos = false;
+    }
+
+    public static void flushAndDisableCaching() {
+        synchronized (MEM_CACHE_LOCK) {
+            if (cacheMode == CacheMode.MEMORY_AND_DISK) {
+                if (idCacheUpdated && saveCacheFile(InvUtils.getServerKey(), BY_ID)) {
+                    idCacheUpdated = false;
+                }
+                if (namesCacheUpdated && saveCacheFile(InvUtils.getServerKey(), BY_NAME)) {
+                    namesCacheUpdated = false;
+                }
+            }
+        }
+        disableCaching();
+    }
+
+    public static boolean isAutoCachingAllowed() {
+        return cacheMode != CacheMode.OFF && MapartHelper.isModuleActive();
+    }
+
     public static CacheMode getCacheMode() {
-        return cacheMode;
+        return isAutoCachingAllowed() ? cacheMode : CacheMode.OFF;
     }
 
     public static boolean isByIdEnabled() {
-        return cacheMode != CacheMode.OFF && cacheById;
+        return isAutoCachingAllowed() && cacheById;
     }
 
     public static boolean isByNameEnabled() {
-        return cacheMode != CacheMode.OFF && cacheByName;
+        return isAutoCachingAllowed() && cacheByName;
     }
 
     public static boolean isByInvPosEnabled() {
-        return cacheMode != CacheMode.OFF && cacheByInvPos;
+        return isAutoCachingAllowed() && cacheByInvPos;
     }
 
     public static boolean isByEcPosEnabled() {
-        return cacheMode != CacheMode.OFF && cacheByEcPos;
+        return isAutoCachingAllowed() && cacheByEcPos;
     }
 
     public static boolean isByContainerPosEnabled() {
-        return cacheMode != CacheMode.OFF && cacheByContainerPos;
+        return isAutoCachingAllowed() && cacheByContainerPos;
     }
 
     public static void recordClickedBlock(Level world, BlockPos pos) {
@@ -440,7 +473,7 @@ public final class MapStateCacher {
 
     @SuppressWarnings("unchecked")
     public static boolean saveMapStatesByPos(Stream<ItemStack> items, String cache) {
-        if (cacheMode == CacheMode.OFF)
+        if (!isAutoCachingAllowed())
             return false;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null)
@@ -505,7 +538,7 @@ public final class MapStateCacher {
 
     @SuppressWarnings("unchecked")
     public static boolean loadMapStatesByPos(List<ItemStack> items, String type) {
-        if (cacheMode == CacheMode.OFF)
+        if (!isAutoCachingAllowed())
             return false;
         Minecraft mc = Minecraft.getInstance();
         ClientLevel world = mc.level;
@@ -579,7 +612,7 @@ public final class MapStateCacher {
 
     public static void saveMapStatesByIdToFile() {
         synchronized (MEM_CACHE_LOCK) {
-            if (!idCacheUpdated || cacheMode != CacheMode.MEMORY_AND_DISK)
+            if (!idCacheUpdated || !isAutoCachingAllowed() || cacheMode != CacheMode.MEMORY_AND_DISK)
                 return;
             if (saveCacheFile(InvUtils.getServerKey(), BY_ID)) {
                 idCacheUpdated = false;
@@ -655,7 +688,7 @@ public final class MapStateCacher {
 
     public static void saveMapStatesByNameToFile() {
         synchronized (MEM_CACHE_LOCK) {
-            if (!namesCacheUpdated || cacheMode != CacheMode.MEMORY_AND_DISK)
+            if (!namesCacheUpdated || !isAutoCachingAllowed() || cacheMode != CacheMode.MEMORY_AND_DISK)
                 return;
             if (saveCacheFile(InvUtils.getServerKey(), BY_NAME)) {
                 namesCacheUpdated = false;
@@ -806,22 +839,14 @@ public final class MapStateCacher {
             HashMap<String, MapStateSerializable> cache = (HashMap<String, MapStateSerializable>) getInMemCachePerServer(
                     server, BY_NAME);
             if (cache == null) {
-                if (cacheMode == CacheMode.MEMORY_AND_DISK) {
-                    cache = (HashMap<String, MapStateSerializable>) createInMemCacheFromFile(server, BY_NAME);
-                } else {
-                    if (byName == null)
-                        byName = new HashMap<>();
-                    cache = byName.computeIfAbsent(server, k -> new HashMap<>());
-                }
+                cache = (HashMap<String, MapStateSerializable>) createInMemCacheFromFile(server, BY_NAME);
             }
             MapStateSerializable mss = MapStateSerializable.fromMapState(state);
             if (mss == null)
                 return false;
             cache.put(name, mss);
             namesCacheUpdated = true;
-            if (cacheMode == CacheMode.MEMORY_AND_DISK) {
-                saveCacheFileInBackground(server, BY_NAME);
-            }
+            saveCacheFileInBackground(server, BY_NAME);
             return true;
         }
     }
