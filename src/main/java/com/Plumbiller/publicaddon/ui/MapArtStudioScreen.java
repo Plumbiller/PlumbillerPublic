@@ -36,6 +36,9 @@ import com.Plumbiller.publicaddon.compat.CompatGraphics;
 import com.Plumbiller.publicaddon.compat.CompatKeyHandler;
 import com.Plumbiller.publicaddon.compat.CompatScreen;
 import meteordevelopment.meteorclient.utils.misc.input.KeyAction;
+import com.Plumbiller.publicaddon.ui.studio.tools.StudioContext;
+import com.Plumbiller.publicaddon.ui.studio.tools.StudioTool;
+import com.Plumbiller.publicaddon.ui.studio.tools.StudioToolRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
@@ -132,6 +135,31 @@ public class MapArtStudioScreen extends CompatScreen
     private int shareChatScrollOffset = 0;
 
     private final List<TopBtn> topButtons = new ArrayList<>();
+    private String openDropdownKey = null;
+    private int openDropdownX = 0;
+    private int openDropdownY = 0;
+    private final List<DropdownItemHit> openDropdownHits = new ArrayList<>();
+    private record DropdownItemHit(int x, int y, int w, int h, StudioTool tool) {
+        boolean contains(double mx, double my) {
+            return mx >= x && mx < x + w && my >= y && my < y + h;
+        }
+    }
+    private final StudioContext studioContext = new StudioContext() {
+        @Override public CanvasViewport canvas() { return canvas; }
+        @Override public Tool currentTool() { return canvas.currentTool; }
+        @Override public void setTool(Tool tool) { canvas.currentTool = tool; }
+        @Override public void runAutoArrange() { runAutoArrangeAction(); }
+        @Override public void runAutoOrient() { runAutoOrientAction(); }
+        @Override public void refreshCatalog() { MapArtStudioScreen.this.refreshCatalog(); }
+        @Override public void openCreateGroupModal() { MapArtStudioScreen.this.openCreateGroupModal(getCanvasOrBrowserSelection()); }
+        @Override public void createGroupOfUnhungCanvasMaps() { MapArtStudioScreen.this.createGroupOfUnhungCanvasMaps(); }
+        @Override public void openSaveLayoutModal() { MapArtStudioScreen.this.openSaveLayoutModal(); }
+        @Override public void openLoadLayoutModal() { MapArtStudioScreen.this.openLoadLayoutModal(); }
+        @Override public void openExportPngModal() { MapArtStudioScreen.this.openExportPngModal(); }
+        @Override public boolean isPlacerArmed() { return MapArtStudioScreen.this.isPlacerArmed(); }
+        @Override public void toggleWorldPlacer() { MapArtStudioScreen.this.toggleWorldPlacer(); }
+        @Override public void showToast(String message) { onShowToast(message); }
+    };
     private final List<TopBtn> modalButtons = new ArrayList<>();
     private String hoveredHint;
 
@@ -417,6 +445,9 @@ public class MapArtStudioScreen extends CompatScreen
                     mouseX + ds / 2, mouseY + ds / 2, 0xFF38BDF8, 1);
         }
 
+        if (openDropdownKey != null && modalMode == ModalMode.NONE) {
+            renderOpenDropdown(ctx, mouseX, mouseY);
+        }
         renderStatusBar(ctx);
         if (entryContextMenu != null && modalMode == ModalMode.NONE) {
             renderEntryContextMenu(ctx, mouseX, mouseY);
@@ -477,16 +508,26 @@ public class MapArtStudioScreen extends CompatScreen
                 mouseX, mouseY, () -> inspectorOpen = !inspectorOpen, "Toggle Inspector panel");
 
 
-        for (Tool t : Tool.values()) {
-            int bw = Math.max(30, font.width(t.label) + 8);
+        for (StudioToolRegistry.Category cat : StudioToolRegistry.getCategories()) {
+            String btnLabel = cat.displayName() + " v";
+            int bw = Math.max(42, font.width(btnLabel) + 10);
             flow.ensureSpace(bw);
-            addFlowBtn(flow.x, flow.y, bw, flow.rowH, t.label, canvas.currentTool == t, false,
-                    mouseX, mouseY, () -> canvas.currentTool = t,
-                    t.label + " (" + t.shortcut + "): " + t.description);
-            flow.x += bw + 2;
+            final int dropX = flow.x;
+            final int dropY = flow.y + flow.rowH + 1;
+            boolean isOpen = cat.key().equals(openDropdownKey);
+            addFlowBtn(flow.x, flow.y, bw, flow.rowH, btnLabel, isOpen, false,
+                    mouseX, mouseY, () -> {
+                        if (cat.key().equals(openDropdownKey)) {
+                            openDropdownKey = null;
+                        } else {
+                            openDropdownKey = cat.key();
+                            openDropdownX = dropX;
+                            openDropdownY = dropY;
+                        }
+                    }, cat.displayName() + " menu (" + cat.tools().size() + " tools)");
+            flow.x += bw + 3;
         }
-        flow.gap(5);
-
+        flow.gap(6);
 
         int fieldW = 28;
         int dimPairW = 13 + 1 + fieldW + 1 + 13;
@@ -536,67 +577,6 @@ public class MapArtStudioScreen extends CompatScreen
                 () -> stepGridSize(0, 1), "Increase rows (height)");
         flow.x += 17;
 
-        flowNextBtn(flow, "Trim", false, false, mouseX, mouseY, canvas::trimEmptyBorders,
-                "Trim empty outer rows/columns");
-        flowNextBtn(flow, "Clear", false, false, mouseX, mouseY, canvas::clearGrid,
-                "Clear all cells from the grid");
-        flow.gap(5);
-
-
-        flowNextBtn(flow, "Auto-Fill", false, true, mouseX, mouseY, this::runAutoArrangeAction,
-                "Calculate NxM dimensions & layout by pixel continuity (A)");
-        flowNextBtn(flow, "Orient", false, false, mouseX, mouseY, this::runAutoOrientAction,
-                "Auto-rotate tiles on canvas to maximize edge continuity");
-        flowNextBtn(flow, "Undo", canvas.getHistory().canUndo(), false, mouseX, mouseY, canvas::undo,
-                "Undo (Ctrl+Z)");
-        flowNextBtn(flow, "Redo", canvas.getHistory().canRedo(), false, mouseX, mouseY, canvas::redo,
-                "Redo (Ctrl+Y)");
-        flowNextBtn(flow, "Fit", false, false, mouseX, mouseY, canvas::fitToViewport,
-                "Fit NxM canvas in viewport (0)");
-        flow.gap(5);
-
-
-        flowNextBtn(flow, "Grid", canvas.showGridLines, false, mouseX, mouseY,
-                () -> canvas.showGridLines = !canvas.showGridLines, "Toggle cell grid lines");
-        flowNextBtn(flow, "Labels", canvas.showLabels, false, mouseX, mouseY,
-                () -> canvas.showLabels = !canvas.showLabels, "Toggle coordinates and tile names");
-        flowNextBtn(flow, "Seams", canvas.showSeams, false, mouseX, mouseY,
-                () -> canvas.showSeams = !canvas.showSeams, "Highlight pixel seam continuity between neighbors");
-        flowNextBtn(flow, "Ready", canvas.showReadiness, false, mouseX, mouseY,
-                () -> canvas.showReadiness = !canvas.showReadiness, "Show Inventory/Shulker/EC/Hung badges");
-        flowNextBtn(flow, "Order", canvas.showOrder, false, mouseX, mouseY,
-                () -> canvas.showOrder = !canvas.showOrder, "Show 1..N*M placement sequence numbers");
-        if (canvas.getDiffWall() != null) {
-            flowNextBtn(flow, "ClearDiff", true, false, mouseX, mouseY,
-                    () -> canvas.setDiffWall(null), "Exit World Wall Diff overlay");
-        }
-        flow.gap(5);
-
-
-        flowNextBtn(flow, "Refresh", false, false, mouseX, mouseY, () -> {
-            refreshCatalog();
-            onShowToast("Refreshing world & cache catalog...");
-        }, "Rescan world, inventory, item frames, and disk caches");
-        flowNextBtn(flow, "+Group", false, false, mouseX, mouseY,
-                () -> openCreateGroupModal(getCanvasOrBrowserSelection()),
-                "Create a .group file from canvas or browser selection (works for unplaced maps)");
-        flowNextBtn(flow, "UnhungGrp", false, false, mouseX, mouseY,
-                this::createGroupOfUnhungCanvasMaps,
-                "Create/activate a group containing only canvas maps not yet hung nearby");
-        flowNextBtn(flow, "Save", false, false, mouseX, mouseY,
-                this::openSaveLayoutModal, "Save NxM canvas layout to disk (.json)");
-        flowNextBtn(flow, "Load", false, false, mouseX, mouseY,
-                this::openLoadLayoutModal, "Load a saved NxM canvas layout");
-        flowNextBtn(flow, "PNG", false, false, mouseX, mouseY,
-                this::openExportPngModal, "Export stitched 128*N x 128*M PNG");
-        flow.gap(5);
-
-        boolean placerArmed = isPlacerArmed();
-        String placerLabel = placerArmed ? "Disarm Placer" : "Arm Placer";
-        flowNextBtn(flow, placerLabel, placerArmed, !placerArmed, mouseX, mouseY,
-                this::toggleWorldPlacer,
-                "Arm this NxM layout as a Studio Blueprint so MapPlacementManager hangs & rotates it in-world");
-
         topBarH = Math.max(24, flow.totalHeight());
         ctx.fill(0, 0, width, topBarH, 0xFF1A1D26);
         ctx.fill(0, topBarH - 1, width, topBarH, 0xFF2B3140);
@@ -621,6 +601,55 @@ public class MapArtStudioScreen extends CompatScreen
                 ctx.renderWidget(widthField, mouseX, mouseY, delta);
             if (heightField != null)
                 ctx.renderWidget(heightField, mouseX, mouseY, delta);
+        }
+    }
+
+    private void renderOpenDropdown(CompatGraphics ctx, int mouseX, int mouseY) {
+        openDropdownHits.clear();
+        StudioToolRegistry.Category activeCat = null;
+        for (StudioToolRegistry.Category cat : StudioToolRegistry.getCategories()) {
+            if (cat.key().equals(openDropdownKey)) {
+                activeCat = cat;
+                break;
+            }
+        }
+        if (activeCat == null || activeCat.tools().isEmpty()) {
+            openDropdownKey = null;
+            return;
+        }
+
+        int itemH = 18;
+        int maxW = 120;
+        for (StudioTool tool : activeCat.tools()) {
+            String prefix = tool.isActive(studioContext) ? "* " : "  ";
+            maxW = Math.max(maxW, font.width(prefix + tool.label()) + 18);
+        }
+        int menuX = Math.max(2, Math.min(openDropdownX, width - maxW - 4));
+        int menuY = openDropdownY;
+        int menuH = activeCat.tools().size() * itemH + 4;
+
+        ctx.fill(menuX, menuY, menuX + maxW, menuY + menuH, 0xF0171B24);
+        MapStudioRenderUtils.drawBorder(ctx, menuX, menuY, menuX + maxW, menuY + menuH, 0xFF334155, 1);
+
+        int cy = menuY + 2;
+        for (StudioTool tool : activeCat.tools()) {
+            boolean enabled = tool.isEnabled(studioContext);
+            boolean active = tool.isActive(studioContext);
+            boolean accent = tool.isAccent(studioContext);
+            boolean hov = mouseX >= menuX + 2 && mouseX < menuX + maxW - 2 && mouseY >= cy && mouseY < cy + itemH;
+            if (hov && tool.hint() != null) {
+                hoveredHint = tool.hint();
+            }
+            if (hov && enabled) {
+                ctx.fill(menuX + 2, cy, menuX + maxW - 2, cy + itemH, 0xFF2B3347);
+            } else if (active) {
+                ctx.fill(menuX + 2, cy, menuX + maxW - 2, cy + itemH, 0xFF0C4A6E);
+            }
+            int textColor = !enabled ? 0xFF64748B : (active ? 0xFF38BDF8 : (accent ? 0xFF4ADE80 : 0xFFF1F5F9));
+            String prefix = active ? "* " : "  ";
+            ctx.drawString(font, prefix + tool.label(), menuX + 6, cy + 5, textColor, false);
+            openDropdownHits.add(new DropdownItemHit(menuX + 2, cy, maxW - 4, itemH, tool));
+            cy += itemH;
         }
     }
 
@@ -1192,6 +1221,24 @@ public class MapArtStudioScreen extends CompatScreen
             boolean overSearch = searchField.isMouseOver(mouseX, mouseY);
             searchField.setFocused(overSearch);
             if (overSearch) {
+                return;
+            }
+        }
+
+        if (openDropdownKey != null) {
+            if (button == 0) {
+                for (DropdownItemHit hit : openDropdownHits) {
+                    if (hit.contains(mouseX, mouseY)) {
+                        if (hit.tool().isEnabled(studioContext)) {
+                            hit.tool().execute(studioContext);
+                        }
+                        openDropdownKey = null;
+                        return;
+                    }
+                }
+            }
+            if (mouseY >= topBarH) {
+                openDropdownKey = null;
                 return;
             }
         }

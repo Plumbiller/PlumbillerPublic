@@ -85,7 +85,7 @@ public final class MapGuiActions {
 
     private static final ConstFields INV = new ConstFields(0, 1, 5, 9, 36, 36, 45);
     private static final ConstFields CRAFTER = new ConstFields(0, 1, 10, 10, 37, 37, 46);
-    private static final ConstFields CARTO = new ConstFields(2, 0, 1, 3, 30, 30, 39);
+    private static final ConstFields CARTO = new ConstFields(2, 0, 2, 3, 30, 30, 39);
 
     private record PrioAndSlot(int p, int slot) implements Comparable<PrioAndSlot> {
         @Override
@@ -632,6 +632,10 @@ public final class MapGuiActions {
     }
 
     public static void moveMapArtToFromBundle(MapartHelper cfg, boolean reverse) {
+        moveMapArtToFromBundle(cfg, null, reverse, false);
+    }
+
+    public static void moveMapArtToFromBundle(MapartHelper cfg, Boolean forceStow, boolean reverse, boolean moveAll) {
         if (ClickUtils.hasOngoingClicks())
             return;
         Minecraft mc = Minecraft.getInstance();
@@ -653,10 +657,21 @@ public final class MapGuiActions {
         int[] slotsWithMapArt = IntStream.range(slotStart, slotEnd)
                 .filter(i -> slots[i].is(Items.FILLED_MAP) && !isFillerMap(slots, slots[i], mc.level, cfg))
                 .toArray();
+        if (forceStow == Boolean.TRUE && slotsWithMapArt.length == 0 && bundleSlotStart > slotStart) {
+            slotsWithMapArt = IntStream.range(bundleSlotStart, slots.length)
+                    .filter(i -> slots[i].is(Items.FILLED_MAP) && !isFillerMap(slots, slots[i], mc.level, cfg))
+                    .toArray();
+        }
         int[] slotsWithBundles = IntStream.range(bundleSlotStart, slots.length).filter(i -> {
             BundleContents contents = slots[i].get(DataComponents.BUNDLE_CONTENTS);
             return contents != null && InvUtils.bundleItems(contents).allMatch(s -> s.is(Items.FILLED_MAP));
         }).toArray();
+        if (slotsWithBundles.length == 0 && bundleSlotStart > slotStart) {
+            slotsWithBundles = IntStream.range(slotStart, slotEnd).filter(i -> {
+                BundleContents contents = slots[i].get(DataComponents.BUNDLE_CONTENTS);
+                return contents != null && InvUtils.bundleItems(contents).allMatch(s -> s.is(Items.FILLED_MAP));
+            }).toArray();
+        }
         BundleContents[] bundles = Arrays.stream(slotsWithBundles)
                 .mapToObj(i -> slots[i].get(DataComponents.BUNDLE_CONTENTS))
                 .toArray(BundleContents[]::new);
@@ -675,19 +690,34 @@ public final class MapGuiActions {
         boolean cursorBundleHasSpace = cursorIsUsableBundle && MultiVersionCompat.getBundleWeight(cursorBundleContents).intValue() != 1;
         boolean anyBundleWithSpace = cursorBundleHasSpace
                 || Arrays.stream(bundles).anyMatch(b -> MultiVersionCompat.getBundleWeight(b).intValue() != 1);
-        boolean doStow = slotsWithMapArt.length > 0 && anyBundleWithSpace
-                && (cfg.bundlePreferStow.get() || !anyBundleWithMaps);
+        boolean doStow = forceStow != null ? forceStow
+                : slotsWithMapArt.length > 0 && anyBundleWithSpace
+                        && (cfg.bundlePreferStow.get() || !anyBundleWithMaps);
+
+        if (doStow && (slotsWithMapArt.length == 0 || !anyBundleWithSpace))
+            return;
+        if (!doStow && !anyBundleWithMaps)
+            return;
 
         long numMapsWithCount2 = -1;
-        boolean pickup1of2 = doStow
+        boolean pickup1of2 = doStow && !moveAll
                 && Arrays.stream(slotsWithMapArt).allMatch(i -> slots[i].getCount() <= 2)
                 && (numMapsWithCount2 = Arrays.stream(slotsWithMapArt).filter(i -> slots[i].getCount() == 2)
                         .count()) > 0;
-        long numToStow = !doStow ? 0 : pickup1of2 ? numMapsWithCount2 : slotsWithMapArt.length;
+        boolean stowOnlySingle = !cfg.bundleStowNonSingleMaps.get();
+        int[] stowableSlots = !doStow ? new int[0]
+                : Arrays.stream(slotsWithMapArt)
+                        .filter(i -> pickup1of2 ? slots[i].getCount() == 2
+                                : (!stowOnlySingle || slots[i].getCount() == 1))
+                        .toArray();
+        if (doStow && stowableSlots.length == 0)
+            return;
+        long numToStow = !doStow ? 0 : pickup1of2 ? numMapsWithCount2 : stowableSlots.length;
 
-        ArrayDeque<InvAction> clicks = new ArrayDeque<>();
+        ArrayDeque<InvAction> bodyClicks = new ArrayDeque<>();
         int bundleSlot;
         int stored;
+        int bundleStacks;
         boolean pickedUpBundle;
 
         if (cursorIsUsableBundle) {
@@ -696,6 +726,7 @@ public final class MapGuiActions {
             bundleSlot = -1;
             pickedUpBundle = true;
             stored = getNumStored(MultiVersionCompat.getBundleWeight(cursorBundleContents));
+            bundleStacks = cursorBundleContents.size();
         } else if (!cursorStack.isEmpty()) {
             return;
         } else {
@@ -705,7 +736,8 @@ public final class MapGuiActions {
                 case FIRST, LAST, FULLEST, FULLEST_NOT_FULL -> -1;
                 case EMPTIEST, EMPTIEST_NOT_EMPTY -> Integer.MAX_VALUE;
             };
-            for (int i = 0; i < slots.length; ++i) {
+            int bestStacks = 0;
+            for (int i : slotsWithBundles) {
                 BundleContents contents = slots[i].get(DataComponents.BUNDLE_CONTENTS);
                 if (contents == null)
                     continue;
@@ -724,6 +756,7 @@ public final class MapGuiActions {
                 };
                 if (better) {
                     bestStored = storedI;
+                    bestStacks = contents.size();
                     bestBundleSlot = i;
                     if (pickBy == BundleSelectPrio.FIRST)
                         break;
@@ -733,49 +766,50 @@ public final class MapGuiActions {
                 return;
             bundleSlot = bestBundleSlot;
             stored = bestStored;
-            pickedUpBundle = !pickup1of2 && (doStow ? numToStow : stored) > 2;
-            if (pickedUpBundle) {
-                clicks.add(new InvAction(bundleSlot, 0, ActionType.CLICK));
-            }
+            bundleStacks = bestStacks;
+            pickedUpBundle = !pickup1of2 && (doStow ? numToStow : Math.min(cfg.bundleTakeMax.get(), bundleStacks)) > 2;
         }
 
         if (doStow) {
-            boolean stowOnlySingle = !cfg.bundleStowNonSingleMaps.get();
             int space = 64 - stored;
             int suckedUp = 0;
             if (reverse)
-                ArrayUtils.reverse(slotsWithMapArt);
-            for (int i : slotsWithMapArt) {
-                if (!slots[i].is(Items.FILLED_MAP))
-                    continue;
-                if (pickup1of2 ? slots[i].getCount() != 2 : (stowOnlySingle && slots[i].getCount() != 1))
-                    continue;
+                ArrayUtils.reverse(stowableSlots);
+            for (int i : stowableSlots) {
+                int itemCount = pickup1of2 ? 1 : slots[i].getCount();
+                int toInsert = Math.min(itemCount, space - suckedUp);
+                if (toInsert <= 0)
+                    break;
                 if (pickedUpBundle) {
-                    clicks.add(new InvAction(i, 0, ActionType.CLICK));
+                    bodyClicks.add(new InvAction(i, 0, ActionType.CLICK));
                 } else {
-                    clicks.add(new InvAction(i, pickup1of2 ? 1 : 0, ActionType.CLICK));
-                    clicks.add(new InvAction(bundleSlot, 0, ActionType.CLICK));
+                    bodyClicks.add(new InvAction(i, pickup1of2 ? 1 : 0, ActionType.CLICK));
+                    bodyClicks.add(new InvAction(bundleSlot, 0, ActionType.CLICK));
+                    if (!pickup1of2 && itemCount > toInsert) {
+                        bodyClicks.add(new InvAction(i, 0, ActionType.CLICK));
+                    }
                 }
-                if (++suckedUp == space)
+                suckedUp += toInsert;
+                if (suckedUp >= space)
                     break;
             }
         } else {
-            int withdrawable = Math.min(cfg.bundleTakeMax.get(), stored);
+            int withdrawable = Math.min(cfg.bundleTakeMax.get(), bundleStacks);
             int withdrawn = 0;
+            int skipLast = hs instanceof InventoryScreen ? 1 : 0;
             if (reverse) {
-                for (int i = slotStart; i < slotEnd && withdrawn < withdrawable; ++i) {
+                for (int i = slotStart; i < slotEnd - skipLast && withdrawn < withdrawable; ++i) {
                     if (!slots[i].isEmpty())
                         continue;
                     if (pickedUpBundle) {
-                        clicks.add(new InvAction(i, 1, ActionType.CLICK));
+                        bodyClicks.add(new InvAction(i, 1, ActionType.CLICK));
                     } else {
-                        clicks.add(new InvAction(bundleSlot, 1, ActionType.CLICK));
-                        clicks.add(new InvAction(i, 0, ActionType.CLICK));
+                        bodyClicks.add(new InvAction(bundleSlot, 1, ActionType.CLICK));
+                        bodyClicks.add(new InvAction(i, 0, ActionType.CLICK));
                     }
                     ++withdrawn;
                 }
             } else {
-                int skipLast = hs instanceof InventoryScreen ? 1 : 0;
                 int emptySlots = (int) IntStream.range(slotStart, slotEnd - skipLast).filter(i -> slots[i].isEmpty())
                         .count();
                 int i = slotEnd - 1 - skipLast;
@@ -787,16 +821,24 @@ public final class MapGuiActions {
                     if (!slots[i].isEmpty())
                         continue;
                     if (pickedUpBundle) {
-                        clicks.add(new InvAction(i, 1, ActionType.CLICK));
+                        bodyClicks.add(new InvAction(i, 1, ActionType.CLICK));
                     } else {
-                        clicks.add(new InvAction(bundleSlot, 1, ActionType.CLICK));
-                        clicks.add(new InvAction(i, 0, ActionType.CLICK));
+                        bodyClicks.add(new InvAction(bundleSlot, 1, ActionType.CLICK));
+                        bodyClicks.add(new InvAction(i, 0, ActionType.CLICK));
                     }
                     ++withdrawn;
                 }
             }
         }
 
+        if (bodyClicks.isEmpty())
+            return;
+
+        ArrayDeque<InvAction> clicks = new ArrayDeque<>();
+        if (pickedUpBundle && bundleSlot != -1) {
+            clicks.add(new InvAction(bundleSlot, 0, ActionType.CLICK));
+        }
+        clicks.addAll(bodyClicks);
         if (pickedUpBundle && bundleSlot != -1) {
             clicks.add(new InvAction(bundleSlot, 0, ActionType.CLICK));
         }
@@ -943,6 +985,10 @@ public final class MapGuiActions {
     }
 
     public static void copyMapArtInInventory(MapartHelper cfg, boolean forceBundlesOnly) {
+        copyMapArtInInventory(cfg, forceBundlesOnly, false);
+    }
+
+    public static void copyMapArtInInventory(MapartHelper cfg, boolean forceBundlesOnly, boolean copyMax) {
         if (ClickUtils.hasOngoingClicks())
             return;
         Minecraft mc = Minecraft.getInstance();
@@ -991,22 +1037,23 @@ public final class MapGuiActions {
         }
 
         int lastEmptyMapSlot = -1;
-        for (int i = slots.length - 1; i >= f.invStart; --i) {
+        for (int i = f.hotbarEnd - 1; i >= f.invStart; --i) {
             if (slots[i].is(Items.MAP)) {
                 lastEmptyMapSlot = i;
                 break;
             }
         }
-        if (lastEmptyMapSlot == -1) {
+        int totalEmptyMaps = numEmptyMapsInGrid + (lastEmptyMapSlot == -1 ? 0
+                : IntStream.rangeClosed(f.invStart, lastEmptyMapSlot)
+                        .filter(i -> slots[i].is(Items.MAP)).map(i -> slots[i].getCount()).sum());
+        if (totalEmptyMaps == 0) {
             MultiVersionCompat.displayClientMessage(mc.player, Component.literal("MapCopy: No empty maps found"), true);
             return;
         }
-        int totalEmptyMaps = IntStream.rangeClosed(f.invStart, lastEmptyMapSlot)
-                .filter(i -> slots[i].is(Items.MAP)).map(i -> slots[i].getCount()).sum();
 
         if (forceBundlesOnly) {
             if (Arrays.stream(slots).anyMatch(MapGuiActions::isMapArtBundle)) {
-                copyMapArtInBundles(cfg, clicks, slots, f, numEmptyMapsInGrid, totalEmptyMaps);
+                copyMapArtInBundles(cfg, clicks, slots, f, numEmptyMapsInGrid, totalEmptyMaps, copyMax);
             }
             return;
         }
@@ -1024,7 +1071,7 @@ public final class MapGuiActions {
 
         if (minMapCount >= 64) {
             if (minMapCount == 65 && Arrays.stream(slots).anyMatch(MapGuiActions::isMapArtBundle)) {
-                copyMapArtInBundles(cfg, clicks, slots, f, numEmptyMapsInGrid, totalEmptyMaps);
+                copyMapArtInBundles(cfg, clicks, slots, f, numEmptyMapsInGrid, totalEmptyMaps, copyMax);
             }
             return;
         }
@@ -1101,7 +1148,7 @@ public final class MapGuiActions {
     }
 
     private static void copyMapArtInBundles(MapartHelper cfg, ArrayDeque<InvAction> clicks, ItemStack[] slots,
-            ConstFields f, int numEmptyMapsInGrid, int totalEmptyMaps) {
+            ConstFields f, int numEmptyMapsInGrid, int totalEmptyMaps, boolean copyAll) {
         int[] slotsWithBundles = IntStream.range(f.invStart, f.hotbarEnd).filter(i -> {
             BundleContents contents = slots[i].get(DataComponents.BUNDLE_CONTENTS);
             return contents != null && InvUtils.bundleItems(contents).allMatch(s -> s.is(Items.FILLED_MAP));
@@ -1116,9 +1163,6 @@ public final class MapGuiActions {
             return;
 
         int lastEmptySlot = lastEmptySlot(slots, f.hotbarEnd, f.invStart);
-        if (lastEmptySlot == -1
-                && Arrays.stream(bundles).anyMatch(b -> InvUtils.bundleItems(b).anyMatch(s -> s.getCount() > 1)))
-            return;
 
         int destsPerSrc = srcBundles > usableEmptyBundles ? 999 : usableEmptyBundles / srcBundles;
         TreeMap<Integer, List<Integer>> bundlesToCopy = new TreeMap<>();
@@ -1176,14 +1220,18 @@ public final class MapGuiActions {
             bundlesToCopy.put(i, copyDests);
         }
 
-        int emptyMapsNeeded = bundlesToCopy.entrySet().stream()
-                .mapToInt(e -> getNumStored(MultiVersionCompat.getBundleWeight(bundles[e.getKey()])) * e.getValue().size()).sum();
-        if (totalEmptyMaps < emptyMapsNeeded) {
+        if (bundlesToCopy.isEmpty())
+            return;
+
+        int totalCopiesUnit = bundlesToCopy.entrySet().stream()
+                .mapToInt(e -> bundles[e.getKey()].size() * e.getValue().size()).sum();
+        if (totalCopiesUnit == 0)
+            return;
+        if (totalEmptyMaps < totalCopiesUnit) {
             MultiVersionCompat.displayClientMessage(Minecraft.getInstance().player, Component.literal("Insufficient empty maps"), true);
             return;
         }
-        if (bundlesToCopy.isEmpty())
-            return;
+        int maxByEmptyMaps = copyAll ? totalEmptyMaps / totalCopiesUnit : 1;
 
         int tempBundleSlot = -1;
         if (useTempBundle) {
@@ -1205,56 +1253,106 @@ public final class MapGuiActions {
                     i)).min(Comparator.naturalOrder()).get().slot;
         }
 
-        boolean selectReversed = !useTempBundle && cfg.bundlesAreReversed.get();
+        boolean reversed = cfg.bundlesAreReversed.get();
         for (var entry : bundlesToCopy.entrySet()) {
+            int srcSlot = slotsWithBundles[entry.getKey()];
             BundleContents content = bundles[entry.getKey()];
+            int copiesPerDest = copyAll ? Math.max(1, Math.min(64 / content.size(), maxByEmptyMaps)) : 1;
             if (useTempBundle) {
                 for (int k = 0; k < content.size(); ++k) {
-                    clicks.add(new InvAction(slotsWithBundles[entry.getKey()], 1, ActionType.CLICK));
+                    clicks.add(new InvAction(srcSlot, 1, ActionType.CLICK));
                     clicks.add(new InvAction(tempBundleSlot, 0, ActionType.CLICK));
                 }
+            } else {
+                // Ensure selectedItem starts cleared (-1) so BUNDLE_SELECT(innerSlot) does not toggle off
+                clicks.add(new InvAction(srcSlot, -1, ActionType.BUNDLE_SELECT));
             }
             for (int i = 0; i < content.size(); ++i) {
-                int count = MultiVersionCompat.getBundleItem(content, i).getCount();
+                int itemIdx = reversed ? i : content.size() - 1 - i;
+                ItemStack itemTemplate = MultiVersionCompat.getBundleItem(content, itemIdx);
+                int srcCount = itemTemplate.getCount();
                 if (useTempBundle) {
                     clicks.add(new InvAction(tempBundleSlot, 1, ActionType.CLICK));
                 } else {
-                    int innerSlot = selectReversed ? content.size() - 1 : 0;
-                    clicks.add(new InvAction(slotsWithBundles[entry.getKey()], innerSlot, ActionType.BUNDLE_SELECT));
-                    clicks.add(new InvAction(slotsWithBundles[entry.getKey()], 1, ActionType.CLICK));
+                    int innerSlot = reversed ? 0 : content.size() - 1;
+                    clicks.add(new InvAction(srcSlot, innerSlot, ActionType.BUNDLE_SELECT));
+                    clicks.add(new InvAction(srcSlot, 1, ActionType.CLICK));
                 }
                 clicks.add(new InvAction(f.inputStart, 0, ActionType.CLICK));
-                boolean didShiftCraft = false;
-                for (int d : entry.getValue()) {
-                    if (numEmptyMapsInGrid < count) {
-                        numEmptyMapsInGrid = getEmptyMapsIntoInput(clicks, slots, f, count, numEmptyMapsInGrid, 99);
-                        lastEmptySlot = lastEmptySlot(slots, f.hotbarEnd, f.invStart);
-                    }
-                    numEmptyMapsInGrid -= count;
-                    if (didShiftCraft) {
-                        if (lastEmptySlot >= f.hotbarStart) {
-                            clicks.add(new InvAction(f.inputStart, lastEmptySlot - f.hotbarStart, ActionType.HOTBAR_SWAP));
-                        } else {
-                            clicks.add(new InvAction(lastEmptySlot, 0, ActionType.CLICK));
-                            clicks.add(new InvAction(f.inputStart, 0, ActionType.CLICK));
+
+                if (copiesPerDest == 1) {
+                    for (int d : entry.getValue()) {
+                        if (numEmptyMapsInGrid < 1) {
+                            numEmptyMapsInGrid = getEmptyMapsIntoInput(clicks, slots, f, 1, numEmptyMapsInGrid, 99);
                         }
-                    }
-                    if (lastEmptySlot != -1 && (count > 1 || d == entry.getValue().getLast())) {
-                        didShiftCraft = true;
-                        clicks.add(new InvAction(f.result, 0, ActionType.SHIFT_CLICK));
-                        clicks.add(new InvAction(lastEmptySlot, 1, ActionType.CLICK));
-                        clicks.add(new InvAction(slotsWithBundles[d], 0, ActionType.CLICK));
-                    } else {
-                        didShiftCraft = false;
+                        numEmptyMapsInGrid -= 1;
                         clicks.add(new InvAction(f.result, 0, ActionType.CLICK));
-                        clicks.add(new InvAction(f.inputStart, 0, ActionType.CLICK));
                         clicks.add(new InvAction(f.inputStart, 1, ActionType.CLICK));
                         clicks.add(new InvAction(slotsWithBundles[d], 0, ActionType.CLICK));
                     }
+                } else {
+                    boolean hasLooseMatch = IntStream.range(f.invStart, f.hotbarEnd)
+                            .anyMatch(idx -> !slots[idx].isEmpty()
+                                    && ItemStack.isSameItemSameComponents(slots[idx], itemTemplate)
+                                    && slots[idx].getCount() < slots[idx].getMaxStackSize());
+                    int pool = srcCount;
+                    int numDests = entry.getValue().size();
+                    for (int destPos = 0; destPos < numDests; ++destPos) {
+                        int dSlot = slotsWithBundles[entry.getValue().get(destPos)];
+                        int need = copiesPerDest;
+                        int futureNeed = (numDests - 1 - destPos) * copiesPerDest;
+                        while (need > 0) {
+                            int surplus = pool - srcCount;
+                            if (surplus > 0) {
+                                int take = Math.min(need, surplus);
+                                InventoryTransferPlanner.pickupAmount(clicks, f.inputStart, pool, take);
+                                clicks.add(new InvAction(dSlot, 0, ActionType.CLICK));
+                                pool -= take;
+                                need -= take;
+                                continue;
+                            }
+                            int remainingToCraft = need + futureNeed;
+                            lastEmptySlot = lastEmptySlot(slots, f.hotbarEnd, f.invStart);
+                            if (pool == 1 && remainingToCraft >= 2) {
+                                if (numEmptyMapsInGrid < 1) {
+                                    numEmptyMapsInGrid = getEmptyMapsIntoInput(clicks, slots, f, 1, numEmptyMapsInGrid, 99);
+                                }
+                                numEmptyMapsInGrid -= 1;
+                                clicks.add(new InvAction(f.result, 0, ActionType.CLICK));
+                                clicks.add(new InvAction(f.inputStart, 0, ActionType.CLICK));
+                                pool = 2;
+                                continue;
+                            }
+                            if (f != CARTO && !hasLooseMatch && lastEmptySlot != -1
+                                    && pool >= 2 && pool <= 32 && remainingToCraft >= pool) {
+                                if (numEmptyMapsInGrid < pool) {
+                                    numEmptyMapsInGrid = getEmptyMapsIntoInput(clicks, slots, f, pool, numEmptyMapsInGrid, 99);
+                                    lastEmptySlot = lastEmptySlot(slots, f.hotbarEnd, f.invStart);
+                                }
+                                numEmptyMapsInGrid -= pool;
+                                clicks.add(new InvAction(f.result, 0, ActionType.SHIFT_CLICK));
+                                if (lastEmptySlot >= f.hotbarStart) {
+                                    clicks.add(new InvAction(f.inputStart, lastEmptySlot - f.hotbarStart, ActionType.HOTBAR_SWAP));
+                                } else {
+                                    clicks.add(new InvAction(lastEmptySlot, 0, ActionType.CLICK));
+                                    clicks.add(new InvAction(f.inputStart, 0, ActionType.CLICK));
+                                }
+                                pool *= 2;
+                                continue;
+                            }
+                            if (numEmptyMapsInGrid < 1) {
+                                numEmptyMapsInGrid = getEmptyMapsIntoInput(clicks, slots, f, 1, numEmptyMapsInGrid, 99);
+                            }
+                            numEmptyMapsInGrid -= 1;
+                            clicks.add(new InvAction(f.result, 0, ActionType.CLICK));
+                            clicks.add(new InvAction(f.inputStart, 1, ActionType.CLICK));
+                            clicks.add(new InvAction(dSlot, 0, ActionType.CLICK));
+                            need -= 1;
+                        }
+                    }
                 }
-                int fromSlot = didShiftCraft ? lastEmptySlot : f.inputStart;
-                clicks.add(new InvAction(fromSlot, 0, ActionType.CLICK));
-                clicks.add(new InvAction(slotsWithBundles[entry.getKey()], 0, ActionType.CLICK));
+                clicks.add(new InvAction(f.inputStart, 0, ActionType.CLICK));
+                clicks.add(new InvAction(srcSlot, 0, ActionType.CLICK));
             }
         }
         if (numEmptyMapsInGrid > 0)

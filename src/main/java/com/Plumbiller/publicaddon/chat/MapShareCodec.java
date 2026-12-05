@@ -491,13 +491,16 @@ public final class MapShareCodec {
         return new ArrayList<>(tags);
     }
 
+    public static final int MAX_GUNZIP_TILE_BYTES = 128 * 128;
+    public static final int MAX_GUNZIP_DEFAULT_BYTES = 32 * 1024 * 1024;
+
     public static byte[] decodeTileColors(SharedMapTile tile) {
         if (tile == null || tile.colorsGzipB64 == null)
             return null;
         try {
             byte[] gz = Base64.getDecoder().decode(tile.colorsGzipB64);
-            byte[] raw = gunzipBytes(gz);
-            return raw.length == 128 * 128 ? raw : null;
+            byte[] raw = gunzipBytes(gz, MAX_GUNZIP_TILE_BYTES);
+            return raw.length == MAX_GUNZIP_TILE_BYTES ? raw : null;
         } catch (Exception e) {
             return null;
         }
@@ -720,12 +723,25 @@ public final class MapShareCodec {
     }
 
     public static byte[] gunzipBytes(byte[] gz) throws IOException {
+        return gunzipBytes(gz, MAX_GUNZIP_DEFAULT_BYTES);
+    }
+
+    public static byte[] gunzipBytes(byte[] gz, int maxBytes) throws IOException {
+        if (maxBytes < 0) {
+            throw new IllegalArgumentException("maxBytes must be >= 0");
+        }
+        int initialCapacity = Math.max(1, Math.min(16384, maxBytes));
         try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(gz));
-                ByteArrayOutputStream out = new ByteArrayOutputStream(16384)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream(initialCapacity)) {
             byte[] buf = new byte[4096];
+            int total = 0;
             int n;
             while ((n = in.read(buf)) >= 0) {
+                if (n > maxBytes - total) {
+                    throw new IOException("GZIP payload exceeds maximum allowed size of " + maxBytes + " bytes");
+                }
                 out.write(buf, 0, n);
+                total += n;
             }
             return out.toByteArray();
         }
@@ -736,7 +752,11 @@ public final class MapShareCodec {
     }
 
     public static String gunzipFromB64(String b64) throws IOException {
-        byte[] raw = gunzipBytes(Base64.getDecoder().decode(b64));
+        return gunzipFromB64(b64, MAX_GUNZIP_DEFAULT_BYTES);
+    }
+
+    public static String gunzipFromB64(String b64, int maxBytes) throws IOException {
+        byte[] raw = gunzipBytes(Base64.getDecoder().decode(b64), maxBytes);
         return new String(raw, StandardCharsets.UTF_8);
     }
 }

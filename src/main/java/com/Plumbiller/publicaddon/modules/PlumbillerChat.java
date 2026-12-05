@@ -178,19 +178,19 @@ public class PlumbillerChat extends Module {
         public final Setting<Integer> syncIntervalSeconds = sgRelay.add(new IntSetting.Builder()
                         .name("sync-interval")
                         .description("Background sync interval in seconds when the chat screen is closed.")
-                        .defaultValue(4)
-                        .min(2)
+                        .defaultValue(8)
+                        .min(4)
                         .max(30)
-                        .sliderRange(2, 30)
+                        .sliderRange(4, 30)
                         .build());
 
         public final Setting<Integer> fastSyncIntervalSeconds = sgRelay.add(new IntSetting.Builder()
                         .name("fast-sync-interval")
                         .description("Sync interval in seconds while the chat screen is open.")
-                        .defaultValue(2)
-                        .min(1)
+                        .defaultValue(3)
+                        .min(2)
                         .max(10)
-                        .sliderRange(1, 10)
+                        .sliderRange(2, 10)
                         .build());
 
 

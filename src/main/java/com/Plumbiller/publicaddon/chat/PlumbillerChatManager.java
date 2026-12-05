@@ -91,6 +91,8 @@ public final class PlumbillerChatManager {
     private static volatile boolean relayConnected = false;
     private static volatile long lastTypingSentMs = 0L;
     private static volatile String lastTypingSentChatId = null;
+    private static volatile String lastPresencePayloadJson = null;
+    private static volatile long lastPresenceSentMs = 0L;
 
 
     private enum KeygenPhase {
@@ -596,7 +598,16 @@ public final class PlumbillerChatManager {
             if (serverLabel != null) {
                 presence.addProperty("currentServer", serverLabel);
             }
-            sendSigned("POST", "/presence", GSON.toJson(presence), identity.usernameLower, myPrivateKey);
+            String presenceJson = GSON.toJson(presence);
+            long nowMs = System.currentTimeMillis();
+            if (!presenceJson.equals(lastPresencePayloadJson) || nowMs - lastPresenceSentMs >= 25_000L) {
+                HttpResponse<String> presResp = sendSigned("POST", "/presence", presenceJson,
+                        identity.usernameLower, myPrivateKey);
+                if (presResp.statusCode() >= 200 && presResp.statusCode() < 300) {
+                    lastPresencePayloadJson = presenceJson;
+                    lastPresenceSentMs = nowMs;
+                }
+            }
 
 
             HttpResponse<String> syncResp = sendSigned("GET", "/sync", "", identity.usernameLower, myPrivateKey);

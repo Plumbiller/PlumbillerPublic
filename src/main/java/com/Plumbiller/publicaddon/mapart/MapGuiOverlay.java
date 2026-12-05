@@ -18,6 +18,8 @@ import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.inventory.ShulkerBoxScreen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.Slot;
@@ -140,22 +142,27 @@ public final class MapGuiOverlay {
                     () -> hasBundleInScreen(screen, true), null);
 
             addButton(addWidget, "B-Move",
-                    "Stow loose maps into bundles, or withdraw bundle maps into empty inventory slots.\nHold Shift to move whole stacks.",
+                    "Left-click: Stow maps into a bundle.\nRight-click: Withdraw maps from a bundle.\nHold Shift to stow whole stacks.",
                     () -> {
                         MapartHelper cfg = MapartHelper.get();
                         if (cfg != null)
-                            MapGuiActions.moveMapArtToFromBundle(cfg, false);
+                            MapGuiActions.moveMapArtToFromBundle(cfg, true, false, MultiVersionCompat.isShiftDown());
+                    },
+                    () -> {
+                        MapartHelper cfg = MapartHelper.get();
+                        if (cfg != null)
+                            MapGuiActions.moveMapArtToFromBundle(cfg, false, false, MultiVersionCompat.isShiftDown());
                     },
                     () -> hasBundleInScreen(screen, false), null);
         }
 
         if (isInventory || isCrafter) {
             addButton(addWidget, "B-Copy",
-                    "Copy maps from filled bundle(s) into empty bundle(s) using empty maps.",
+                    "Copy 1 map of each from filled bundle(s) into empty bundle(s).\nHold Shift to copy as many as fit.",
                     () -> {
                         MapartHelper cfg = MapartHelper.get();
                         if (cfg != null)
-                            MapGuiActions.copyMapArtInInventory(cfg, true);
+                            MapGuiActions.copyMapArtInInventory(cfg, true, MultiVersionCompat.isShiftDown());
                     },
                     () -> hasBundleInScreen(screen, true), null);
         }
@@ -197,21 +204,52 @@ public final class MapGuiOverlay {
 
     private static Button addButton(Consumer<Button> addWidget, String label, String tooltip,
             Runnable onPress, BooleanSupplier visibleWhen, Runnable dynamicLabelUpdate) {
-        Button btn = createStandaloneButton(label, tooltip, onPress);
+        return addButton(addWidget, label, tooltip, onPress, null, visibleWhen, dynamicLabelUpdate);
+    }
+
+    private static Button addButton(Consumer<Button> addWidget, String label, String tooltip,
+            Runnable onLeftClick, Runnable onRightClick, BooleanSupplier visibleWhen, Runnable dynamicLabelUpdate) {
+        Button btn = createStandaloneButton(label, tooltip, onLeftClick, onRightClick);
         addWidget.accept(btn);
         managedButtons.add(new ManagedButton(btn, visibleWhen, dynamicLabelUpdate));
         return btn;
     }
 
     private static Button createStandaloneButton(String label, String tooltip, Runnable onPress) {
-        Button btn = Button.builder(Component.literal(label), b -> onPress.run())
-                .bounds(0, 0, BASE_WIDTH, BASE_HEIGHT)
-                .build();
+        return createStandaloneButton(label, tooltip, onPress, null);
+    }
+
+    private static Button createStandaloneButton(String label, String tooltip, Runnable onLeftClick,
+            Runnable onRightClick) {
+        Button btn = new OverlayButton(label, onLeftClick, onRightClick);
         if (tooltip != null && !tooltip.isEmpty()) {
             btn.setTooltip(Tooltip.create(Component.literal(tooltip)));
             btn.setTooltipDelay(TOOLTIP_DELAY);
         }
         return btn;
+    }
+
+    private static final class OverlayButton extends Button.Plain {
+        private final Runnable onRightClick;
+
+        OverlayButton(String label, Runnable onLeftClick, Runnable onRightClick) {
+            super(0, 0, BASE_WIDTH, BASE_HEIGHT, Component.literal(label), b -> onLeftClick.run(), DEFAULT_NARRATION);
+            this.onRightClick = onRightClick;
+        }
+
+        @Override
+        protected boolean isValidClickButton(MouseButtonInfo buttonInfo) {
+            return buttonInfo.button() == 0 || (onRightClick != null && buttonInfo.button() == 1);
+        }
+
+        @Override
+        public void onClick(MouseButtonEvent event, boolean doubled) {
+            if (event.button() == 1 && onRightClick != null) {
+                onRightClick.run();
+                return;
+            }
+            super.onClick(event, doubled);
+        }
     }
 
     private static void refreshActiveLayout() {

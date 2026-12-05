@@ -253,6 +253,7 @@ public final class ClickUtils {
                     try {
                         thisClickIsBotted = true;
                         if (click.action() == ActionType.BUNDLE_SELECT) {
+                            menu.setSelectedBundleItemIndex(click.slot(), click.button());
                             mc.getConnection()
                                     .send(new ServerboundSelectBundleItemPacket(click.slot(), click.button()));
                         } else {
