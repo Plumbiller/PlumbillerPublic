@@ -1,6 +1,7 @@
 package com.Plumbiller.publicaddon.mapart;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.util.FileManager;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
 import com.google.gson.Gson;
@@ -59,7 +60,7 @@ public final class MapTagManager {
         }
     }
 
-    private record BlurEntry(MapId mapId, MapItemSavedData blurredState, byte[] sourceColorsRef) {
+    private record BlurEntry(MapId mapId, MapItemSavedData blurredState, byte[] sourceColorsRef, int strength) {
     }
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -482,6 +483,12 @@ public final class MapTagManager {
         return new UUID(InvUtils.setLsb(uuid.getMostSignificantBits(), true), uuid.getLeastSignificantBits());
     }
 
+    public static void invalidateBlurCache() {
+        synchronized (LOCK) {
+            blurCache.clear();
+        }
+    }
+
     public static MapId getBlurredMapId(MapItemSavedData source) {
         BlurEntry entry = getOrCreateBlurEntry(source);
         return entry != null ? entry.mapId() : null;
@@ -498,12 +505,13 @@ public final class MapTagManager {
         UUID key = normalizeKey(computeColorsIdReadOnly(source));
         if (key == null)
             return null;
+        int strength = Math.clamp(MapartHelper.getBlurNsfwStrength(), 1, 10);
         synchronized (LOCK) {
             BlurEntry existing = blurCache.get(key);
-            if (existing != null && existing.sourceColorsRef() == source.colors) {
+            if (existing != null && existing.sourceColorsRef() == source.colors && existing.strength() == strength) {
                 return existing;
             }
-            byte[] blurred = createBlurredColors(source.colors);
+            byte[] blurred = createBlurredColors(source.colors, strength);
             MapItemSavedData copy = MapItemSavedData.createForClient(source.scale, source.locked,
                     source.dimension != null ? source.dimension
                             : net.minecraft.resources.ResourceKey.create(Registries.DIMENSION,
@@ -511,16 +519,52 @@ public final class MapTagManager {
             copy.colors = blurred;
             syntheticBlurStates.add(copy);
             MapId syntheticId = new MapId(nextBlurId--);
-            BlurEntry entry = new BlurEntry(syntheticId, copy, source.colors);
+            BlurEntry entry = new BlurEntry(syntheticId, copy, source.colors, strength);
             blurCache.put(key, entry);
             return entry;
         }
     }
 
     public static byte[] createBlurredColors(byte[] src) {
+        return createBlurredColors(src, MapartHelper.getBlurNsfwStrength());
+    }
+
+    public static byte[] createBlurredColors(byte[] src, int strength) {
         if (src == null || src.length != 128 * 128)
             return src;
-        final int block = 16;
+        int s = Math.clamp(strength, 1, 10);
+        final int block = switch (s) {
+            case 1, 2 -> 4;
+            case 3, 4, 5 -> 8;
+            case 6, 7, 8 -> 16;
+            default -> 32;
+        };
+        final int passes = switch (s) {
+            case 1, 3, 6 -> 1;
+            case 2, 4, 7, 9 -> 2;
+            default -> 3;
+        };
+        final int centerWeight = switch (s) {
+            case 1 -> 6;
+            case 2, 3, 4, 6 -> 4;
+            case 7 -> 3;
+            case 5, 8, 9 -> 2;
+            default -> 1;
+        };
+        final double darkMix = switch (s) {
+            case 1 -> 0.05;
+            case 2 -> 0.08;
+            case 3 -> 0.12;
+            case 4 -> 0.16;
+            case 5 -> 0.20;
+            case 6 -> 0.25;
+            case 7 -> 0.32;
+            case 8 -> 0.40;
+            case 9 -> 0.50;
+            default -> 0.62;
+        };
+        final double keepMix = 1.0 - darkMix;
+
         final int grid = 128 / block;
         int[] blockR = new int[grid * grid];
         int[] blockG = new int[grid * grid];
@@ -545,9 +589,9 @@ public final class MapTagManager {
                 }
                 int idx = bx + by * grid;
                 if (count > 0) {
-                    blockR[idx] = (int) ((sumR / count) * 0.72 + 24 * 0.28);
-                    blockG[idx] = (int) ((sumG / count) * 0.72 + 24 * 0.28);
-                    blockB[idx] = (int) ((sumB / count) * 0.72 + 30 * 0.28);
+                    blockR[idx] = (int) ((sumR / count) * keepMix + 24 * darkMix);
+                    blockG[idx] = (int) ((sumG / count) * keepMix + 24 * darkMix);
+                    blockB[idx] = (int) ((sumB / count) * keepMix + 30 * darkMix);
                 } else {
                     blockR[idx] = 28;
                     blockG[idx] = 28;
@@ -556,28 +600,43 @@ public final class MapTagManager {
             }
         }
 
-        byte[] blockQuant = new byte[grid * grid];
-        for (int by = 0; by < grid; ++by) {
-            for (int bx = 0; bx < grid; ++bx) {
-                int sr = 0, sg = 0, sb = 0, w = 0;
-                for (int oy = -1; oy <= 1; ++oy) {
-                    int ny = by + oy;
-                    if (ny < 0 || ny >= grid)
-                        continue;
-                    for (int ox = -1; ox <= 1; ++ox) {
-                        int nx = bx + ox;
-                        if (nx < 0 || nx >= grid)
+        int[] nextR = new int[grid * grid];
+        int[] nextG = new int[grid * grid];
+        int[] nextB = new int[grid * grid];
+        for (int p = 0; p < passes; ++p) {
+            for (int by = 0; by < grid; ++by) {
+                for (int bx = 0; bx < grid; ++bx) {
+                    int sr = 0, sg = 0, sb = 0, w = 0;
+                    for (int oy = -1; oy <= 1; ++oy) {
+                        int ny = by + oy;
+                        if (ny < 0 || ny >= grid)
                             continue;
-                        int weight = (ox == 0 && oy == 0) ? 4 : 1;
-                        int nIdx = nx + ny * grid;
-                        sr += blockR[nIdx] * weight;
-                        sg += blockG[nIdx] * weight;
-                        sb += blockB[nIdx] * weight;
-                        w += weight;
+                        for (int ox = -1; ox <= 1; ++ox) {
+                            int nx = bx + ox;
+                            if (nx < 0 || nx >= grid)
+                                continue;
+                            int weight = (ox == 0 && oy == 0) ? centerWeight : 1;
+                            int nIdx = nx + ny * grid;
+                            sr += blockR[nIdx] * weight;
+                            sg += blockG[nIdx] * weight;
+                            sb += blockB[nIdx] * weight;
+                            w += weight;
+                        }
                     }
+                    int idx = bx + by * grid;
+                    nextR[idx] = sr / w;
+                    nextG[idx] = sg / w;
+                    nextB[idx] = sb / w;
                 }
-                blockQuant[bx + by * grid] = nearestMapColor(sr / w, sg / w, sb / w);
             }
+            int[] tmpR = blockR; blockR = nextR; nextR = tmpR;
+            int[] tmpG = blockG; blockG = nextG; nextG = tmpG;
+            int[] tmpB = blockB; blockB = nextB; nextB = tmpB;
+        }
+
+        byte[] blockQuant = new byte[grid * grid];
+        for (int i = 0; i < grid * grid; ++i) {
+            blockQuant[i] = nearestMapColor(blockR[i], blockG[i], blockB[i]);
         }
 
         byte[] out = new byte[128 * 128];

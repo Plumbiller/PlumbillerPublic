@@ -16,6 +16,8 @@ import com.Plumbiller.publicaddon.mapart.MapStateCacher;
 import com.Plumbiller.publicaddon.mapart.MapStateCacher.CacheMode;
 import com.Plumbiller.publicaddon.mapart.MapStateTracker;
 import com.Plumbiller.publicaddon.mapart.MapStateTracker.FrameHighlight;
+import com.Plumbiller.publicaddon.mapart.MapTagManager;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioSession;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.inv.ClickUtils;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
@@ -175,6 +177,18 @@ public class MapartHelper extends Module {
             .name("blur-nsfw-maps")
             .description("Blur maps tagged as NSFW in MapArt Studio, tooltips/slots, held maps, and item frames.")
             .defaultValue(true)
+            .build());
+
+    public final Setting<Integer> blurNsfwStrength = sgPreview.add(new IntSetting.Builder()
+            .name("blur-nsfw-strength")
+            .description("Blur intensity for NSFW-tagged maps (1 = light blur, 10 = heavy blur).")
+            .defaultValue(6)
+            .min(1)
+            .max(10)
+            .sliderMin(1)
+            .sliderMax(10)
+            .visible(blurNsfwMaps::get)
+            .onChanged(v -> MapTagManager.invalidateBlurCache())
             .build());
 
     public final Setting<Boolean> dragGhostItemFix = sgPreview.add(new BoolSetting.Builder()
@@ -486,6 +500,16 @@ public class MapartHelper extends Module {
             .sliderMax(64)
             .build());
 
+    public final Setting<Double> bundleCopyDelay = sgGuiButtons.add(new DoubleSetting.Builder()
+            .name("bundle-copy-delay")
+            .description("Wait time in seconds between copying each bundle during B-Copy to prevent packet kicks.")
+            .defaultValue(1.0)
+            .min(0.0)
+            .max(5.0)
+            .sliderMin(0.0)
+            .sliderMax(3.0)
+            .build());
+
 
     public final Setting<Boolean> handRestock = sgPlacement.add(new BoolSetting.Builder()
             .name("hand-restock")
@@ -558,6 +582,16 @@ public class MapartHelper extends Module {
             .max(10)
             .sliderMax(6)
             .visible(autoHang::get)
+            .build());
+
+    public final Setting<Integer> studioPlacerDelay = sgPlacement.add(new IntSetting.Builder()
+            .name("arm-placer-delay")
+            .description("Delay in ticks between MapArt Studio arm placer actions (placing, rotating, removing, and hotbar/bundle swaps) to prevent desync.")
+            .defaultValue(3)
+            .min(0)
+            .max(20)
+            .sliderMin(0)
+            .sliderMax(20)
             .build());
 
     public final Setting<Boolean> autoUnHang = sgPlacement.add(new BoolSetting.Builder()
@@ -636,9 +670,15 @@ public class MapartHelper extends Module {
             .description("Left-click an item frame for Corner 1 and Right-click an item frame for Corner 2 to select maps for .mapartgroup (cancels breaking/rotating/placing).")
             .defaultValue(false)
             .onChanged(v -> {
+                if (!v) {
+                    MapFrameSelector.setOneShot(false);
+                }
                 if (isActive() && mc != null && mc.player != null) {
+                    String onMsg = MapFrameSelector.isOneShot()
+                            ? "§b[Selector]§r World mapart selector ON (one-shot: auto-disables after selecting both corners)."
+                            : "§b[Selector]§r World mapart selector ON (L-Click = Corner 1, R-Click = Corner 2, Shift+Click = add box).";
                     MultiVersionCompat.displayClientMessage(mc.player, Component.literal(v
-                            ? "§b[Selector]§r World mapart selector ON (L-Click = Corner 1, R-Click = Corner 2, Shift+Click = add box)."
+                            ? onMsg
                             : "§b[Selector]§r World mapart selector OFF."), false);
                 }
             })
@@ -928,6 +968,11 @@ public class MapartHelper extends Module {
     public static boolean isBlurNsfwActive() {
         MapartHelper mod = instance;
         return mod != null && mod.isActive() && mod.blurNsfwMaps.get();
+    }
+
+    public static int getBlurNsfwStrength() {
+        MapartHelper mod = instance;
+        return mod != null ? mod.blurNsfwStrength.get() : 6;
     }
 
     public InvisibleIframeMode getInvisibleIframesMode() {
@@ -1466,6 +1511,7 @@ public class MapartHelper extends Module {
         placementManager.resetAll();
         MapStateTracker.clearSessionState();
         MapStateCacher.saveAllDirty();
+        MapStudioSession.get().invalidateCatalogCache();
         echestCacheLoaded = false;
         loadedPosContainerHandler = null;
     }

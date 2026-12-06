@@ -12,6 +12,9 @@ import com.Plumbiller.publicaddon.mapart.MapTagManager;
 import com.Plumbiller.publicaddon.mapart.MapTagManager.MapTag;
 import com.Plumbiller.publicaddon.mapart.studio.MapGridAutoArranger;
 import com.Plumbiller.publicaddon.mapart.studio.MapGridAutoArranger.ArrangeResult;
+import com.Plumbiller.publicaddon.mapart.studio.MapNamePatternMatcher;
+import com.Plumbiller.publicaddon.mapart.studio.MapNamePatternMatcher.DetectedPattern;
+import com.Plumbiller.publicaddon.mapart.studio.MapNamePatternMatcher.DimEstimate;
 import com.Plumbiller.publicaddon.mapart.studio.MapLocateManager;
 import com.Plumbiller.publicaddon.mapart.studio.MapLocateManager.LocateResult;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioCatalog;
@@ -65,7 +68,7 @@ public class MapArtStudioScreen extends CompatScreen
         EXPORT_PNG,
         COMPARE_GROUP,
         ASK_ARRANGE_DIMENSIONS,
-        CONFIRM_AUTO_ARRANGE,
+        ARRANGE_LAYOUT,
         SHARE_CHAT,
         ADD_CUSTOM_TAG
     }
@@ -87,7 +90,7 @@ public class MapArtStudioScreen extends CompatScreen
     private static final int STATUSBAR_H = 18;
     private int topBarH = DEFAULT_TOPBAR_H;
 
-    private final MapStudioRenderUtils renderUtils = new MapStudioRenderUtils();
+    private final MapStudioRenderUtils renderUtils = MapStudioSession.get().sharedRenderUtils;
     private final BrowserPanel browser = new BrowserPanel(this, renderUtils);
     private final CanvasViewport canvas = new CanvasViewport(this, renderUtils);
     private final InspectorPanel inspector = new InspectorPanel(this, renderUtils);
@@ -112,14 +115,21 @@ public class MapArtStudioScreen extends CompatScreen
     private EditBox heightField;
     private EditBox autoWField;
     private EditBox autoHField;
+    private EditBox arrangePatternField;
 
     private ModalMode modalMode = ModalMode.NONE;
     private List<StudioMapEntry> modalPendingEntries = List.of();
+    private boolean modalSaveGridLayout = false;
     private List<StudioMapEntry> pendingArrangeSource = List.of();
     private List<String> modalListItems = List.of();
     private String compareTargetGroup;
     private ArrangeResult pendingArrangeResult;
-    private boolean lastArrangeUsedFixedDims = false;
+    private int arrangeTargetW = 1;
+    private int arrangeTargetH = 1;
+    private String arrangeDimHint = null;
+    private String arrangeLayoutStatus = null;
+    private boolean arrangeUsingPixels = false;
+    private boolean suppressPatternCallback = false;
     private CompletableFuture<ArrangeResult> pendingArrangeFuture;
 
     private EntryContextMenu entryContextMenu;
@@ -151,17 +161,35 @@ public class MapArtStudioScreen extends CompatScreen
         @Override public void runAutoArrange() { runAutoArrangeAction(); }
         @Override public void runAutoOrient() { runAutoOrientAction(); }
         @Override public void refreshCatalog() { MapArtStudioScreen.this.refreshCatalog(); }
-        @Override public void openCreateGroupModal() { MapArtStudioScreen.this.openCreateGroupModal(getCanvasOrBrowserSelection()); }
+        @Override public void openCreateGroupModal() {
+            List<StudioMapEntry> fromCanvas = canvas.getFilledEntriesInOrder();
+            if (!fromCanvas.isEmpty()) {
+                MapArtStudioScreen.this.openCreateGroupModal(fromCanvas, true);
+            } else {
+                MapArtStudioScreen.this.openCreateGroupModal(browser.getSelectedEntries(), false);
+            }
+        }
+        @Override public void openCreateGroupFromGridModal() {
+            MapArtStudioScreen.this.openCreateGroupFromGridModal();
+        }
         @Override public void createGroupOfUnhungCanvasMaps() { MapArtStudioScreen.this.createGroupOfUnhungCanvasMaps(); }
         @Override public void openSaveLayoutModal() { MapArtStudioScreen.this.openSaveLayoutModal(); }
         @Override public void openLoadLayoutModal() { MapArtStudioScreen.this.openLoadLayoutModal(); }
         @Override public void openExportPngModal() { MapArtStudioScreen.this.openExportPngModal(); }
         @Override public boolean isPlacerArmed() { return MapArtStudioScreen.this.isPlacerArmed(); }
         @Override public void toggleWorldPlacer() { MapArtStudioScreen.this.toggleWorldPlacer(); }
+        @Override public boolean isCanvasPlacerActive() { return MapArtStudioScreen.this.isCanvasPlacerActive(); }
+        @Override public void toggleCanvasPlacer() { MapArtStudioScreen.this.toggleCanvasPlacer(); }
+        @Override public boolean isWorldUnhangActive() { return MapArtStudioScreen.this.isWorldUnhangActive(); }
+        @Override public void toggleWorldUnhang() { MapArtStudioScreen.this.toggleWorldUnhang(); }
+        @Override public boolean isBreakCanvasActive() { return MapArtStudioScreen.this.isBreakCanvasActive(); }
+        @Override public void toggleBreakCanvas() { MapArtStudioScreen.this.toggleBreakCanvas(); }
+        @Override public void checkMissingPieces() { MapArtStudioScreen.this.checkMissingPieces(); }
         @Override public void showToast(String message) { onShowToast(message); }
     };
     private final List<TopBtn> modalButtons = new ArrayList<>();
     private String hoveredHint;
+    private String hoveredCoordTooltip;
 
     private String toastMessage;
     private long toastUntilMs;
@@ -187,7 +215,12 @@ public class MapArtStudioScreen extends CompatScreen
             selectedServerKey = InvUtils.getServerKey();
         }
         if (catalog == null && pendingCatalogFuture == null) {
-            refreshCatalog();
+            MapStudioCatalog cached = session.cachedCatalog;
+            if (cached != null && java.util.Objects.equals(cached.serverKey, selectedServerKey)) {
+                applyCatalog(cached);
+            } else {
+                refreshCatalog();
+            }
         }
         String prevSearch = searchField != null ? searchField.getValue() : browser.searchQuery;
         searchField = new EditBox(font, 0, 0, 100, 15, Component.literal("Search"));
@@ -225,6 +258,12 @@ public class MapArtStudioScreen extends CompatScreen
         MultiVersionCompat.setDigitsOnlyFilter(autoHField);
         addWidget(autoHField);
 
+        arrangePatternField = new EditBox(font, 0, 0, 260, 18, Component.literal("Pattern"));
+        arrangePatternField.setMaxLength(160);
+        arrangePatternField.setHint(Component.literal("e.g. map_{X}_{Y} or map_{N}"));
+        arrangePatternField.setResponder(this::onArrangePatternChanged);
+        addWidget(arrangePatternField);
+
         syncTextFieldVisibility();
         updatePanelBounds();
     }
@@ -238,7 +277,6 @@ public class MapArtStudioScreen extends CompatScreen
     public void removed() {
         saveToSession();
         keyHandler.unregister();
-        renderUtils.resetTextures();
         super.removed();
     }
 
@@ -246,7 +284,6 @@ public class MapArtStudioScreen extends CompatScreen
     public void onClose() {
         saveToSession();
         keyHandler.unregister();
-        renderUtils.resetTextures();
         super.onClose();
     }
 
@@ -292,10 +329,11 @@ public class MapArtStudioScreen extends CompatScreen
 
     private void applyCatalog(MapStudioCatalog loaded) {
         catalog = loaded;
+        MapStudioSession session = MapStudioSession.get();
+        session.cachedCatalog = loaded;
         browser.setCatalog(catalog);
         canvas.setCatalog(catalog);
         inspector.setCatalog(catalog);
-        MapStudioSession session = MapStudioSession.get();
         if (activeBrushEntry != null) {
             activeBrushEntry = catalog.findEntryForGroupUuid(activeBrushEntry.colorsId);
         } else if (session.initialized && session.activeBrushUuid != null) {
@@ -385,6 +423,14 @@ public class MapArtStudioScreen extends CompatScreen
                 autoHField.setFocused(false);
             }
         }
+        boolean showArrangePattern = modalMode == ModalMode.ARRANGE_LAYOUT;
+        if (arrangePatternField != null) {
+            arrangePatternField.visible = showArrangePattern;
+            arrangePatternField.active = showArrangePattern;
+            if (!showArrangePattern && arrangePatternField.isFocused()) {
+                arrangePatternField.setFocused(false);
+            }
+        }
     }
 
     @Override
@@ -403,15 +449,22 @@ public class MapArtStudioScreen extends CompatScreen
             CompletableFuture<ArrangeResult> done = pendingArrangeFuture;
             pendingArrangeFuture = null;
             try {
-                pendingArrangeResult = done.get();
-                modalMode = ModalMode.CONFIRM_AUTO_ARRANGE;
+                ArrangeResult res = done.get();
+                pendingArrangeResult = res;
+                arrangeUsingPixels = true;
+                arrangeLayoutStatus = String.format("Pixel continuity: %d%% seam confidence", res.confidencePct());
+                if (modalMode != ModalMode.ARRANGE_LAYOUT) {
+                    modalMode = ModalMode.ARRANGE_LAYOUT;
+                }
             } catch (Exception e) {
+                arrangeLayoutStatus = "Pixel solver failed: " + e.getMessage();
                 onShowToast("Auto-arrange failed: " + e.getMessage());
             }
         }
 
         syncTextFieldVisibility();
         hoveredHint = null;
+        hoveredCoordTooltip = null;
 
         ctx.fill(0, 0, width, height, 0xFF14161D);
 
@@ -421,7 +474,7 @@ public class MapArtStudioScreen extends CompatScreen
             canvas.fitToViewport();
             fittedOnce = true;
         }
-        pollPointerEvents(mouseX, mouseY);
+        pollPointerDrag(mouseX, mouseY);
 
         if (browserOpen) {
             browser.render(ctx, minecraft, font, mouseX, mouseY, inspectedEntry, 19);
@@ -448,7 +501,7 @@ public class MapArtStudioScreen extends CompatScreen
         if (openDropdownKey != null && modalMode == ModalMode.NONE) {
             renderOpenDropdown(ctx, mouseX, mouseY);
         }
-        renderStatusBar(ctx);
+        renderStatusBar(ctx, mouseX, mouseY);
         if (entryContextMenu != null && modalMode == ModalMode.NONE) {
             renderEntryContextMenu(ctx, mouseX, mouseY);
         }
@@ -456,6 +509,13 @@ public class MapArtStudioScreen extends CompatScreen
 
         if (modalMode != ModalMode.NONE) {
             renderModal(ctx, mouseX, mouseY, delta);
+        } else {
+            String coordTip = hoveredCoordTooltip != null ? hoveredCoordTooltip
+                    : (browser.getHoveredCoordTooltip() != null ? browser.getHoveredCoordTooltip()
+                            : inspector.getHoveredCoordTooltip());
+            if (coordTip != null) {
+                renderCoordTooltip(ctx, coordTip, mouseX, mouseY);
+            }
         }
     }
 
@@ -700,7 +760,7 @@ public class MapArtStudioScreen extends CompatScreen
         topButtons.add(new TopBtn(bx, by, bw, bh, label, active, accent, action, hint));
     }
 
-    private void renderStatusBar(CompatGraphics ctx) {
+    private void renderStatusBar(CompatGraphics ctx, int mouseX, int mouseY) {
         int sy = height - STATUSBAR_H;
         ctx.fill(0, sy, width, height, 0xFF1A1D26);
         ctx.fill(0, sy, width, sy + 1, 0xFF2B3140);
@@ -723,13 +783,41 @@ public class MapArtStudioScreen extends CompatScreen
 
         StudioBlueprint bp = getActiveBlueprint();
         if (bp != null) {
-            String bpTxt = bp.isAnchored()
-                    ? String.format("Placer: ARMED (%dx%d @ %d,%d,%d)", bp.width(), bp.height(),
-                            bp.topLeftFramePos().getX(), bp.topLeftFramePos().getY(), bp.topLeftFramePos().getZ())
-                    : String.format("Placer: ARMED (%dx%d - place 1 map to anchor)", bp.width(), bp.height());
-            int tw = font.width(bpTxt);
-            ctx.drawString(font, bpTxt, width - tw - 6, sy + 5, 0xFF4ADE80, false);
+            if (bp.isAnchored() && bp.topLeftFramePos() != null) {
+                String prefix = String.format("Placer: ARMED (%dx%d) ", bp.width(), bp.height());
+                String coordsTag = "[Coords]";
+                int pw = font.width(prefix);
+                int cw = font.width(coordsTag);
+                int startX = width - pw - cw - 6;
+                int cy = sy + 5;
+                boolean hov = mouseX >= startX + pw - 1 && mouseX < startX + pw + cw + 1
+                        && mouseY >= sy && mouseY < height;
+                ctx.drawString(font, prefix, startX, cy, 0xFF4ADE80, false);
+                ctx.drawString(font, coordsTag, startX + pw, cy, hov ? 0xFFFDE047 : 0xFFFACC15, false);
+                if (hov) {
+                    hoveredCoordTooltip = String.format("Anchor: %d, %d, %d",
+                            bp.topLeftFramePos().getX(), bp.topLeftFramePos().getY(), bp.topLeftFramePos().getZ());
+                }
+            } else {
+                String bpTxt = String.format("Placer: ARMED (%dx%d - place 1 map to anchor)", bp.width(), bp.height());
+                int tw = font.width(bpTxt);
+                ctx.drawString(font, bpTxt, width - tw - 6, sy + 5, 0xFF4ADE80, false);
+            }
         }
+    }
+
+    private void renderCoordTooltip(CompatGraphics ctx, String text, int mouseX, int mouseY) {
+        int padX = 5;
+        int tw = font.width(text) + padX * 2;
+        int th = 14;
+        int tx = Math.clamp(mouseX + 8, 4, Math.max(4, width - tw - 4));
+        int ty = mouseY - th - 6;
+        if (ty < 4) {
+            ty = Math.min(height - th - 4, mouseY + 12);
+        }
+        ctx.fill(tx, ty, tx + tw, ty + th, 0xF00F172A);
+        MapStudioRenderUtils.drawBorder(ctx, tx, ty, tx + tw, ty + th, 0xFFFACC15, 1);
+        ctx.drawString(font, text, tx + padX, ty + 3, 0xFFFEF08A, false);
     }
 
     private void renderToast(CompatGraphics ctx) {
@@ -747,14 +835,17 @@ public class MapArtStudioScreen extends CompatScreen
         modalButtons.clear();
         ctx.fill(0, 0, width, height, 0xAA000000);
 
-        int mw = (modalMode == ModalMode.CONFIRM_AUTO_ARRANGE || modalMode == ModalMode.ASK_ARRANGE_DIMENSIONS
-                || modalMode == ModalMode.SHARE_CHAT)
-                        ? 364 : 300;
+        int mw = switch (modalMode) {
+            case ARRANGE_LAYOUT -> Math.min(468, Math.max(364, width - 24));
+            case ASK_ARRANGE_DIMENSIONS -> 376;
+            case SHARE_CHAT -> 364;
+            default -> 300;
+        };
         int mh = switch (modalMode) {
             case LOAD_LAYOUT, COMPARE_GROUP -> 210;
             case SHARE_CHAT -> 262;
-            case ASK_ARRANGE_DIMENSIONS -> 136;
-            case CONFIRM_AUTO_ARRANGE -> 124;
+            case ASK_ARRANGE_DIMENSIONS -> 148;
+            case ARRANGE_LAYOUT -> Math.min(344, Math.max(252, height - 24));
             default -> 108;
         };
         int mx = (width - mw) / 2;
@@ -769,8 +860,9 @@ public class MapArtStudioScreen extends CompatScreen
             case LOAD_LAYOUT -> "Load Saved NxM Layout";
             case EXPORT_PNG -> "Export Stitched PNG (" + (canvas.gridW * 128) + "x" + (canvas.gridH * 128) + ")";
             case COMPARE_GROUP -> "Compare Group: " + compareTargetGroup;
-            case ASK_ARRANGE_DIMENSIONS -> "Auto-Arrange (" + pendingArrangeSource.size() + " maps)";
-            case CONFIRM_AUTO_ARRANGE -> "Auto-Arrange Pixel Continuity";
+            case ASK_ARRANGE_DIMENSIONS -> "Auto-Fill (Step 1/2): Dimensions (" + pendingArrangeSource.size() + " maps)";
+            case ARRANGE_LAYOUT -> String.format("Auto-Fill (Step 2/2): Layout %dx%d (%d maps)",
+                    arrangeTargetW, arrangeTargetH, pendingArrangeSource.size());
             case SHARE_CHAT -> "Share to PlumbillerChat (E2E)";
             case ADD_CUSTOM_TAG -> pendingCustomTagGroup != null
                     ? ("Add Tag to Group '" + pendingCustomTagGroup.name() + "'")
@@ -780,12 +872,12 @@ public class MapArtStudioScreen extends CompatScreen
         ctx.drawString(font, title, mx + 10, my + 8, 0xFFF1F5F9, false);
 
         if (modalMode == ModalMode.ASK_ARRANGE_DIMENSIONS) {
-            ctx.drawString(font, "Do you know the dimensions (Width x Height) of this mapart?",
+            ctx.drawString(font, "Enter the Width x Height of this mapart, or click Calculate WxH:",
                     mx + 10, my + 27, 0xFFF8FAFC, false);
-            ctx.drawString(font, "Enter known W x H to trust your size, or click Auto-Detect:",
+            ctx.drawString(font, "Step 2 will let you arrange by map names or pixel continuity.",
                     mx + 10, my + 40, 0xFF94A3B8, false);
 
-            int rowY = my + 60;
+            int rowY = my + 58;
             ctx.drawString(font, "Width:", mx + 14, rowY + 5, 0xFFCBD5E1, false);
             int wBoxX = mx + 52;
             if (autoWField != null) {
@@ -801,35 +893,20 @@ public class MapArtStudioScreen extends CompatScreen
                 ctx.renderWidget(autoHField, mouseX, mouseY, delta);
             }
 
+            if (arrangeDimHint != null && !arrangeDimHint.isBlank()) {
+                ctx.drawString(font, font.plainSubstrByWidth(arrangeDimHint, mw - 20),
+                        mx + 10, rowY + 26, 0xFF38BDF8, false);
+            }
+
             boolean hasBoth = hasValidAutoDimFields();
-            addModalBtn(ctx, mx + 10, my + mh - 28, 108, 18, "Solve WxH", hasBoth, mouseX, mouseY,
-                    this::submitKnownArrangeDims);
-            addModalBtn(ctx, mx + 124, my + mh - 28, 162, 18, "I Don't Know (Auto-Detect)", !hasBoth,
-                    mouseX, mouseY, () -> launchPixelAutoArrange(null, null));
+            addModalBtn(ctx, mx + 10, my + mh - 28, 126, 18, "Calculate WxH", !hasBoth, mouseX, mouseY,
+                    this::calculateArrangeDimensions);
+            addModalBtn(ctx, mx + 142, my + mh - 28, 152, 18, "Next: Choose Layout ->", hasBoth,
+                    mouseX, mouseY, this::submitKnownArrangeDims);
             addModalBtn(ctx, mx + mw - 68, my + mh - 28, 58, 18, "Cancel", false, mouseX, mouseY,
                     this::closeModal);
-        } else if (modalMode == ModalMode.CONFIRM_AUTO_ARRANGE && pendingArrangeResult != null) {
-            ArrangeResult res = pendingArrangeResult;
-            int confColor = res.confidencePct() >= 75 ? 0xFF4ADE80
-                    : (res.confidencePct() >= 45 ? 0xFFFACC15 : 0xFFF97316);
-            String dimLine = lastArrangeUsedFixedDims
-                    ? String.format("Fixed dimensions: %dx%d (%d%% seam continuity)",
-                            res.width(), res.height(), res.confidencePct())
-                    : String.format("Calculated dimensions: %dx%d (%d%% confidence)",
-                            res.width(), res.height(), res.confidencePct());
-            String countLine = res.unplacedCount() > 0
-                    ? String.format("Placed %d map(s) (%d extra didn't fit %dx%d).",
-                            res.placedCount(), res.unplacedCount(), res.width(), res.height())
-                    : String.format("Matched %d mapart(s) by edge pixel continuity.", res.placedCount());
-            String askLine = String.format("Clear the grid and apply this %dx%d layout?", res.width(), res.height());
-            ctx.drawString(font, dimLine, mx + 10, my + 30, confColor, false);
-            ctx.drawString(font, countLine, mx + 10, my + 45, 0xFFCBD5E1, false);
-            ctx.drawString(font, askLine, mx + 10, my + 63, 0xFFF8FAFC, false);
-
-            addModalBtn(ctx, mx + mw - 188, my + mh - 28, 112, 18, "Yes, Clear & Apply", true, mouseX, mouseY,
-                    this::confirmAutoArrange);
-            addModalBtn(ctx, mx + mw - 68, my + mh - 28, 58, 18, "No", false, mouseX, mouseY,
-                    this::closeModal);
+        } else if (modalMode == ModalMode.ARRANGE_LAYOUT) {
+            renderArrangeLayoutModalBody(ctx, mx, my, mw, mh, mouseX, mouseY, delta);
         } else if (modalMode == ModalMode.CREATE_GROUP || modalMode == ModalMode.SAVE_LAYOUT
                 || modalMode == ModalMode.EXPORT_PNG || modalMode == ModalMode.ADD_CUSTOM_TAG) {
             modalField.setPosition(mx + 10, my + 32);
@@ -1133,7 +1210,27 @@ public class MapArtStudioScreen extends CompatScreen
         modalButtons.add(new TopBtn(bx, by, bw, bh, label, false, accent, action, null));
     }
 
-    private void pollPointerEvents(double mouseX, double mouseY) {
+    @Override
+    protected boolean onMouseClickedCompat(double mouseX, double mouseY, int button, boolean doubled) {
+        if (button >= 0 && button < 3) {
+            prevMouseDown[button] = true;
+            prevMouseX = mouseX;
+            prevMouseY = mouseY;
+        }
+        handleMouseDown(mouseX, mouseY, button);
+        return true;
+    }
+
+    @Override
+    protected boolean onMouseReleasedCompat(double mouseX, double mouseY, int button) {
+        if (button >= 0 && button < 3) {
+            prevMouseDown[button] = false;
+        }
+        handleMouseUp(mouseX, mouseY, button);
+        return true;
+    }
+
+    private void pollPointerDrag(double mouseX, double mouseY) {
         if (minecraft == null || minecraft.getWindow() == null)
             return;
         if (prevMouseX < 0) {
@@ -1144,15 +1241,15 @@ public class MapArtStudioScreen extends CompatScreen
         double dy = mouseY - prevMouseY;
 
         for (int button = 0; button < 3; ++button) {
+            if (!prevMouseDown[button])
+                continue;
             boolean down = MultiVersionCompat.isMouseButtonDown(button);
-            if (down && !prevMouseDown[button]) {
-                handleMouseDown(mouseX, mouseY, button);
-            } else if (down && prevMouseDown[button] && (dx != 0.0 || dy != 0.0)) {
-                handleMouseDrag(mouseX, mouseY, button, dx, dy);
-            } else if (!down && prevMouseDown[button]) {
+            if (!down) {
+                prevMouseDown[button] = false;
                 handleMouseUp(mouseX, mouseY, button);
+            } else if (dx != 0.0 || dy != 0.0) {
+                handleMouseDrag(mouseX, mouseY, button, dx, dy);
             }
-            prevMouseDown[button] = down;
         }
         prevMouseX = mouseX;
         prevMouseY = mouseY;
@@ -1194,6 +1291,11 @@ public class MapArtStudioScreen extends CompatScreen
                     setFocused(autoHField);
                 else
                     setFocused(null);
+            }
+            if (modalMode == ModalMode.ARRANGE_LAYOUT && arrangePatternField != null) {
+                boolean overPat = arrangePatternField.isMouseOver(mouseX, mouseY);
+                arrangePatternField.setFocused(overPat);
+                setFocused(overPat ? arrangePatternField : null);
             }
             return;
         }
@@ -1320,17 +1422,21 @@ public class MapArtStudioScreen extends CompatScreen
             }
             if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
                 if (modalMode == ModalMode.ASK_ARRANGE_DIMENSIONS) {
-                    String ws = autoWField != null ? autoWField.getValue().trim() : "";
-                    String hs = autoHField != null ? autoHField.getValue().trim() : "";
-                    if (ws.isEmpty() && hs.isEmpty()) {
-                        launchPixelAutoArrange(null, null);
-                    } else {
+                    if (hasValidAutoDimFields()) {
                         submitKnownArrangeDims();
+                    } else {
+                        calculateArrangeDimensions();
                     }
                     return true;
                 }
-                if (modalMode == ModalMode.CONFIRM_AUTO_ARRANGE) {
-                    confirmAutoArrange();
+                if (modalMode == ModalMode.ARRANGE_LAYOUT) {
+                    if (arrangePatternField != null && arrangePatternField.isFocused()) {
+                        arrangePatternField.setFocused(false);
+                        setFocused(null);
+                    } else if (pendingArrangeFuture == null && pendingArrangeResult != null
+                            && pendingArrangeResult.placedCount() > 0) {
+                        confirmAutoArrange();
+                    }
                     return true;
                 }
                 if (modalMode == ModalMode.CREATE_GROUP || modalMode == ModalMode.SAVE_LAYOUT
@@ -1517,6 +1623,171 @@ public class MapArtStudioScreen extends CompatScreen
         }
     }
 
+    private boolean isCanvasPlacerActive() {
+        MapartHelper cfg = MapartHelper.get();
+        return cfg != null && cfg.getPlacementManager().isCanvasPlacerActive();
+    }
+
+    private void toggleCanvasPlacer() {
+        MapartHelper cfg = MapartHelper.get();
+        if (cfg == null) {
+            onShowToast("MapartHelper module not found.");
+            return;
+        }
+        MapPlacementManager pm = cfg.getPlacementManager();
+        if (pm.isCanvasPlacerActive()) {
+            pm.stopCanvasPlacer();
+            onShowToast("Disarmed Place Canvas.");
+            return;
+        }
+        pm.startCanvasPlacer(minecraft, cfg);
+        onClose();
+    }
+
+    private boolean isWorldUnhangActive() {
+        MapartHelper cfg = MapartHelper.get();
+        return cfg != null && cfg.getPlacementManager().isWorldUnhangActive();
+    }
+
+    private void toggleWorldUnhang() {
+        MapartHelper cfg = MapartHelper.get();
+        if (cfg == null) {
+            onShowToast("MapartHelper module not found.");
+            return;
+        }
+        MapPlacementManager pm = cfg.getPlacementManager();
+        if (pm.isWorldUnhangActive()) {
+            pm.stopGroupUnhang();
+            if (cfg.selectorEnabled.get()) {
+                cfg.selectorEnabled.set(false);
+            }
+            onShowToast("Stopped Unhang.");
+            return;
+        }
+        pm.startWorldUnhangSelector(minecraft, cfg);
+        onClose();
+    }
+
+    private boolean isBreakCanvasActive() {
+        MapartHelper cfg = MapartHelper.get();
+        return cfg != null && cfg.getPlacementManager().isBreakCanvasActive();
+    }
+
+    private void toggleBreakCanvas() {
+        MapartHelper cfg = MapartHelper.get();
+        if (cfg == null) {
+            onShowToast("MapartHelper module not found.");
+            return;
+        }
+        MapPlacementManager pm = cfg.getPlacementManager();
+        if (pm.isBreakCanvasActive()) {
+            pm.stopBreakCanvas();
+            if (cfg.selectorEnabled.get()) {
+                cfg.selectorEnabled.set(false);
+            }
+            onShowToast("Stopped Break Canvas.");
+            return;
+        }
+        pm.startBreakCanvasSelector(minecraft, cfg);
+        onClose();
+    }
+
+    private void checkMissingPieces() {
+        if (canvas.countFilled() == 0) {
+            onShowToast("Place maps on the grid first.");
+            return;
+        }
+        canvas.showReadiness = true;
+
+        int total = 0;
+        int hungNearby = 0;
+        int inInv = 0;
+        int missing = 0;
+        List<String> missingNames = new ArrayList<>();
+
+        for (int r = 0; r < canvas.gridH; ++r) {
+            for (int c = 0; c < canvas.gridW; ++c) {
+                GridCell cell = canvas.grid[r][c];
+                if (cell == null || cell.colorsId() == null)
+                    continue;
+                total++;
+                StudioMapEntry entry = catalog != null ? catalog.findEntryForGroupUuid(cell.colorsId()) : null;
+                if (entry == null) {
+                    missing++;
+                    if (missingNames.size() < 6) {
+                        missingNames.add((cell.hintName() != null ? cell.hintName() : ("(" + c + "," + r + ")")));
+                    }
+                    continue;
+                }
+                switch (entry.getReadiness()) {
+                    case HUNG_NEARBY -> hungNearby++;
+                    case IN_INVENTORY, IN_NESTED -> inInv++;
+                    default -> {
+                        missing++;
+                        if (missingNames.size() < 6) {
+                            missingNames.add(entry.getPrimaryName() + " (" + c + "," + r + ")");
+                        }
+                    }
+                }
+            }
+        }
+
+        // If a StudioBlueprint is currently anchored, also highlight its empty/missing wall frames in 3D
+        MapartHelper cfg = MapartHelper.get();
+        if (cfg != null && minecraft != null && minecraft.level != null) {
+            StudioBlueprint bp = cfg.getPlacementManager().getStudioBlueprint();
+            if (bp != null && bp.isAnchored()) {
+                List<net.minecraft.core.BlockPos> missingWallSlots = new ArrayList<>();
+                int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+                int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+                for (StudioBlueprint.CellTarget t : bp.getAllTargets()) {
+                    net.minecraft.core.BlockPos fp = t.framePos();
+                    minX = Math.min(minX, fp.getX());
+                    minY = Math.min(minY, fp.getY());
+                    minZ = Math.min(minZ, fp.getZ());
+                    maxX = Math.max(maxX, fp.getX());
+                    maxY = Math.max(maxY, fp.getY());
+                    maxZ = Math.max(maxZ, fp.getZ());
+                    UUID expected = bp.getCellUuid(t.col(), t.row());
+                    boolean ok = false;
+                    for (net.minecraft.world.entity.decoration.ItemFrame f : minecraft.level.getEntitiesOfClass(
+                            net.minecraft.world.entity.decoration.ItemFrame.class,
+                            new net.minecraft.world.phys.AABB(fp).inflate(0.25), bp::isPlaneFrame)) {
+                        if (!f.getItem().is(net.minecraft.world.item.Items.FILLED_MAP))
+                            continue;
+                        net.minecraft.world.level.saveddata.maps.MapItemSavedData st = net.minecraft.world.item.MapItem.getSavedData(f.getItem(), minecraft.level);
+                        UUID actual = st == null ? null : MapGroupUtils.getIdForMapState(st, false);
+                        if (StudioBlueprint.matchesCell(expected, actual)) {
+                            ok = true;
+                            break;
+                        }
+                    }
+                    if (!ok) {
+                        missingWallSlots.add(fp);
+                    }
+                }
+                if (!missingWallSlots.isEmpty()) {
+                    cfg.getPlacementManager().highlightMissingWallPositions(
+                            new net.minecraft.core.BlockPos(minX, minY, minZ),
+                            new net.minecraft.core.BlockPos(maxX, maxY, maxZ),
+                            missingWallSlots,
+                            MultiVersionCompat.getWorldDimensionId(minecraft.level));
+                }
+            }
+        }
+
+        String summary = String.format("Grid (%d): %d hung, %d in inv/bundles, %d missing",
+                total, hungNearby, inInv, missing);
+        onShowToast(summary);
+        if (minecraft != null && minecraft.player != null) {
+            String chatMsg = missing == 0
+                    ? "§a[Missing Check]§r " + summary + " — all pieces accounted for!"
+                    : "§e[Missing Check]§r " + summary + " | Missing: " + String.join(", ", missingNames)
+                            + (missing > missingNames.size() ? " (+" + (missing - missingNames.size()) + " more)" : "");
+            MultiVersionCompat.displayClientMessage(minecraft.player, Component.literal(chatMsg), false);
+        }
+    }
+
     private void runAutoArrangeAction() {
         List<StudioMapEntry> source = browser.getSelectedEntries();
         if (source.size() < 2) {
@@ -1533,8 +1804,15 @@ public class MapArtStudioScreen extends CompatScreen
         if (entries == null || entries.isEmpty())
             return;
         pendingArrangeSource = new ArrayList<>(entries);
+        pendingArrangeResult = null;
+        pendingArrangeFuture = null;
+        arrangeDimHint = null;
+        arrangeLayoutStatus = null;
+        arrangeUsingPixels = false;
         if (pendingArrangeSource.size() == 1) {
-            launchPixelAutoArrange(null, null);
+            arrangeTargetW = 1;
+            arrangeTargetH = 1;
+            enterArrangeLayoutStep();
             return;
         }
         if (autoWField != null) {
@@ -1550,6 +1828,17 @@ public class MapArtStudioScreen extends CompatScreen
         if (autoWField != null) {
             setFocused(autoWField);
         }
+    }
+
+    private void calculateArrangeDimensions() {
+        if (pendingArrangeSource.isEmpty())
+            return;
+        DimEstimate est = MapNamePatternMatcher.estimateDimensions(pendingArrangeSource);
+        if (autoWField != null)
+            autoWField.setValue(String.valueOf(est.width()));
+        if (autoHField != null)
+            autoHField.setValue(String.valueOf(est.height()));
+        arrangeDimHint = est.reason();
     }
 
     private boolean hasValidAutoDimFields() {
@@ -1575,24 +1864,177 @@ public class MapArtStudioScreen extends CompatScreen
         Integer kh = parsePositiveInt(autoHField);
         if (kw == null || kh == null) {
             onShowToast("Enter valid Width & Height (1-" + CanvasViewport.MAX_GRID_DIM
-                    + "), or click Auto-Detect.");
+                    + "), or click Calculate WxH.");
             return;
         }
-        launchPixelAutoArrange(kw, kh);
+        arrangeTargetW = kw;
+        arrangeTargetH = kh;
+        enterArrangeLayoutStep();
     }
 
-    private void launchPixelAutoArrange(Integer knownW, Integer knownH) {
-        List<StudioMapEntry> snapshot = new ArrayList<>(pendingArrangeSource);
-        if (snapshot.isEmpty()) {
-            closeModal();
-            return;
+    private void enterArrangeLayoutStep() {
+        pendingArrangeFuture = null;
+        arrangeUsingPixels = false;
+        DetectedPattern det = MapNamePatternMatcher.detectPattern(pendingArrangeSource, arrangeTargetW, arrangeTargetH);
+        arrangeLayoutStatus = det.description();
+        suppressPatternCallback = true;
+        if (arrangePatternField != null) {
+            arrangePatternField.setValue(det.pattern());
+            arrangePatternField.setFocused(false);
         }
-        lastArrangeUsedFixedDims = knownW != null && knownH != null;
-        String dimHint = lastArrangeUsedFixedDims ? (knownW + "x" + knownH) : "auto dimensions";
-        closeModal();
-        onShowToast("Analyzing " + snapshot.size() + " map(s) for " + dimHint + "...");
+        suppressPatternCallback = false;
+        pendingArrangeResult = MapNamePatternMatcher.applyPattern(pendingArrangeSource, arrangeTargetW, arrangeTargetH,
+                det.pattern());
+        modalMode = ModalMode.ARRANGE_LAYOUT;
+        syncTextFieldVisibility();
+        setFocused(null);
+    }
+
+    private void onArrangePatternChanged(String newPattern) {
+        if (suppressPatternCallback || modalMode != ModalMode.ARRANGE_LAYOUT)
+            return;
+        pendingArrangeFuture = null;
+        arrangeUsingPixels = false;
+        pendingArrangeResult = MapNamePatternMatcher.applyPattern(pendingArrangeSource, arrangeTargetW, arrangeTargetH,
+                newPattern);
+        arrangeLayoutStatus = pendingArrangeResult.summary();
+    }
+
+    private void swapArrangePatternAxes() {
+        if (arrangePatternField == null)
+            return;
+        String swapped = MapNamePatternMatcher.swapAxesInPattern(arrangePatternField.getValue());
+        arrangePatternField.setValue(swapped);
+    }
+
+    private void launchPixelAutoArrangeForCurrentDims() {
+        List<StudioMapEntry> snapshot = new ArrayList<>(pendingArrangeSource);
+        if (snapshot.isEmpty())
+            return;
+        int w = arrangeTargetW;
+        int h = arrangeTargetH;
+        arrangeUsingPixels = true;
+        arrangeLayoutStatus = "Running pixel continuity solver for " + w + "x" + h + "...";
         pendingArrangeFuture = CompletableFuture.supplyAsync(
-                () -> MapGridAutoArranger.solveByPixelContinuity(snapshot, knownW, knownH));
+                () -> MapGridAutoArranger.solveByPixelContinuity(snapshot, w, h));
+    }
+
+    private void renderArrangeLayoutModalBody(CompatGraphics ctx, int mx, int my, int mw, int mh,
+            int mouseX, int mouseY, float delta) {
+        int curY = my + 24;
+        ctx.drawString(font, "Pattern:", mx + 10, curY + 5, 0xFFCBD5E1, false);
+        int patX = mx + 56;
+        int patW = mw - 66;
+        if (arrangePatternField != null) {
+            arrangePatternField.setPosition(patX, curY);
+            arrangePatternField.setWidth(patW);
+            ctx.renderWidget(arrangePatternField, mouseX, mouseY, delta);
+        }
+        curY += 21;
+        ctx.drawString(font,
+                font.plainSubstrByWidth("Tokens: {X},{Y} (col,row)  {N} (row-major)  {N_COL} (col-major)  *", mw - 20),
+                mx + 10, curY, 0xFF94A3B8, false);
+        curY += 12;
+
+        int btnGap = 4;
+        int availW = mw - 20;
+        int swapW = 74;
+        int autoPatW = 86;
+        int pixelW = availW - swapW - autoPatW - btnGap * 2;
+        addModalBtn(ctx, mx + 10, curY, swapW, 16, "Swap X/Y", false, mouseX, mouseY,
+                this::swapArrangePatternAxes);
+        addModalBtn(ctx, mx + 10 + swapW + btnGap, curY, autoPatW, 16, "Auto Pattern", !arrangeUsingPixels,
+                mouseX, mouseY, this::enterArrangeLayoutStep);
+        addModalBtn(ctx, mx + 10 + swapW + autoPatW + btnGap * 2, curY, pixelW, 16,
+                pendingArrangeFuture != null ? "Solving Pixels..." : "Pixel Auto-Detect",
+                arrangeUsingPixels, mouseX, mouseY, this::launchPixelAutoArrangeForCurrentDims);
+        curY += 21;
+
+        int statusY = my + mh - 42;
+        int previewX = mx + 10;
+        int previewY = curY;
+        int previewW = mw - 20;
+        int previewH = Math.max(48, statusY - previewY - 4);
+        ctx.fill(previewX, previewY, previewX + previewW, previewY + previewH, 0xFF0E1016);
+        MapStudioRenderUtils.drawBorder(ctx, previewX, previewY, previewX + previewW, previewY + previewH,
+                0xFF334155, 1);
+
+        if (pendingArrangeFuture != null && !pendingArrangeFuture.isDone()) {
+            String busy = "Solving " + arrangeTargetW + "x" + arrangeTargetH + " by pixel continuity...";
+            int bw = font.width(busy);
+            ctx.drawString(font, busy, previewX + (previewW - bw) / 2, previewY + previewH / 2 - 4, 0xFF38BDF8, false);
+        } else if (pendingArrangeResult != null) {
+            ArrangeResult res = pendingArrangeResult;
+            int gw = Math.max(1, res.width());
+            int gh = Math.max(1, res.height());
+            double cellSz = Math.min((previewW - 8.0) / gw, (previewH - 8.0) / gh);
+            int totalW = Math.max(1, (int) Math.round(gw * cellSz));
+            int totalH = Math.max(1, (int) Math.round(gh * cellSz));
+            int ox = previewX + (previewW - totalW) / 2;
+            int oy = previewY + (previewH - totalH) / 2;
+            ctx.fill(ox, oy, ox + totalW, oy + totalH, 0xFF1A1F2E);
+            for (int r = 0; r < gh; ++r) {
+                int y1 = oy + (int) Math.round(r * cellSz);
+                int y2 = oy + (int) Math.round((r + 1) * cellSz);
+                int ch = Math.max(1, y2 - y1);
+                for (int c = 0; c < gw; ++c) {
+                    int x1 = ox + (int) Math.round(c * cellSz);
+                    int x2 = ox + (int) Math.round((c + 1) * cellSz);
+                    int cw = Math.max(1, x2 - x1);
+                    GridCell cell = res.grid()[r][c];
+                    StudioMapEntry entry = (cell != null && catalog != null)
+                            ? catalog.findEntryForGroupUuid(cell.colorsId())
+                            : null;
+                    if (entry != null) {
+                        MapStudioRenderUtils.drawMapEntry(minecraft, renderUtils, ctx, entry, cell.rotSteps(),
+                                x1, y1, cw, ch);
+                    } else {
+                        ctx.fill(x1, y1, x2, y2, ((r + c) & 1) == 0 ? 0xFF1E2433 : 0xFF252C3E);
+                    }
+                }
+            }
+            MapStudioRenderUtils.drawBorder(ctx, ox - 1, oy - 1, ox + totalW + 1, oy + totalH + 1, 0xFF475569, 1);
+        }
+
+        String statusTxt = "";
+        int statusColor = 0xFF94A3B8;
+        if (pendingArrangeFuture != null) {
+            statusTxt = arrangeLayoutStatus != null ? arrangeLayoutStatus : "Solving...";
+            statusColor = 0xFF38BDF8;
+        } else if (pendingArrangeResult != null) {
+            ArrangeResult res = pendingArrangeResult;
+            statusColor = res.placedCount() >= pendingArrangeSource.size() ? 0xFF4ADE80
+                    : (res.placedCount() > 0 ? 0xFFFACC15 : 0xFFF97316);
+            statusTxt = String.format("Matched %d/%d maps%s",
+                    res.placedCount(), pendingArrangeSource.size(),
+                    arrangeLayoutStatus != null && !arrangeLayoutStatus.isBlank()
+                            ? ("  |  " + arrangeLayoutStatus) : "");
+        }
+        ctx.drawString(font, font.plainSubstrByWidth(statusTxt, mw - 20), mx + 10, statusY, statusColor, false);
+
+        boolean canAccept = pendingArrangeFuture == null && pendingArrangeResult != null
+                && pendingArrangeResult.placedCount() > 0;
+        addModalBtn(ctx, mx + 10, my + mh - 26, 66, 18, "<- Back", false, mouseX, mouseY, () -> {
+            pendingArrangeFuture = null;
+            modalMode = ModalMode.ASK_ARRANGE_DIMENSIONS;
+            syncTextFieldVisibility();
+            if (autoWField != null) {
+                autoWField.setValue(String.valueOf(arrangeTargetW));
+                autoWField.setFocused(true);
+                setFocused(autoWField);
+            }
+            if (autoHField != null) {
+                autoHField.setValue(String.valueOf(arrangeTargetH));
+            }
+        });
+        addModalBtn(ctx, mx + mw - 180, my + mh - 26, 106, 18, "Accept & Apply", canAccept, mouseX, mouseY, () -> {
+            if (canAccept) {
+                confirmAutoArrange();
+            } else {
+                onShowToast("No maps matched the current pattern yet.");
+            }
+        });
+        addModalBtn(ctx, mx + mw - 68, my + mh - 26, 58, 18, "Cancel", false, mouseX, mouseY, this::closeModal);
     }
 
     private void confirmAutoArrange() {
@@ -1631,12 +2073,26 @@ public class MapArtStudioScreen extends CompatScreen
         openCreateGroupModal(unhung);
     }
 
+    private void openCreateGroupFromGridModal() {
+        List<StudioMapEntry> fromCanvas = canvas.getFilledEntriesInOrder();
+        if (fromCanvas.isEmpty()) {
+            onShowToast("Canvas grid is empty.");
+            return;
+        }
+        openCreateGroupModal(fromCanvas, true);
+    }
+
     private void openCreateGroupModal(List<StudioMapEntry> entries) {
+        openCreateGroupModal(entries, false);
+    }
+
+    private void openCreateGroupModal(List<StudioMapEntry> entries, boolean saveGridLayout) {
         if (entries.isEmpty()) {
             onShowToast("No maps selected or on canvas to group.");
             return;
         }
         modalPendingEntries = entries;
+        modalSaveGridLayout = saveGridLayout;
         modalMode = ModalMode.CREATE_GROUP;
         String suggestion = MapStudioRenderUtils.sanitizeFileName(entries.getFirst().getPrimaryName());
         modalField.setValue(suggestion);
@@ -1683,14 +2139,35 @@ public class MapArtStudioScreen extends CompatScreen
                 if (MapGroupUtils.saveGroupBytes(input, MapGroupUtils.encodeGroupSet(set))) {
                     MapGroupUtils.setCurrentGroup(new HashSet<>(set), input);
                     MapStateTracker.invalidateHighlightCaches();
-                    if (canvas.countFilled() > 0 && browser.getSelectedEntries().isEmpty()) {
-                        try {
-                            MapStudioRenderUtils.saveLayout(input, canvas.gridW, canvas.gridH, canvas.grid, input);
-                        } catch (Exception ignored) {
+                    String layoutNote = "";
+                    if (modalSaveGridLayout && canvas.countFilled() > 0) {
+                        int minC = canvas.gridW, maxC = -1, minR = canvas.gridH, maxR = -1;
+                        for (int r = 0; r < canvas.gridH; ++r) {
+                            for (int c = 0; c < canvas.gridW; ++c) {
+                                if (canvas.grid[r][c] != null && canvas.grid[r][c].colorsId() != null) {
+                                    minC = Math.min(minC, c);
+                                    maxC = Math.max(maxC, c);
+                                    minR = Math.min(minR, r);
+                                    maxR = Math.max(maxR, r);
+                                }
+                            }
+                        }
+                        if (maxC >= minC && maxR >= minR) {
+                            int tw = maxC - minC + 1;
+                            int th = maxR - minR + 1;
+                            GridCell[][] trimmed = new GridCell[th][tw];
+                            for (int r = 0; r < th; ++r) {
+                                System.arraycopy(canvas.grid[minR + r], minC, trimmed[r], 0, tw);
+                            }
+                            try {
+                                MapStudioRenderUtils.saveLayout(input, tw, th, trimmed, input);
+                                layoutNote = ", " + tw + "x" + th + " layout saved";
+                            } catch (Exception ignored) {
+                            }
                         }
                     }
                     refreshCatalog();
-                    onShowToast("Created & activated group '" + input + "' (" + set.size() + " maps)");
+                    onShowToast("Created & activated group '" + input + "' (" + set.size() + " maps" + layoutNote + ")");
                 } else {
                     onShowToast("Failed to save group '" + input + "'");
                 }
@@ -1783,15 +2260,21 @@ public class MapArtStudioScreen extends CompatScreen
     private void closeModal() {
         modalMode = ModalMode.NONE;
         modalPendingEntries = List.of();
+        modalSaveGridLayout = false;
         pendingArrangeSource = List.of();
         modalListItems = List.of();
         pendingArrangeResult = null;
+        pendingArrangeFuture = null;
+        arrangeDimHint = null;
+        arrangeLayoutStatus = null;
         if (modalField != null)
             modalField.setFocused(false);
         if (autoWField != null)
             autoWField.setFocused(false);
         if (autoHField != null)
             autoHField.setFocused(false);
+        if (arrangePatternField != null)
+            arrangePatternField.setFocused(false);
         setFocused(null);
     }
 

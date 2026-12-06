@@ -66,11 +66,9 @@ public class MapArtGroupCommand extends CompatCommand {
         builder.then(compatLiteral("help").executes(ctx -> printUsage()));
 
         builder.then(compatLiteral("selector")
-                .executes(ctx -> setSelectorMode(null))
-                .then(compatLiteral("on").executes(ctx -> setSelectorMode(true)))
-                .then(compatLiteral("off").executes(ctx -> setSelectorMode(false)))
-                .then(compatLiteral("toggle").executes(ctx -> setSelectorMode(null))));
-        builder.then(compatLiteral("wand").executes(ctx -> setSelectorMode(null)));
+                .executes(ctx -> toggleSelector(true))
+                .then(compatLiteral("toggle").executes(ctx -> toggleSelector(false))));
+        builder.then(compatLiteral("wand").executes(ctx -> toggleSelector(true)));
 
         builder.then(compatLiteral("deselect").executes(ctx -> deselect()));
         builder.then(compatLiteral("cancel").executes(ctx -> cancelSelector()));
@@ -143,13 +141,14 @@ public class MapArtGroupCommand extends CompatCommand {
         }));
     }
 
-    private int setSelectorMode(Boolean target) {
+    private int toggleSelector(boolean oneShot) {
         MapartHelper cfg = MapartHelper.get();
         if (cfg == null) {
             error("MapartHelper module not found.");
             return SINGLE_SUCCESS;
         }
-        boolean next = target != null ? target : !cfg.selectorEnabled.get();
+        boolean next = !cfg.selectorEnabled.get();
+        MapFrameSelector.setOneShot(next && oneShot);
         if (next && !cfg.isActive()) {
             cfg.toggle();
         }
@@ -171,6 +170,8 @@ public class MapArtGroupCommand extends CompatCommand {
                 cfg.selectorEnabled.set(false);
             }
             cfg.getPlacementManager().stopGroupUnhang();
+            cfg.getPlacementManager().stopCanvasPlacer();
+            cfg.getPlacementManager().stopBreakCanvas();
             cfg.getPlacementManager().clearStudioBlueprint();
             cfg.getPlacementManager().clearCanvasWarning();
         }
@@ -599,7 +600,7 @@ public class MapArtGroupCommand extends CompatCommand {
             info("Saved groups: %s", String.join(", ", saved));
         }
         info("Usage:");
-        info("  .mapartgroup selector [on|off] - Toggle L/R-Click item frame corner selector");
+        info("  .mapartgroup selector [toggle] - Activate one-shot selector (or toggle persistent mode)");
         info("  .mapartgroup create <name>     - Create group from selected world corners");
         info("  .mapartgroup hang [group|stop] - Verify wall room & arm placer (green targets)");
         info("  .mapartgroup unhang [grp|stop] - Auto-unhang selection or group (red targets)");

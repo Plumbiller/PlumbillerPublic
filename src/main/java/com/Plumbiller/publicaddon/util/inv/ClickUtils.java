@@ -23,7 +23,8 @@ public final class ClickUtils {
         HOTBAR_SWAP,
         THROW,
         QUICK_CRAFT,
-        BUNDLE_SELECT
+        BUNDLE_SELECT,
+        WAIT
     }
 
     public record InvAction(int slot, int button, ActionType action) {
@@ -214,6 +215,7 @@ public final class ClickUtils {
             private Timer timer;
             private AtomicBoolean scheduled;
             private int estimatedMsLeft = Integer.MAX_VALUE;
+            private long pauseUntilMs = 0L;
             private boolean stopped;
 
             private void stopTask() {
@@ -244,15 +246,33 @@ public final class ClickUtils {
                     stopTask();
                     return;
                 }
-                while (!clicks.isEmpty()
-                        && (clicks.peek().action() == ActionType.BUNDLE_SELECT || calcAvailableClicks() > 0)
-                        && canProceed.apply(clicks.peek())) {
-                    if (clicks.peek().action() != ActionType.BUNDLE_SELECT && calcAvailableClicks() <= 0)
+                long now = System.currentTimeMillis();
+                if (now < pauseUntilMs) {
+                    if (timer == null) {
+                        scheduled = new AtomicBoolean();
+                        timer = new Timer("Plumbiller-clicks", true);
+                        timer.schedule(this, 23L, 23L);
+                    }
+                    return;
+                }
+                while (!clicks.isEmpty() && canProceed.apply(clicks.peek())) {
+                    InvAction next = clicks.peek();
+                    if (next.action() == ActionType.WAIT) {
+                        clicks.remove();
+                        int delayMs = Math.max(0, next.slot());
+                        if (delayMs > 0) {
+                            pauseUntilMs = System.currentTimeMillis() + delayMs;
+                            break;
+                        }
+                        continue;
+                    }
+                    if (calcAvailableClicks() <= 0)
                         break;
                     InvAction click = clicks.remove();
                     try {
                         thisClickIsBotted = true;
                         if (click.action() == ActionType.BUNDLE_SELECT) {
+                            recordClick(true);
                             menu.setSelectedBundleItemIndex(click.slot(), click.button());
                             mc.getConnection()
                                     .send(new ServerboundSelectBundleItemPacket(click.slot(), click.button()));
@@ -274,15 +294,19 @@ public final class ClickUtils {
                     stopTask();
                     return;
                 }
-                if (tickDurationArr != null) {
+                if (System.currentTimeMillis() >= pauseUntilMs && tickDurationArr != null) {
                     int limitedClicks = 0;
+                    long waitMs = 0L;
                     for (InvAction c : clicks) {
-                        if (c.action() != ActionType.BUNDLE_SELECT)
+                        if (c.action() == ActionType.WAIT)
+                            waitMs += Math.max(0, c.slot());
+                        else
                             ++limitedClicks;
                     }
-                    estimatedMsLeft = 1000 + calcRemainingTicks(limitedClicks) * (int) (tickDurationNanos / 1_000_000L);
+                    estimatedMsLeft = (int) Math.min(Integer.MAX_VALUE,
+                            1000L + waitMs + (long) calcRemainingTicks(limitedClicks) * (tickDurationNanos / 1_000_000L));
                     MultiVersionCompat.displayClientMessage(mc.player,
-                            Component.literal("Waiting for clicks (" + clicks.size() + ", ~"
+                            Component.literal("Waiting for clicks (" + limitedClicks + ", ~"
                                     + InvUtils.formatDuration(estimatedMsLeft) + ")").withColor(0xF0C314),
                             true);
                 }

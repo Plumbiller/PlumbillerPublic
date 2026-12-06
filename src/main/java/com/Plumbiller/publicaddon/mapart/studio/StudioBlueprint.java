@@ -374,6 +374,49 @@ public final class StudioBlueprint {
         return hung;
     }
 
+    public boolean isCompleteInWorld(Minecraft mc) {
+        if (!anchored || mc == null || mc.level == null)
+            return false;
+        int totalDefined = getTotalDefinedCells();
+        if (totalDefined == 0)
+            return false;
+        BlockPos end = getFramePos(width - 1, height - 1);
+        AABB box = new AABB(
+                Math.min(topLeftFramePos.getX(), end.getX()) - 1,
+                Math.min(topLeftFramePos.getY(), end.getY()) - 1,
+                Math.min(topLeftFramePos.getZ(), end.getZ()) - 1,
+                Math.max(topLeftFramePos.getX(), end.getX()) + 2,
+                Math.max(topLeftFramePos.getY(), end.getY()) + 2,
+                Math.max(topLeftFramePos.getZ(), end.getZ()) + 2);
+        List<ItemFrame> frames = mc.level.getEntitiesOfClass(ItemFrame.class, box,
+                this::isPlaneFrame);
+        for (int r = 0; r < height; ++r) {
+            for (int c = 0; c < width; ++c) {
+                UUID expected = grid[r][c];
+                if (expected == null)
+                    continue;
+                BlockPos targetPos = getFramePos(c, r);
+                boolean matched = false;
+                for (ItemFrame ife : frames) {
+                    if (!ife.blockPosition().equals(targetPos))
+                        continue;
+                    ItemStack stack = ife.getItem();
+                    if (!stack.is(Items.FILLED_MAP))
+                        break;
+                    MapItemSavedData st = MapItem.getSavedData(stack, mc.level);
+                    UUID actual = st == null ? null : MapGroupUtils.getIdForMapState(st, false);
+                    if (matchesCell(expected, actual) && Math.floorMod(ife.getRotation(), 4) == rotSteps[r][c]) {
+                        matched = true;
+                    }
+                    break;
+                }
+                if (!matched)
+                    return false;
+            }
+        }
+        return true;
+    }
+
     public static boolean matchesCell(UUID expected, UUID actual) {
         if (expected == null || actual == null)
             return false;

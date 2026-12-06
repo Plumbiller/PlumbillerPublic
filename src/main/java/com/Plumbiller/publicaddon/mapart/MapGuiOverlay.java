@@ -29,7 +29,7 @@ import net.minecraft.world.item.component.BundleContents;
 
 
 public final class MapGuiOverlay {
-    private static final int BASE_WIDTH = 72;
+    private static final int BASE_WIDTH = 76;
     private static final int BASE_HEIGHT = 18;
     private static final int BASE_GAP = 2;
     private static final int DRAG_HEADER_HEIGHT = 14;
@@ -101,34 +101,34 @@ public final class MapGuiOverlay {
         boolean isCrafter = screen instanceof CraftingScreen || screen instanceof CartographyTableScreen;
 
         if (isContainer) {
-            addButton(addWidget, "Load",
+            addButton(addWidget, "Load Map(s)",
                     "Load unloaded map images in this container (uses a non-map hotbar slot).",
                     () -> {
                         MapartHelper cfg = MapartHelper.get();
                         if (cfg != null)
                             MapGuiActions.loadMapArtFromContainer(cfg);
                     },
-                    () -> true, null);
+                    () -> hasFilledMapInContainer(screen), null);
 
-            addButton(addWidget, "Move",
+            addButton(addWidget, "Move Map(s)",
                     "Move 1 map per stack between this container and your inventory.\nHold Shift to move whole stacks.",
                     () -> {
                         MapartHelper cfg = MapartHelper.get();
                         if (cfg != null)
                             MapGuiActions.moveMapArtToFromContainer(cfg, MultiVersionCompat.isShiftDown());
                     },
-                    () -> true, null);
+                    () -> hasFilledMapInScreen(screen), null);
         }
 
         if (isInventory || isCrafter) {
-            addButton(addWidget, "Copy",
+            addButton(addWidget, "Copy Map(s)",
                     "Duplicate filled maps using empty maps.\nHold Shift to copy multiple stacks.",
                     () -> {
                         MapartHelper cfg = MapartHelper.get();
                         if (cfg != null)
                             MapGuiActions.copyMapArtInInventory(cfg, false);
                     },
-                    () -> true, null);
+                    () -> hasFilledMapInScreen(screen), null);
         }
 
         if (isContainer || isInventory) {
@@ -153,12 +153,13 @@ public final class MapGuiOverlay {
                         if (cfg != null)
                             MapGuiActions.moveMapArtToFromBundle(cfg, false, false, MultiVersionCompat.isShiftDown());
                     },
-                    () -> hasBundleInScreen(screen, false), null);
+                    () -> hasBundleInScreen(screen, false)
+                            && (hasFilledMapInScreen(screen) || hasBundleInScreen(screen, true)), null);
         }
 
         if (isInventory || isCrafter) {
             addButton(addWidget, "B-Copy",
-                    "Copy 1 map of each from filled bundle(s) into empty bundle(s).\nHold Shift to copy as many as fit.",
+                    "Copy each filled bundle into 1 empty bundle.\nHold Shift to copy across all empty bundles.",
                     () -> {
                         MapartHelper cfg = MapartHelper.get();
                         if (cfg != null)
@@ -175,7 +176,7 @@ public final class MapGuiOverlay {
                     dragging = false;
                     refreshActiveLayout();
                 },
-                () -> true,
+                () -> hasAnyActionButtonVisible(editRef[0]),
                 () -> editRef[0].setMessage(Component.literal(editMode ? "Done" : "Edit UI")));
 
         minusBtn = createStandaloneButton("-", "Shrink buttons", () -> {
@@ -432,6 +433,37 @@ public final class MapGuiOverlay {
                 && mouseY >= top && mouseY <= panelY + panelH + 4) {
             adjustScale(vertical > 0 ? 0.1 : -0.1);
             return true;
+        }
+        return false;
+    }
+
+    private static boolean hasAnyActionButtonVisible(Button editButton) {
+        for (ManagedButton mb : managedButtons) {
+            if (mb.widget() != editButton && mb.visibleWhen().getAsBoolean()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasFilledMapInScreen(AbstractContainerScreen<?> screen) {
+        if (screen == null || screen.getMenu() == null)
+            return false;
+        for (Slot slot : screen.getMenu().slots) {
+            if (slot.getItem().is(Items.FILLED_MAP))
+                return true;
+        }
+        return false;
+    }
+
+    private static boolean hasFilledMapInContainer(AbstractContainerScreen<?> screen) {
+        if (screen == null || screen.getMenu() == null)
+            return false;
+        List<Slot> slots = screen.getMenu().slots;
+        int containerSlots = Math.max(0, slots.size() - 36);
+        for (int i = 0; i < containerSlots; ++i) {
+            if (slots.get(i).getItem().is(Items.FILLED_MAP))
+                return true;
         }
         return false;
     }

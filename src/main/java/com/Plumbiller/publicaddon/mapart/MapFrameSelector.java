@@ -90,8 +90,17 @@ public final class MapFrameSelector {
     private static long lastCornerSelectMs;
     private static BlockPos lastClickedPos;
     private static boolean lastClickedWasLeft;
+    private static boolean oneShotMode;
 
     private MapFrameSelector() {
+    }
+
+    public static synchronized void setOneShot(boolean oneShot) {
+        oneShotMode = oneShot;
+    }
+
+    public static synchronized boolean isOneShot() {
+        return oneShotMode;
     }
 
     public static synchronized void clearSelection() {
@@ -176,6 +185,14 @@ public final class MapFrameSelector {
         }
 
         sendCornerFeedback(mc, pos, isCorner1);
+
+        if (oneShotMode && !shiftHeld && corner1 != null && corner2 != null) {
+            oneShotMode = false;
+            MapartHelper cfg = MapartHelper.get();
+            if (cfg != null && cfg.selectorEnabled.get()) {
+                cfg.selectorEnabled.set(false);
+            }
+        }
     }
 
     private static void sendCornerFeedback(Minecraft mc, BlockPos pos, boolean isCorner1) {
@@ -494,8 +511,7 @@ public final class MapFrameSelector {
                     cells.add(toCell(mc.level, frame));
                 }
             }
-            String label = String.format("World Selection (%dx%d @ %d,%d,%d)", w, h, minH,
-                    wallFrames.getFirst().getBlockY(), minZ);
+            String label = String.format("World Selection (%dx%d)", w, h);
             return new WallInfo(label, wallDir, w, h, positions, cells);
         }
 
@@ -525,8 +541,7 @@ public final class MapFrameSelector {
                 cells.add(toCell(mc.level, frame));
             }
         }
-        String label = String.format("World Selection (%dx%d @ %d,%d,%d)",
-                w, h, rep.getBlockX(), maxY, rep.getBlockZ());
+        String label = String.format("World Selection (%dx%d)", w, h);
         return new WallInfo(label, wallDir, w, h, positions, cells);
     }
 

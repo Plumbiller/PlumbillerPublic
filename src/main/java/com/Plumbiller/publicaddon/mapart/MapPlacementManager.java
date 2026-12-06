@@ -107,6 +107,7 @@ public final class MapPlacementManager {
     private int placeAttemptIdx;
     private int lastPlaceAttemptIdx;
     private int ticksSinceInvAction;
+    private int ticksSinceStudioAction;
     private int ticksWaitingForManualClick;
     private boolean calledRecalcLayout;
     private boolean handRestockFailed;
@@ -143,6 +144,22 @@ public final class MapPlacementManager {
     private final LinkedHashSet<Integer> groupUnhangEntityIds = new LinkedHashSet<>();
     private String groupUnhangLabel;
     private int groupUnhangInitialCount;
+    private boolean worldUnhangSelecting = false;
+    private boolean worldUnhangUseGreen = false;
+    private int ticksSinceUnhangAction = 0;
+
+    private boolean canvasPlacerArmed = false;
+    private BlockPos canvasCorner1;
+    private BlockPos canvasCorner2;
+    private Direction canvasFacing;
+    private Item canvasFrameItem = Items.ITEM_FRAME;
+    private String canvasDimensionId;
+    private int ticksSinceCanvasPlace = 0;
+
+    private final LinkedHashSet<Integer> breakCanvasEntityIds = new LinkedHashSet<>();
+    private int breakCanvasInitialCount = 0;
+    private boolean breakCanvasSelecting = false;
+    private int ticksSinceBreakCanvas = 0;
 
     private static volatile boolean automatedInteraction = false;
 
@@ -165,6 +182,8 @@ public final class MapPlacementManager {
         disableIframePlacer();
         clearStudioBlueprint();
         stopGroupUnhang();
+        stopCanvasPlacer();
+        stopBreakCanvas();
         clearCanvasWarning();
         posData2dForName.clear();
         restockDeadlineNanos = 0;
@@ -175,6 +194,7 @@ public final class MapPlacementManager {
         stopGroupUnhang();
         this.studioBlueprint = blueprint;
         this.studioProgressNotified = -1;
+        this.ticksSinceStudioAction = 0;
     }
 
     public StudioBlueprint getStudioBlueprint() {
@@ -184,6 +204,7 @@ public final class MapPlacementManager {
     public void clearStudioBlueprint() {
         this.studioBlueprint = null;
         this.studioProgressNotified = -1;
+        this.ticksSinceStudioAction = 0;
     }
 
     public void clearCanvasWarning() {
@@ -218,6 +239,113 @@ public final class MapPlacementManager {
         groupUnhangEntityIds.clear();
         groupUnhangLabel = null;
         groupUnhangInitialCount = 0;
+        worldUnhangSelecting = false;
+        worldUnhangUseGreen = false;
+        ticksSinceUnhangAction = 0;
+    }
+
+    public boolean isWorldUnhangActive() {
+        return worldUnhangSelecting || !groupUnhangEntityIds.isEmpty();
+    }
+
+    public void startWorldUnhangSelector(Minecraft mc, MapartHelper cfg) {
+        clearStudioBlueprint();
+        disableAutoPlace();
+        stopCanvasPlacer();
+        clearCanvasWarning();
+        stopGroupUnhang();
+        MapFrameSelector.clearSelection();
+        worldUnhangSelecting = true;
+        MapFrameSelector.setOneShot(true);
+        if (cfg != null) {
+            if (!cfg.isActive())
+                cfg.toggle();
+            cfg.selectorEnabled.set(true);
+        }
+        if (mc != null && mc.player != null) {
+            MultiVersionCompat.displayClientMessage(mc.player,
+                    Component.literal("§b[Unhang]§r Left-Click Corner 1 and Right-Click Corner 2 on item frames to unhang all maps inside."),
+                    false);
+        }
+    }
+
+    public boolean isCanvasPlacerActive() {
+        return canvasPlacerArmed;
+    }
+
+    public void startCanvasPlacer(Minecraft mc, MapartHelper cfg) {
+        clearStudioBlueprint();
+        disableAutoPlace();
+        stopGroupUnhang();
+        clearCanvasWarning();
+        if (cfg != null) {
+            if (!cfg.isActive())
+                cfg.toggle();
+            if (cfg.selectorEnabled.get())
+                cfg.selectorEnabled.set(false);
+        }
+        canvasPlacerArmed = true;
+        canvasCorner1 = null;
+        canvasCorner2 = null;
+        canvasFacing = null;
+        canvasFrameItem = Items.ITEM_FRAME;
+        canvasDimensionId = null;
+        ticksSinceCanvasPlace = 0;
+        if (mc != null && mc.player != null) {
+            MultiVersionCompat.displayClientMessage(mc.player,
+                    Component.literal("§b[Place Canvas]§r Armed! Place an item frame at Corner 1, then another at Corner 2 on the same wall."),
+                    false);
+        }
+    }
+
+    public void stopCanvasPlacer() {
+        canvasPlacerArmed = false;
+        canvasCorner1 = null;
+        canvasCorner2 = null;
+        canvasFacing = null;
+        canvasDimensionId = null;
+        ticksSinceCanvasPlace = 0;
+    }
+
+    public boolean isBreakCanvasActive() {
+        return breakCanvasSelecting || !breakCanvasEntityIds.isEmpty();
+    }
+
+    public void startBreakCanvasSelector(Minecraft mc, MapartHelper cfg) {
+        clearStudioBlueprint();
+        disableAutoPlace();
+        stopGroupUnhang();
+        stopCanvasPlacer();
+        clearCanvasWarning();
+        stopBreakCanvas();
+        MapFrameSelector.clearSelection();
+        breakCanvasSelecting = true;
+        MapFrameSelector.setOneShot(true);
+        if (cfg != null) {
+            if (!cfg.isActive())
+                cfg.toggle();
+            cfg.selectorEnabled.set(true);
+        }
+        if (mc != null && mc.player != null) {
+            MultiVersionCompat.displayClientMessage(mc.player,
+                    Component.literal("§b[Break Canvas]§r Left-Click Corner 1 and Right-Click Corner 2 to break empty item frames inside."),
+                    false);
+        }
+    }
+
+    public void stopBreakCanvas() {
+        breakCanvasEntityIds.clear();
+        breakCanvasInitialCount = 0;
+        breakCanvasSelecting = false;
+        ticksSinceBreakCanvas = 0;
+    }
+
+    public void highlightMissingWallPositions(BlockPos areaMin, BlockPos areaMax, List<BlockPos> missingSlots,
+            String dimensionId) {
+        if (areaMin == null || areaMax == null || missingSlots == null || missingSlots.isEmpty() || dimensionId == null)
+            return;
+        this.canvasWarning = new CanvasWarning(areaMin, areaMax, new ArrayList<>(missingSlots), dimensionId,
+                System.currentTimeMillis() + 15000L);
     }
 
 
@@ -441,9 +569,41 @@ public final class MapPlacementManager {
     }
 
     public void onUseBlock(Player player, Level world, InteractionHand hand, BlockHitResult hitResult, MapartHelper cfg) {
+        Item heldItem = player.getItemInHand(hand).getItem();
+        if (canvasPlacerArmed && (heldItem == Items.ITEM_FRAME || heldItem == Items.GLOW_ITEM_FRAME)) {
+            BlockPos wallBp = hitResult.getBlockPos();
+            Direction dir = hitResult.getDirection();
+            BlockPos framePos = wallBp.relative(dir);
+            String dim = MultiVersionCompat.getWorldDimensionId(world);
+            if (canvasCorner1 == null || !dim.equals(canvasDimensionId)) {
+                canvasCorner1 = framePos.immutable();
+                canvasCorner2 = null;
+                canvasFacing = dir;
+                canvasFrameItem = heldItem;
+                canvasDimensionId = dim;
+                MultiVersionCompat.displayClientMessage(player,
+                        Component.literal("§b[Place Canvas]§r Corner 1 set! Place an item frame at Corner 2 on the same wall."),
+                        false);
+            } else if (canvasCorner2 == null) {
+                if (dir != canvasFacing || framePos.get(dir.getAxis()) != canvasCorner1.get(dir.getAxis())) {
+                    MultiVersionCompat.displayClientMessage(player,
+                            Component.literal("§c[Place Canvas]§r Corner 2 must be on the same wall plane and facing!"),
+                            false);
+                } else {
+                    canvasCorner2 = framePos.immutable();
+                    int spanX = Math.abs(canvasCorner2.getX() - canvasCorner1.getX()) + 1;
+                    int spanY = Math.abs(canvasCorner2.getY() - canvasCorner1.getY()) + 1;
+                    int spanZ = Math.abs(canvasCorner2.getZ() - canvasCorner1.getZ()) + 1;
+                    int total = spanX * spanY * spanZ;
+                    MultiVersionCompat.displayClientMessage(player,
+                            Component.literal(String.format("§a[Place Canvas]§r Canvas locked (%d frames). Filling missing spots (green = missing, red = blocked).", total)),
+                            false);
+                }
+            }
+            return;
+        }
         if (!cfg.iframeAutoPlace.get())
             return;
-        Item heldItem = player.getItemInHand(hand).getItem();
         if (heldItem != Items.ITEM_FRAME && heldItem != Items.GLOW_ITEM_FRAME)
             return;
 
@@ -498,8 +658,64 @@ public final class MapPlacementManager {
             disableAutoRemove();
         }
 
+        if (worldUnhangSelecting && MapFrameSelector.hasCompleteSelection(mc.level)) {
+            List<ItemFrame> targets = MapFrameSelector.getSelectedFrames(mc.level).stream()
+                    .filter(ife -> ife.getItem().is(Items.FILLED_MAP))
+                    .toList();
+            MapFrameSelector.clearSelection();
+            worldUnhangSelecting = false;
+            if (cfg.selectorEnabled.get()) {
+                cfg.selectorEnabled.set(false);
+            }
+            if (targets.isEmpty()) {
+                MultiVersionCompat.displayClientMessage(mc.player,
+                        Component.literal("§e[Unhang]§r No filled maps found inside selection. Deactivated."),
+                        false);
+            } else {
+                startGroupUnhang(targets, "selection");
+                worldUnhangUseGreen = true;
+                MultiVersionCompat.displayClientMessage(mc.player,
+                        Component.literal(String.format("§a[Unhang]§r Unhanging %d map(s) (highlighted in green)...", targets.size())),
+                        false);
+            }
+        }
+
         if (!groupUnhangEntityIds.isEmpty()) {
             tickGroupUnhang(mc, cfg);
+        }
+
+        if (breakCanvasSelecting && MapFrameSelector.hasCompleteSelection(mc.level)) {
+            List<ItemFrame> targets = MapFrameSelector.getSelectedFrames(mc.level).stream()
+                    .filter(ife -> ife.isAlive() && ife.getItem().isEmpty())
+                    .toList();
+            MapFrameSelector.clearSelection();
+            breakCanvasSelecting = false;
+            if (cfg.selectorEnabled.get()) {
+                cfg.selectorEnabled.set(false);
+            }
+            if (targets.isEmpty()) {
+                MultiVersionCompat.displayClientMessage(mc.player,
+                        Component.literal("§e[Break Canvas]§r No empty item frames found inside selection. Deactivated."),
+                        false);
+            } else {
+                breakCanvasEntityIds.clear();
+                for (ItemFrame f : targets) {
+                    breakCanvasEntityIds.add(f.getId());
+                }
+                breakCanvasInitialCount = breakCanvasEntityIds.size();
+                ticksSinceBreakCanvas = 0;
+                MultiVersionCompat.displayClientMessage(mc.player,
+                        Component.literal(String.format("§c[Break Canvas]§r Breaking %d empty item frame(s)...", breakCanvasInitialCount)),
+                        false);
+            }
+        }
+
+        if (!breakCanvasEntityIds.isEmpty()) {
+            tickBreakCanvas(mc, cfg);
+        }
+
+        if (canvasPlacerArmed && canvasCorner1 != null && canvasCorner2 != null) {
+            tickCanvasPlacer(mc, cfg);
         }
 
         if (cfg.iframeAutoPlace.get()) {
@@ -1645,23 +1861,36 @@ public final class MapPlacementManager {
     }
 
     private void getMapIntoMainHand(LocalPlayer player, int slot, int bundleSlot, MapartHelper cfg) {
-        int delayTicks = cfg.autoHangInvDelay.get();
+        getMapIntoMainHand(player, slot, bundleSlot, cfg, cfg.autoHangInvDelay.get());
+    }
+
+    private void getMapIntoMainHand(LocalPlayer player, int slot, int bundleSlot, MapartHelper cfg, int delayTicks) {
         if (ticksSinceInvAction < delayTicks)
             return;
-        Runnable onDone = delayTicks == 0 ? () -> triggerActivePlacer(player, cfg) : () -> ticksSinceInvAction = 0;
+        Runnable onDone = delayTicks == 0 ? () -> triggerActivePlacer(player, cfg) : () -> {
+            ticksSinceInvAction = 0;
+            ticksSinceStudioAction = 0;
+        };
         int selectedSlot = MultiVersionCompat.getSelectedSlot(player.getInventory());
         NonNullList<ItemStack> main = MultiVersionCompat.getMainStacks(player.getInventory());
 
         if (bundleSlot == -1) {
             if (slot >= 36 && slot < 45) {
                 MultiVersionCompat.setSelectedSlot(player.getInventory(), slot - 36);
-                triggerActivePlacer(player, cfg);
+                if (delayTicks > 0) {
+                    ticksSinceInvAction = 0;
+                    ticksSinceStudioAction = 0;
+                } else {
+                    triggerActivePlacer(player, cfg);
+                }
             } else {
                 int nextHb = (selectedSlot + 1) % 9;
                 if (isIFrame(player.getInventory().getItem(selectedSlot).getItem())
                         && !isIFrame(player.getInventory().getItem(nextHb).getItem())) {
                     MultiVersionCompat.setSelectedSlot(player.getInventory(), nextHb);
                 }
+                ticksSinceInvAction = 0;
+                ticksSinceStudioAction = 0;
                 ClickUtils.executeClicks(c -> true, onDone,
                         new InvAction(slot, MultiVersionCompat.getSelectedSlot(player.getInventory()),
                                 ActionType.HOTBAR_SWAP));
@@ -1674,6 +1903,8 @@ public final class MapPlacementManager {
                 if (hbSlot != 9) {
                     MultiVersionCompat.setSelectedSlot(player.getInventory(), hbSlot);
                 } else {
+                    ticksSinceInvAction = 0;
+                    ticksSinceStudioAction = 0;
                     ClickUtils.executeClicks(c -> true, onDone,
                             new InvAction(selectedSlot + 36, 0, ActionType.SHIFT_CLICK));
                     return;
@@ -1696,6 +1927,8 @@ public final class MapPlacementManager {
             clicks.add(new InvAction(slot, 1, ActionType.CLICK));
             clicks.add(new InvAction(MultiVersionCompat.getSelectedSlot(player.getInventory()) + 36, 0,
                     ActionType.CLICK));
+            ticksSinceInvAction = 0;
+            ticksSinceStudioAction = 0;
             ClickUtils.executeClicks(c -> true, onDone, clicks);
         }
     }
@@ -1805,6 +2038,7 @@ public final class MapPlacementManager {
         if (studioBlueprint == null || !studioBlueprint.isAnchored() || ClickUtils.hasOngoingClicks())
             return;
         ++ticksSinceInvAction;
+        ++ticksSinceStudioAction;
         if (player.containerMenu != null && player.containerMenu.containerId != 0)
             return;
         if (!player.getAbilities().instabuild && MapStateTracker.hasCurrentlyBeingPlacedMapArt()
@@ -1824,6 +2058,28 @@ public final class MapPlacementManager {
         if (mc.level == null || mc.gameMode == null)
             return;
 
+        int studioDelay = cfg.studioPlacerDelay.get();
+        int totalDefined = studioBlueprint.getTotalDefinedCells();
+        int hungCount = studioBlueprint.countHungInWorld(mc);
+        if (hungCount != studioProgressNotified) {
+            studioProgressNotified = hungCount;
+            MultiVersionCompat.displayClientMessage(player, Component.literal(String.format("Studio Placer: %d/%d maps hung", hungCount, totalDefined)),
+                    true);
+        }
+
+        if (totalDefined > 0 && hungCount >= totalDefined && studioBlueprint.isCompleteInWorld(mc)) {
+            String doneLabel = studioBlueprint.label();
+            clearStudioBlueprint();
+            MultiVersionCompat.displayClientMessage(player,
+                    Component.literal(String.format("§a[Studio Placer] Finished placing '%s' (%d/%d maps). Disarmed!",
+                            doneLabel, totalDefined, totalDefined)),
+                    false);
+            return;
+        }
+
+        if (ticksSinceStudioAction < studioDelay)
+            return;
+
         double maxReach = cfg.autoHangReach.get();
         double maxReachSq = maxReach * maxReach;
         double scanDist = maxReach + 2.0;
@@ -1837,14 +2093,6 @@ public final class MapPlacementManager {
 
         Vec3 eyePos = player.getEyePosition();
         List<CellTarget> targets = studioBlueprint.getAllTargets();
-        int totalDefined = studioBlueprint.getTotalDefinedCells();
-        int hungCount = studioBlueprint.countHungInWorld(mc);
-        if (hungCount != studioProgressNotified) {
-            studioProgressNotified = hungCount;
-            MultiVersionCompat.displayClientMessage(player, Component.literal(String.format("Studio Placer: %d/%d maps hung", hungCount, totalDefined)),
-                    true);
-        }
-
 
         for (CellTarget target : targets) {
             ItemFrame ife = frameMap.get(target.framePos());
@@ -1856,12 +2104,12 @@ public final class MapPlacementManager {
                 continue;
             if (isMisplacedBlueprintFrame(mc, ife, studioBlueprint.getCellUuid(target.col(), target.row()))) {
                 recentRemoveAttempts[removeAttemptIdx] = ife.getId();
+                ticksSinceStudioAction = 0;
                 final ItemFrame wrongIfe = ife;
                 runAutomatedInteraction(() -> mc.gameMode.attack(player, wrongIfe));
                 return;
             }
         }
-
 
         for (CellTarget target : targets) {
             ItemFrame ife = frameMap.get(target.framePos());
@@ -1876,6 +2124,7 @@ public final class MapPlacementManager {
             UUID expected = studioBlueprint.getCellUuid(target.col(), target.row());
             if (StudioBlueprint.matchesCell(expected, actual) && (ife.getRotation() % 4) != target.targetRotSteps()) {
                 recentPlaceAttempts[placeAttemptIdx] = ife.getId();
+                ticksSinceStudioAction = 0;
                 Vec3 interactionPos = new Vec3(ife.getX(), ife.getY() + 0.0625, ife.getZ());
                 runAutomatedInteraction(() -> MultiVersionCompat.interactEntityAt(
                         mc.gameMode, player, ife, interactionPos, InteractionHand.MAIN_HAND));
@@ -1973,7 +2222,9 @@ public final class MapPlacementManager {
         if (player.inventoryMenu != null && !player.inventoryMenu.getCarried().isEmpty()) {
             for (int i = 44; i >= 0; --i) {
                 if (!player.inventoryMenu.slots.get(i).hasItem()) {
-                    ClickUtils.executeClicks(c -> true, () -> {}, new InvAction(i, 0, ActionType.CLICK));
+                    ticksSinceStudioAction = 0;
+                    ClickUtils.executeClicks(c -> true, () -> ticksSinceStudioAction = 0,
+                            new InvAction(i, 0, ActionType.CLICK));
                     return;
                 }
             }
@@ -1994,9 +2245,14 @@ public final class MapPlacementManager {
                 if (hbSlot == 9)
                     return;
                 MultiVersionCompat.setSelectedSlot(player.getInventory(), hbSlot);
+                if (studioDelay > 0) {
+                    ticksSinceStudioAction = 0;
+                    return;
+                }
                 hand = InteractionHand.MAIN_HAND;
             }
             recentPlaceAttempts[placeAttemptIdx] = bestTarget.framePos().hashCode() + 1;
+            ticksSinceStudioAction = 0;
             BlockHitResult hit = new BlockHitResult(getPlaceAgainstSurface(bestTarget.framePos(), wallFacing),
                     wallFacing, bestTarget.framePos().relative(wallFacing.getOpposite()), false);
             mc.gameMode.useItemOn(player, hand, hit);
@@ -2004,13 +2260,19 @@ public final class MapPlacementManager {
         }
 
         if (bestSlot != selected + 36 || bestBundleSlot != -1) {
-            getMapIntoMainHand(player, bestSlot, bestBundleSlot, cfg);
+            getMapIntoMainHand(player, bestSlot, bestBundleSlot, cfg, studioDelay);
             return;
         }
 
-        MapStateTracker.setCurrentlyBeingPlacedMapArt(player.getMainHandItem(), selected, bestIfe);
+        ItemStack mainHand = player.getMainHandItem();
+        if (!mainHand.is(Items.FILLED_MAP)) {
+            return;
+        }
+
+        MapStateTracker.setCurrentlyBeingPlacedMapArt(mainHand, selected, bestIfe);
         recentPlaceAttempts[placeAttemptIdx] = bestIfe.getId();
         lastPlaceAttemptIdx = placeAttemptIdx;
+        ticksSinceStudioAction = 0;
         Vec3 interactionPos = new Vec3(bestIfe.getX(), bestIfe.getY() + 0.0625, bestIfe.getZ());
         final ItemFrame targetIfe = bestIfe;
         runAutomatedInteraction(() -> MultiVersionCompat.interactEntityAt(
@@ -2135,6 +2397,11 @@ public final class MapPlacementManager {
             removeAttemptIdx = 0;
         recentRemoveAttempts[removeAttemptIdx] = 0;
 
+        ++ticksSinceUnhangAction;
+        int unhangDelay = cfg.studioPlacerDelay.get();
+        if (ticksSinceUnhangAction < unhangDelay)
+            return;
+
         double maxReach = cfg.autoUnHangReach.get();
         double maxReachSq = maxReach * maxReach;
         Vec3 eyePos = mc.player.getEyePosition();
@@ -2154,9 +2421,191 @@ public final class MapPlacementManager {
         }
         if (nearest != null) {
             recentRemoveAttempts[removeAttemptIdx] = nearest.getId();
+            ticksSinceUnhangAction = 0;
             final ItemFrame target = nearest;
             runAutomatedInteraction(() -> mc.gameMode.attack(mc.player, target));
         }
+    }
+
+    private void tickBreakCanvas(Minecraft mc, MapartHelper cfg) {
+        if (mc.player == null || mc.level == null || mc.gameMode == null)
+            return;
+        if (mc.player.containerMenu != null && mc.player.containerMenu.containerId != 0)
+            return;
+
+        Iterator<Integer> it = breakCanvasEntityIds.iterator();
+        while (it.hasNext()) {
+            Entity e = mc.level.getEntity(it.next());
+            if (!(e instanceof ItemFrame ife) || !ife.isAlive() || !ife.getItem().isEmpty()) {
+                it.remove();
+            }
+        }
+        if (breakCanvasEntityIds.isEmpty()) {
+            MultiVersionCompat.displayClientMessage(mc.player,
+                    Component.literal(String.format("§a[Break Canvas]§r Finished breaking %d empty item frame(s). Deactivated!",
+                            breakCanvasInitialCount)),
+                    false);
+            stopBreakCanvas();
+            return;
+        }
+
+        if (++removeAttemptIdx >= recentRemoveAttempts.length)
+            removeAttemptIdx = 0;
+        recentRemoveAttempts[removeAttemptIdx] = 0;
+
+        ++ticksSinceBreakCanvas;
+        int delay = cfg.studioPlacerDelay.get();
+        if (ticksSinceBreakCanvas < delay)
+            return;
+
+        double maxReach = cfg.autoUnHangReach.get();
+        double maxReachSq = maxReach * maxReach;
+        Vec3 eyePos = mc.player.getEyePosition();
+        ItemFrame nearest = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (int entityId : breakCanvasEntityIds) {
+            if (Arrays.stream(recentRemoveAttempts).anyMatch(id -> id == entityId))
+                continue;
+            Entity e = mc.level.getEntity(entityId);
+            if (!(e instanceof ItemFrame ife) || !ife.isAlive() || !ife.getItem().isEmpty())
+                continue;
+            double dSq = ife.distanceToSqr(eyePos);
+            if (dSq <= maxReachSq && dSq < bestDistSq) {
+                bestDistSq = dSq;
+                nearest = ife;
+            }
+        }
+        if (nearest != null) {
+            recentRemoveAttempts[removeAttemptIdx] = nearest.getId();
+            ticksSinceBreakCanvas = 0;
+            final ItemFrame target = nearest;
+            runAutomatedInteraction(() -> mc.gameMode.attack(mc.player, target));
+        }
+    }
+
+    private boolean isCanvasSpotBlocked(Level world, BlockPos framePos, Direction facing) {
+        BlockPos supportBp = framePos.relative(facing.getOpposite());
+        BlockState supportBs = world.getBlockState(supportBp);
+        if (supportBs.isAir() || !supportBs.isSolid())
+            return true;
+        BlockState frameBs = world.getBlockState(framePos);
+        return frameBs.isCollisionShapeFullBlock(world, framePos) || frameBs.isRedstoneConductor(world, framePos);
+    }
+
+    private void tickCanvasPlacer(Minecraft mc, MapartHelper cfg) {
+        if (!canvasPlacerArmed || canvasCorner1 == null || canvasCorner2 == null || canvasFacing == null
+                || mc.player == null || mc.level == null || mc.gameMode == null)
+            return;
+        if (!MultiVersionCompat.getWorldDimensionId(mc.level).equals(canvasDimensionId)) {
+            stopCanvasPlacer();
+            return;
+        }
+        if (mc.player.containerMenu != null && mc.player.containerMenu.containerId != 0)
+            return;
+
+        if (++iframeAttemptIdx >= recentIframeAttempts.length)
+            iframeAttemptIdx = 0;
+        recentIframeAttempts[iframeAttemptIdx] = null;
+
+        ++ticksSinceCanvasPlace;
+        int delay = cfg.studioPlacerDelay.get();
+
+        int minX = Math.min(canvasCorner1.getX(), canvasCorner2.getX());
+        int maxX = Math.max(canvasCorner1.getX(), canvasCorner2.getX());
+        int minY = Math.min(canvasCorner1.getY(), canvasCorner2.getY());
+        int maxY = Math.max(canvasCorner1.getY(), canvasCorner2.getY());
+        int minZ = Math.min(canvasCorner1.getZ(), canvasCorner2.getZ());
+        int maxZ = Math.max(canvasCorner1.getZ(), canvasCorner2.getZ());
+
+        AABB areaBox = new AABB(minX - 1.0, minY - 1.0, minZ - 1.0, maxX + 2.0, maxY + 2.0, maxZ + 2.0);
+        HashSet<BlockPos> existingFrames = new HashSet<>();
+        for (ItemFrame ife : mc.level.getEntitiesOfClass(ItemFrame.class, areaBox,
+                f -> f.isAlive() && f.getDirection() == canvasFacing)) {
+            existingFrames.add(ife.blockPosition());
+        }
+
+        double maxReach = cfg.iframeReach.get();
+        double maxReachSq = maxReach * maxReach;
+        Vec3 eyePos = mc.player.getEyePosition();
+
+        int missingCount = 0;
+        int blockedCount = 0;
+        int totalSpots = 0;
+        BlockPos bestPos = null;
+        double bestDistSq = Double.MAX_VALUE;
+
+        for (int x = minX; x <= maxX; ++x) {
+            for (int y = minY; y <= maxY; ++y) {
+                for (int z = minZ; z <= maxZ; ++z) {
+                    totalSpots++;
+                    BlockPos bp = new BlockPos(x, y, z);
+                    if (existingFrames.contains(bp))
+                        continue;
+                    if (isCanvasSpotBlocked(mc.level, bp, canvasFacing)) {
+                        blockedCount++;
+                        continue;
+                    }
+                    missingCount++;
+                    if (Arrays.stream(recentIframeAttempts).anyMatch(a -> a != null && bp.equals(a)))
+                        continue;
+                    double dSq = getPlaceAgainstSurface(bp, canvasFacing).distanceToSqr(eyePos);
+                    if (dSq <= maxReachSq && dSq < bestDistSq) {
+                        bestDistSq = dSq;
+                        bestPos = bp;
+                    }
+                }
+            }
+        }
+
+        if (missingCount == 0) {
+            String msg = blockedCount == 0
+                    ? String.format("§a[Place Canvas]§r Finished placing all %d item frame(s). Deactivated!", totalSpots)
+                    : String.format("§e[Place Canvas]§r Placed all reachable item frames (%d blocked spot(s) skipped). Deactivated!", blockedCount);
+            MultiVersionCompat.displayClientMessage(mc.player, Component.literal(msg), false);
+            stopCanvasPlacer();
+            return;
+        }
+
+        if (bestPos == null || ticksSinceCanvasPlace < delay)
+            return;
+
+        InteractionHand hand;
+        if (isIFrame(mc.player.getMainHandItem().getItem())) {
+            hand = InteractionHand.MAIN_HAND;
+        } else if (isIFrame(mc.player.getOffhandItem().getItem())) {
+            hand = InteractionHand.OFF_HAND;
+        } else {
+            NonNullList<ItemStack> main = MultiVersionCompat.getMainStacks(mc.player.getInventory());
+            int hbSlot = -1;
+            for (int i = 0; i < 9; ++i) {
+                if (main.get(i).getItem() == canvasFrameItem) {
+                    hbSlot = i;
+                    break;
+                }
+            }
+            if (hbSlot == -1) {
+                for (int i = 0; i < 9; ++i) {
+                    if (isIFrame(main.get(i).getItem())) {
+                        hbSlot = i;
+                        break;
+                    }
+                }
+            }
+            if (hbSlot == -1)
+                return;
+            MultiVersionCompat.setSelectedSlot(playerInv(mc), hbSlot);
+            if (delay > 0) {
+                ticksSinceCanvasPlace = 0;
+                return;
+            }
+            hand = InteractionHand.MAIN_HAND;
+        }
+
+        recentIframeAttempts[iframeAttemptIdx] = bestPos;
+        ticksSinceCanvasPlace = 0;
+        BlockPos supportBp = bestPos.relative(canvasFacing.getOpposite());
+        BlockHitResult hit = new BlockHitResult(getPlaceAgainstSurface(bestPos, canvasFacing), canvasFacing, supportBp, false);
+        runAutomatedInteraction(() -> mc.gameMode.useItemOn(mc.player, hand, hit));
     }
 
     public void renderVisuals(Render3DEvent event, Minecraft mc, MapartHelper cfg) {
@@ -2165,14 +2614,78 @@ public final class MapPlacementManager {
 
 
         if (!groupUnhangEntityIds.isEmpty() && cfg.highlightUnhangTargets.get()) {
-            Color side = cfg.unhangTargetSideColor.get();
-            Color line = cfg.unhangTargetLineColor.get();
+            Color side = worldUnhangUseGreen ? cfg.placerTargetSideColor.get() : cfg.unhangTargetSideColor.get();
+            Color line = worldUnhangUseGreen ? cfg.placerTargetLineColor.get() : cfg.unhangTargetLineColor.get();
             for (int entityId : groupUnhangEntityIds) {
                 Entity e = mc.level.getEntity(entityId);
                 if (e instanceof ItemFrame ife && ife.isAlive() && !ife.getItem().isEmpty()) {
                     AABB b = ife.getBoundingBox();
                     event.renderer.box(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ,
                             side, line, ShapeMode.Both, 0);
+                }
+            }
+        }
+
+        if (!breakCanvasEntityIds.isEmpty()) {
+            Color side = new Color(239, 68, 68, 75);
+            Color line = new Color(239, 68, 68, 255);
+            for (int entityId : breakCanvasEntityIds) {
+                Entity e = mc.level.getEntity(entityId);
+                if (e instanceof ItemFrame ife && ife.isAlive() && ife.getItem().isEmpty()) {
+                    AABB b = ife.getBoundingBox();
+                    event.renderer.box(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ,
+                            side, line, ShapeMode.Both, 0);
+                }
+            }
+        }
+
+        if (canvasPlacerArmed && canvasCorner1 != null && canvasFacing != null
+                && MultiVersionCompat.getWorldDimensionId(mc.level).equals(canvasDimensionId)) {
+            if (canvasCorner2 == null) {
+                Color c1Side = new Color(56, 189, 248, 70);
+                Color c1Line = new Color(56, 189, 248, 255);
+                event.renderer.box(
+                        canvasCorner1.getX() + 0.04, canvasCorner1.getY() + 0.04, canvasCorner1.getZ() + 0.04,
+                        canvasCorner1.getX() + 0.96, canvasCorner1.getY() + 0.96, canvasCorner1.getZ() + 0.96,
+                        c1Side, c1Line, ShapeMode.Both, 0);
+            } else {
+                int minX = Math.min(canvasCorner1.getX(), canvasCorner2.getX());
+                int maxX = Math.max(canvasCorner1.getX(), canvasCorner2.getX());
+                int minY = Math.min(canvasCorner1.getY(), canvasCorner2.getY());
+                int maxY = Math.max(canvasCorner1.getY(), canvasCorner2.getY());
+                int minZ = Math.min(canvasCorner1.getZ(), canvasCorner2.getZ());
+                int maxZ = Math.max(canvasCorner1.getZ(), canvasCorner2.getZ());
+
+                event.renderer.box(minX, minY, minZ, maxX + 1.0, maxY + 1.0, maxZ + 1.0,
+                        new Color(56, 189, 248, 20), new Color(56, 189, 248, 220), ShapeMode.Lines, 0);
+
+                AABB areaBox = new AABB(minX - 1.0, minY - 1.0, minZ - 1.0, maxX + 2.0, maxY + 2.0, maxZ + 2.0);
+                HashSet<BlockPos> existingFrames = new HashSet<>();
+                for (ItemFrame ife : mc.level.getEntitiesOfClass(ItemFrame.class, areaBox,
+                        f -> f.isAlive() && f.getDirection() == canvasFacing)) {
+                    existingFrames.add(ife.blockPosition());
+                }
+
+                Color missFill = cfg.placerTargetSideColor.get();
+                Color missLine = cfg.placerTargetLineColor.get();
+                Color blockFill = new Color(239, 68, 68, 85);
+                Color blockLine = new Color(239, 68, 68, 255);
+
+                for (int x = minX; x <= maxX; ++x) {
+                    for (int y = minY; y <= maxY; ++y) {
+                        for (int z = minZ; z <= maxZ; ++z) {
+                            BlockPos bp = new BlockPos(x, y, z);
+                            if (existingFrames.contains(bp))
+                                continue;
+                            boolean blocked = isCanvasSpotBlocked(mc.level, bp, canvasFacing);
+                            event.renderer.box(
+                                    x + 0.06, y + 0.06, z + 0.06,
+                                    x + 0.94, y + 0.94, z + 0.94,
+                                    blocked ? blockFill : missFill,
+                                    blocked ? blockLine : missLine,
+                                    ShapeMode.Both, 0);
+                        }
+                    }
                 }
             }
         }

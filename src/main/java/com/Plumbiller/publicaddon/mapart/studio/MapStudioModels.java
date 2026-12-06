@@ -94,6 +94,7 @@ public final class MapStudioModels {
         public boolean isFullyTransparent;
 
         private MapColorData colorData;
+        private List<MapStudioRenderUtils.ColorSwatch> topSwatches;
 
         public StudioMapEntry(UUID colorsId, MapItemSavedData state) {
             this.colorsId = colorsId;
@@ -105,6 +106,8 @@ public final class MapStudioModels {
         }
 
         public void refreshFlags() {
+            topSwatches = null;
+            colorData = null;
             if (state != null && state.colors != null) {
                 isMonoColor = MapColorUtils.isMonoColor(state.colors);
                 isSemiTransparent = MapColorUtils.isSemiTransparent(state.colors);
@@ -117,6 +120,13 @@ public final class MapStudioModels {
                 colorData = MapColorUtils.getColorData(state.colors);
             }
             return colorData;
+        }
+
+        public List<MapStudioRenderUtils.ColorSwatch> getTopSwatches() {
+            if (topSwatches == null && state != null && state.colors != null) {
+                topSwatches = MapStudioRenderUtils.computeTopSwatches(state.colors, 12);
+            }
+            return topSwatches != null ? topSwatches : List.of();
         }
 
         public String getPrimaryName() {

@@ -153,7 +153,7 @@ public final class VersionCompat {
             case HOTBAR_SWAP -> ContainerInput.SWAP;
             case THROW -> ContainerInput.THROW;
             case QUICK_CRAFT -> ContainerInput.QUICK_CRAFT;
-            case BUNDLE_SELECT -> null;
+            case BUNDLE_SELECT, WAIT -> null;
         };
         if (containerInput != null) {
             mc.gameMode.handleContainerInput(syncId, slotId, button, containerInput, player);

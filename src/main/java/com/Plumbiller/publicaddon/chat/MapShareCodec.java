@@ -534,9 +534,10 @@ public final class MapShareCodec {
         if (mc == null || tile == null || tile.colorsGzipB64 == null)
             return null;
         int rot = Math.floorMod(rotSteps, 4);
+        int blurKey = forceBlur ? MapartHelper.getBlurNsfwStrength() : 0;
         String key = (tile.uuid != null ? tile.uuid : tile.name) + ":"
                 + Integer.toHexString(tile.colorsGzipB64.hashCode()) + "_" + tile.colorsGzipB64.length()
-                + ":" + rot + ":" + forceBlur;
+                + ":" + rot + ":" + blurKey;
         synchronized (tileTextureCache) {
             ShareTextureEntry existing = tileTextureCache.get(key);
             if (existing != null && existing.texture().getPixels() != null) {
@@ -572,8 +573,9 @@ public final class MapShareCodec {
         if (mc == null || rawColors == null || rawColors.length != 128 * 128)
             return null;
         int rot = Math.floorMod(rotSteps, 4);
+        int blurKey = forceBlur ? MapartHelper.getBlurNsfwStrength() : 0;
         String key = (colorsId != null ? colorsId.toString() : ("raw_" + java.util.Arrays.hashCode(rawColors)))
-                + ":" + rot + ":" + forceBlur;
+                + ":" + rot + ":" + blurKey;
         synchronized (tileTextureCache) {
             ShareTextureEntry existing = tileTextureCache.get(key);
             if (existing != null && existing.texture().getPixels() != null) {

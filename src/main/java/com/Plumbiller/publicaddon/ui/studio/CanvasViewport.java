@@ -315,6 +315,118 @@ public final class CanvasViewport {
         host.onCanvasChanged();
     }
 
+    public void rotateAllTiles(int deltaSteps) {
+        if (countFilled() == 0)
+            return;
+        history.pushBeforeEdit(gridW, gridH, grid);
+        for (int r = 0; r < gridH; ++r) {
+            for (int c = 0; c < gridW; ++c) {
+                if (grid[r][c] != null) {
+                    grid[r][c] = grid[r][c].withRotation(grid[r][c].rotSteps() + deltaSteps);
+                }
+            }
+        }
+        host.onCanvasChanged();
+    }
+
+    public void rotateGridCW() {
+        history.pushBeforeEdit(gridW, gridH, grid);
+        GridCell[][] next = new GridCell[gridW][gridH];
+        for (int r = 0; r < gridH; ++r) {
+            for (int c = 0; c < gridW; ++c) {
+                GridCell cell = grid[r][c];
+                next[c][gridH - 1 - r] = cell != null ? cell.withRotation(cell.rotSteps() + 1) : null;
+            }
+        }
+        int oldW = gridW;
+        gridW = gridH;
+        gridH = oldW;
+        grid = next;
+        clearSelectionBox();
+        fitToViewport();
+        host.onCanvasChanged();
+    }
+
+    public int resetAllRotations() {
+        int changed = 0;
+        for (int r = 0; r < gridH; ++r) {
+            for (int c = 0; c < gridW; ++c) {
+                if (grid[r][c] != null && grid[r][c].rotSteps() != 0) {
+                    changed++;
+                }
+            }
+        }
+        if (changed == 0)
+            return 0;
+        history.pushBeforeEdit(gridW, gridH, grid);
+        for (int r = 0; r < gridH; ++r) {
+            for (int c = 0; c < gridW; ++c) {
+                if (grid[r][c] != null && grid[r][c].rotSteps() != 0) {
+                    grid[r][c] = grid[r][c].withRotation(0);
+                }
+            }
+        }
+        host.onCanvasChanged();
+        return changed;
+    }
+
+    public void shiftGridLinear(int delta) {
+        int total = gridW * gridH;
+        if (total <= 1 || countFilled() == 0)
+            return;
+        history.pushBeforeEdit(gridW, gridH, grid);
+        GridCell[][] next = new GridCell[gridH][gridW];
+        for (int idx = 0; idx < total; ++idx) {
+            int r = idx / gridW;
+            int c = idx % gridW;
+            int dst = Math.floorMod(idx + delta, total);
+            next[dst / gridW][dst % gridW] = grid[r][c];
+        }
+        grid = next;
+        host.onCanvasChanged();
+    }
+
+    public void reverseOddRows() {
+        if (gridH < 2 || gridW < 2 || countFilled() == 0)
+            return;
+        history.pushBeforeEdit(gridW, gridH, grid);
+        for (int r = 1; r < gridH; r += 2) {
+            for (int c = 0; c < gridW / 2; ++c) {
+                GridCell tmp = grid[r][c];
+                grid[r][c] = grid[r][gridW - 1 - c];
+                grid[r][gridW - 1 - c] = tmp;
+            }
+        }
+        host.onCanvasChanged();
+    }
+
+    public int removeDuplicateCells() {
+        java.util.HashSet<UUID> seen = new java.util.HashSet<>();
+        int dupes = 0;
+        for (int r = 0; r < gridH; ++r) {
+            for (int c = 0; c < gridW; ++c) {
+                GridCell cell = grid[r][c];
+                if (cell != null && cell.colorsId() != null && !seen.add(cell.colorsId())) {
+                    dupes++;
+                }
+            }
+        }
+        if (dupes == 0)
+            return 0;
+        history.pushBeforeEdit(gridW, gridH, grid);
+        seen.clear();
+        for (int r = 0; r < gridH; ++r) {
+            for (int c = 0; c < gridW; ++c) {
+                GridCell cell = grid[r][c];
+                if (cell != null && cell.colorsId() != null && !seen.add(cell.colorsId())) {
+                    grid[r][c] = null;
+                }
+            }
+        }
+        host.onCanvasChanged();
+        return dupes;
+    }
+
     public void undo() {
         CanvasHistory.Snapshot snap = history.undo(gridW, gridH, grid);
         if (snap != null) {

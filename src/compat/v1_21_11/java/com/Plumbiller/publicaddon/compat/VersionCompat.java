@@ -137,7 +137,7 @@ public final class VersionCompat {
             case HOTBAR_SWAP -> ClickType.SWAP;
             case THROW -> ClickType.THROW;
             case QUICK_CRAFT -> ClickType.QUICK_CRAFT;
-            case BUNDLE_SELECT -> null;
+            case BUNDLE_SELECT, WAIT -> null;
         };
         if (clickType != null) {
             mc.gameMode.handleInventoryMouseClick(syncId, slotId, button, clickType, player);

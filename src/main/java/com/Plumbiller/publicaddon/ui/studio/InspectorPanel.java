@@ -69,6 +69,10 @@ public final class InspectorPanel {
     private int x, y, w, h;
     private final List<HitRect> hitRects = new ArrayList<>();
     private String hoveredHint;
+    private String hoveredCoordTooltip;
+    private byte[] cachedRotSrcRef;
+    private int cachedRotSteps = -1;
+    private byte[] cachedRotColors;
 
     public InspectorPanel(Host host, MapStudioRenderUtils renderUtils) {
         this.host = host;
@@ -110,10 +114,15 @@ public final class InspectorPanel {
         return hoveredHint;
     }
 
+    public String getHoveredCoordTooltip() {
+        return hoveredCoordTooltip;
+    }
+
     public void render(CompatGraphics ctx, Minecraft mc, Font tr, int mouseX, int mouseY,
             StudioMapEntry entry, int cellCol, int cellRow, GridCell cell) {
         hitRects.clear();
         hoveredHint = null;
+        hoveredCoordTooltip = null;
 
         ctx.fill(x, y, x + w, y + h, 0xFF181B24);
         MapStudioRenderUtils.drawBorder(ctx, x, y, x + w, y + h, 0xFF2B3140, 1);
@@ -166,8 +175,7 @@ public final class InspectorPanel {
                 && mouseY >= py && mouseY < py + previewSize && entry.state != null && entry.state.colors != null) {
             int mapPx = Math.clamp((int) ((mouseX - px) * 128.0 / previewSize), 0, 127);
             int mapPy = Math.clamp((int) ((mouseY - py) * 128.0 / previewSize), 0, 127);
-            byte[] rotColors = previewRot == 0 ? entry.state.colors
-                    : MapStudioRenderUtils.rotatedCopy(entry.state.colors, previewRot);
+            byte[] rotColors = getRotatedColorsCached(entry.state.colors, previewRot);
             int raw = rotColors[mapPx + mapPy * 128] & 0xFF;
             int colorId = raw / 4;
             int shade = raw % 4;
@@ -303,7 +311,7 @@ public final class InspectorPanel {
             }
 
 
-            List<ColorSwatch> swatches = MapStudioRenderUtils.computeTopSwatches(entry.state.colors, 12);
+            List<ColorSwatch> swatches = entry.getTopSwatches();
             if (!swatches.isEmpty()) {
                 int swSize = Math.max(8, (innerW - 22) / 12);
                 int sx = x + pad;
@@ -330,11 +338,26 @@ public final class InspectorPanel {
 
         if (!entry.itemFrames.isEmpty()) {
             int maxFrames = Math.min(4, entry.itemFrames.size());
+            String coordsTag = "[Coords]";
+            int coordsTagW = tr.width(coordsTag);
             for (int i = 0; i < maxFrames; ++i) {
                 FrameRef fr = entry.itemFrames.get(i);
-                String loc = String.format("%d,%d,%d %s r%d", fr.pos().getX(), fr.pos().getY(), fr.pos().getZ(),
-                        fr.facing().name(), fr.rotation() % 4);
-                curY = drawKV(ctx, tr, x + pad, curY, innerW, "Frame " + (i + 1), loc, 0xFFC084FC);
+                String prefix = "Frame " + (i + 1) + ": ";
+                int pw = tr.width(prefix);
+                int cx = x + pad + pw;
+                boolean hov = mouseY >= top && mouseY < bottom
+                        && mouseX >= cx - 1 && mouseX < cx + coordsTagW + 1
+                        && mouseY >= curY - 1 && mouseY < curY + 10;
+                ctx.drawString(tr, prefix, x + pad, curY, 0xFF64748B, false);
+                ctx.drawString(tr, coordsTag, cx, curY, hov ? 0xFFFDE047 : 0xFFFACC15, false);
+                String rest = String.format(" %s r%d", fr.facing().name(), fr.rotation() % 4);
+                int restMaxW = Math.max(10, innerW - pw - coordsTagW);
+                ctx.drawString(tr, trim(tr, rest, restMaxW), cx + coordsTagW, curY, 0xFFC084FC, false);
+                if (hov) {
+                    hoveredCoordTooltip = String.format("Coords: %d, %d, %d",
+                            fr.pos().getX(), fr.pos().getY(), fr.pos().getZ());
+                }
+                curY += 11;
             }
             if (entry.itemFrames.size() > maxFrames) {
                 ctx.drawString(tr, "+ " + (entry.itemFrames.size() - maxFrames) + " more frames", x + pad, curY,
@@ -363,8 +386,20 @@ public final class InspectorPanel {
         renderScrollbar(ctx, top, bottom);
     }
 
+    private byte[] getRotatedColorsCached(byte[] colors, int rotSteps) {
+        int rot = Math.floorMod(rotSteps, 4);
+        if (rot == 0 || colors == null)
+            return colors;
+        if (cachedRotSrcRef == colors && cachedRotSteps == rot && cachedRotColors != null)
+            return cachedRotColors;
+        cachedRotSrcRef = colors;
+        cachedRotSteps = rot;
+        cachedRotColors = MapStudioRenderUtils.rotatedCopy(colors, rot);
+        return cachedRotColors;
+    }
+
     private void renderMaskOverlay(CompatGraphics ctx, byte[] colors, int rotSteps, int px, int py, int previewSize) {
-        byte[] rot = rotSteps == 0 ? colors : MapStudioRenderUtils.rotatedCopy(colors, rotSteps);
+        byte[] rot = getRotatedColorsCached(colors, rotSteps);
         double step = previewSize / 64.0;
         for (int my = 0; my < 128; my += 2) {
             for (int mx = 0; mx < 128; mx += 2) {

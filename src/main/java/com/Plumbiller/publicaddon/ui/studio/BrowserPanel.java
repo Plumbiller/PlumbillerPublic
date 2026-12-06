@@ -133,6 +133,7 @@ public final class BrowserPanel {
     private UUID lastClickedUuid;
 
     private List<StudioMapEntry> filteredEntries = new ArrayList<>();
+    private List<String> cachedServers = null;
     private int scrollY = 0;
     private int contentHeight = 0;
     private boolean draggingScrollbar = false;
@@ -143,6 +144,7 @@ public final class BrowserPanel {
     private StudioMapEntry hoveredEntry;
     private GroupInfo hoveredGroup;
     private String hoveredHint;
+    private String hoveredCoordTooltip;
 
     public BrowserPanel(Host host, MapStudioRenderUtils renderUtils) {
         this.host = host;
@@ -156,6 +158,7 @@ public final class BrowserPanel {
     public void setCatalog(MapStudioCatalog catalog) {
         this.catalog = catalog;
         this.loading = false;
+        this.cachedServers = null;
         rebuildFiltered();
     }
 
@@ -332,12 +335,17 @@ public final class BrowserPanel {
         return hoveredHint;
     }
 
+    public String getHoveredCoordTooltip() {
+        return hoveredCoordTooltip;
+    }
+
     public void render(CompatGraphics ctx, Minecraft mc, Font tr, int mouseX, int mouseY,
             StudioMapEntry activeEntry, int searchFieldYOffset) {
         hitRects.clear();
         hoveredEntry = null;
         hoveredGroup = null;
         hoveredHint = null;
+        hoveredCoordTooltip = null;
 
         ctx.fill(x, y, x + w, y + h, 0xFF181B24);
         MapStudioRenderUtils.drawBorder(ctx, x, y, x + w, y + h, 0xFF2B3140, 1);
@@ -359,6 +367,9 @@ public final class BrowserPanel {
             hitRects.add(new HitRect(tx, curY, tabW, 16, () -> {
                 currentTab = tab;
                 scrollY = 0;
+                if (tab == Tab.SOURCES) {
+                    cachedServers = null;
+                }
             }));
         }
         curY += 20;
@@ -841,11 +852,16 @@ public final class BrowserPanel {
 
         ctx.drawString(tr, "Server Cache Source:", x + pad, curY, 0xFF94A3B8, false);
         curY += 11;
-        List<String> servers = new ArrayList<>(MapStateCacher.listCachedServers());
-        String liveKey = InvUtils.getServerKey();
-        if (!servers.contains(liveKey)) {
-            servers.addFirst(liveKey);
+        if (cachedServers == null) {
+            List<String> list = new ArrayList<>(MapStateCacher.listCachedServers());
+            String liveKey = InvUtils.getServerKey();
+            if (!list.contains(liveKey)) {
+                list.addFirst(liveKey);
+            }
+            cachedServers = list;
         }
+        List<String> servers = cachedServers;
+        String liveKey = InvUtils.getServerKey();
         String activeServer = catalog != null ? catalog.serverKey : liveKey;
         drawChip(ctx, tr, x + pad, curY, innerW, 15,
                 trimToWidth(tr, "Server: " + activeServer, innerW - 8),
@@ -869,11 +885,30 @@ public final class BrowserPanel {
 
         int cardH = 40;
         int wy = curY - scrollY;
+        String coordsTag = "[Coords]";
+        int coordsTagW = tr.width(coordsTag);
         for (WallInfo wall : catalog.walls) {
             if (wy + cardH >= curY && wy <= bottom) {
-                ctx.fill(x + pad, wy, x + w - 10, wy + cardH - 4, 0xFF202532);
-                MapStudioRenderUtils.drawBorder(ctx, x + pad, wy, x + w - 10, wy + cardH - 4, 0xFF2E3648, 1);
-                ctx.drawString(tr, trimToWidth(tr, wall.label(), innerW - 10), x + pad + 4, wy + 4, 0xFFE2E8F0, false);
+                int cardRight = x + w - 10;
+                ctx.fill(x + pad, wy, cardRight, wy + cardH - 4, 0xFF202532);
+                MapStudioRenderUtils.drawBorder(ctx, x + pad, wy, cardRight, wy + cardH - 4, 0xFF2E3648, 1);
+                boolean hasPos = wall.positions() != null && !wall.positions().isEmpty();
+                int labelMaxW = innerW - 10 - (hasPos ? coordsTagW + 6 : 0);
+                ctx.drawString(tr, trimToWidth(tr, wall.label(), Math.max(24, labelMaxW)), x + pad + 4, wy + 4,
+                        0xFFE2E8F0, false);
+                if (hasPos) {
+                    int cx = cardRight - coordsTagW - 4;
+                    int cy = wy + 4;
+                    boolean hov = mouseY >= curY && mouseY < bottom
+                            && mouseX >= cx - 1 && mouseX < cx + coordsTagW + 1
+                            && mouseY >= cy - 1 && mouseY < cy + 10;
+                    ctx.drawString(tr, coordsTag, cx, cy, hov ? 0xFFFDE047 : 0xFFFACC15, false);
+                    if (hov) {
+                        net.minecraft.core.BlockPos p = wall.positions().getFirst();
+                        hoveredCoordTooltip = String.format("Coords: %d, %d, %d (%s)",
+                                p.getX(), p.getY(), p.getZ(), wall.facing().name());
+                    }
+                }
                 drawSmallBtn(ctx, tr, x + pad + 4, wy + 18, 86, 14, "Import to Grid", false, mouseX, mouseY,
                         () -> host.onImportWallToCanvas(wall, false),
                         "Import this wall's tiles and rotations into the NxM canvas");

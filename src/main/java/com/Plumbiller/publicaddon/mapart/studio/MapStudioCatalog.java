@@ -405,7 +405,7 @@ public final class MapStudioCatalog {
                 }
                 String title = firstName != null ? firstName : ("Wall " + facing.name());
                 walls.add(new WallInfo(
-                        String.format("%s (%dx%d) @ %d,%d,%d", title, w, h, seed.getX(), seed.getY(), seed.getZ()),
+                        String.format("%s (%dx%d)", title, w, h),
                         facing, w, h, ordered, cells));
             }
         }

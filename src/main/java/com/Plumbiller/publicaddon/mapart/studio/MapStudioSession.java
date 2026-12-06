@@ -21,6 +21,8 @@ public final class MapStudioSession {
     public boolean browserOpen = true;
     public boolean inspectorOpen = true;
     public String selectedServerKey = null;
+    public MapStudioCatalog cachedCatalog = null;
+    public final MapStudioRenderUtils sharedRenderUtils = new MapStudioRenderUtils();
     public UUID activeBrushUuid = null;
     public UUID inspectedUuid = null;
     public int inspectedCol = -1;
@@ -83,6 +85,11 @@ public final class MapStudioSession {
 
     public static MapStudioSession get() {
         return INSTANCE;
+    }
+
+    public void invalidateCatalogCache() {
+        cachedCatalog = null;
+        sharedRenderUtils.resetTextures();
     }
 
     public static synchronized void markDeleted(UUID colorsId, UUID toggledLockId) {

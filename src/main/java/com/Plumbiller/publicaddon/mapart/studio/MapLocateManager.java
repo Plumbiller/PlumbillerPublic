@@ -11,9 +11,13 @@ import meteordevelopment.meteorclient.utils.player.ChatUtils;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.orbit.EventHandler;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -123,9 +127,12 @@ public final class MapLocateManager {
 
         if (nearestVisible == null) {
             BlockPos bp = matchingFrames.getFirst().blockPosition();
-            return new LocateResult(false, String.format(
-                    "Placed at %d, %d, %d, but you cannot see it from here.",
-                    bp.getX(), bp.getY(), bp.getZ()));
+            String coords = String.format("%d, %d, %d", bp.getX(), bp.getY(), bp.getZ());
+            MutableComponent chatMsg = Component.literal("Placed at ")
+                    .append(makeCoordsChip(coords))
+                    .append(Component.literal(", but you cannot see it from here."));
+            MultiVersionCompat.displayClientMessage(mc.player, chatMsg, false);
+            return new LocateResult(false, "Placed nearby, but you cannot see it from here. (Hover [Coords] in chat)");
         }
 
         MultiVersionCompat.setScreen(mc, null);
@@ -141,10 +148,20 @@ public final class MapLocateManager {
 
         BlockPos pos = nearestVisible.blockPosition();
         int dist = (int) Math.round(Math.sqrt(bestDistSq));
-        String msg = String.format("Located '%s' at %d, %d, %d (%dm away, %d visible frame(s)).",
-                label, pos.getX(), pos.getY(), pos.getZ(), dist, visibleFrames.size());
-        ChatUtils.info(msg);
+        String coords = String.format("%d, %d, %d", pos.getX(), pos.getY(), pos.getZ());
+        MutableComponent chatMsg = Component.literal(String.format("Located '%s' at ", label))
+                .append(makeCoordsChip(coords))
+                .append(Component.literal(String.format(" (%dm away, %d visible frame(s)).", dist, visibleFrames.size())));
+        MultiVersionCompat.displayClientMessage(mc.player, chatMsg, false);
+        String msg = String.format("Located '%s' (%dm away, %d visible frame(s)).",
+                label, dist, visibleFrames.size());
         return new LocateResult(true, msg);
+    }
+
+    private static MutableComponent makeCoordsChip(String coordsHoverText) {
+        MutableComponent chip = Component.literal("[Coords]").withStyle(ChatFormatting.YELLOW, ChatFormatting.UNDERLINE);
+        return chip.withStyle(style -> style
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal(coordsHoverText))));
     }
 
     private static boolean canPlayerSeeFrame(Minecraft mc, ItemFrame ife) {

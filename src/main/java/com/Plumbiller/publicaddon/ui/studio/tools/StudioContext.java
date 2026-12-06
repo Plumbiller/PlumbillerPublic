@@ -21,6 +21,8 @@ public interface StudioContext {
 
     void openCreateGroupModal();
 
+    void openCreateGroupFromGridModal();
+
     void createGroupOfUnhungCanvasMaps();
 
     void openSaveLayoutModal();
@@ -32,6 +34,20 @@ public interface StudioContext {
     boolean isPlacerArmed();
 
     void toggleWorldPlacer();
+
+    boolean isCanvasPlacerActive();
+
+    void toggleCanvasPlacer();
+
+    boolean isWorldUnhangActive();
+
+    void toggleWorldUnhang();
+
+    boolean isBreakCanvasActive();
+
+    void toggleBreakCanvas();
+
+    void checkMissingPieces();
 
     void showToast(String message);
 }
