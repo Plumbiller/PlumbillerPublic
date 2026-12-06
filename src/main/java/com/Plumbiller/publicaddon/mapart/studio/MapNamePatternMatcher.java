@@ -206,7 +206,7 @@ public final class MapNamePatternMatcher {
             return new ArrangeResult(w, h, grid, 0, total, 0, "Invalid pattern syntax");
         }
 
-        record ParsedEntry(StudioMapEntry entry, String name, Integer rawX, String tokX, Integer rawY, String tokY,
+        record ParsedEntry(StudioMapEntry entry, Integer rawX, String tokX, Integer rawY, String tokY,
                 Integer rawN, String tokN) {
         }
 
@@ -215,60 +215,58 @@ public final class MapNamePatternMatcher {
         int minY = Integer.MAX_VALUE;
         int minN = Integer.MAX_VALUE;
 
-        int slots = 0;
         for (StudioMapEntry entry : unique) {
-            // An entry stands for every map with these pixels, so it fills one cell per matching name.
-            List<Matcher> matches = new ArrayList<>();
+            Matcher matched = null;
             for (String candidate : entry.knownNames) {
                 if (candidate == null || candidate.isBlank())
                     continue;
                 Matcher cm = compiled.matcher(candidate.trim());
                 if (cm.matches()) {
-                    matches.add(cm);
+                    matched = cm;
+                    break;
                 }
             }
-            if (matches.isEmpty()) {
+            if (matched == null) {
                 Matcher cm = compiled.matcher(entry.getPrimaryName().trim());
                 if (cm.matches()) {
-                    matches.add(cm);
+                    matched = cm;
                 }
             }
-            slots += Math.max(1, matches.size());
-            for (Matcher matched : matches) {
-                Integer rx = null, ry = null, rn = null;
-                String tx = null, ty = null, tn = null;
-                boolean ok = true;
-                for (int g = 0; g < groupTokens.size(); ++g) {
-                    String tok = groupTokens.get(g);
-                    String valStr = matched.group(g + 1);
-                    Integer val = parseCoordToken(valStr);
-                    if (val == null) {
-                        ok = false;
-                        break;
-                    }
-                    if (tok.startsWith("X")) {
-                        rx = val;
-                        tx = tok;
-                    } else if (tok.startsWith("Y")) {
-                        ry = val;
-                        ty = tok;
-                    } else if (tok.startsWith("N")) {
-                        rn = val;
-                        tn = tok;
-                    }
+            if (matched == null)
+                continue;
+
+            Integer rx = null, ry = null, rn = null;
+            String tx = null, ty = null, tn = null;
+            boolean ok = true;
+            for (int g = 0; g < groupTokens.size(); ++g) {
+                String tok = groupTokens.get(g);
+                String valStr = matched.group(g + 1);
+                Integer val = parseCoordToken(valStr);
+                if (val == null) {
+                    ok = false;
+                    break;
                 }
-                if (!ok)
-                    continue;
-                if (rx != null)
-                    minX = Math.min(minX, rx);
-                if (ry != null)
-                    minY = Math.min(minY, ry);
-                if (rn != null)
-                    minN = Math.min(minN, rn);
-                parsed.add(new ParsedEntry(entry, matched.group(0), rx, tx, ry, ty, rn, tn));
+                if (tok.startsWith("X")) {
+                    rx = val;
+                    tx = tok;
+                } else if (tok.startsWith("Y")) {
+                    ry = val;
+                    ty = tok;
+                } else if (tok.startsWith("N")) {
+                    rn = val;
+                    tn = tok;
+                }
             }
+            if (!ok)
+                continue;
+            if (rx != null)
+                minX = Math.min(minX, rx);
+            if (ry != null)
+                minY = Math.min(minY, ry);
+            if (rn != null)
+                minN = Math.min(minN, rn);
+            parsed.add(new ParsedEntry(entry, rx, tx, ry, ty, rn, tn));
         }
-        total = Math.max(total, slots);
 
         int placed = 0;
         int baseX = (minX == Integer.MAX_VALUE) ? 0 : minX;
@@ -305,7 +303,7 @@ public final class MapNamePatternMatcher {
                 }
             }
             if (col >= 0 && col < w && row >= 0 && row < h && grid[row][col] == null) {
-                grid[row][col] = new GridCell(pe.entry().colorsId, 0, pe.name(),
+                grid[row][col] = new GridCell(pe.entry().colorsId, 0, pe.entry().getPrimaryName(),
                         pe.entry().getPrimaryMapId());
                 placed++;
             }
@@ -408,20 +406,9 @@ public final class MapNamePatternMatcher {
     }
 
     private static List<String> collectNames(List<StudioMapEntry> entries) {
-        // Maps with identical pixels share one entry that carries every name it was seen under
-        // (e.g. the plain background tiles of a large mapart), so collect all of them.
         List<String> out = new ArrayList<>(entries.size());
         for (StudioMapEntry e : entries) {
-            boolean any = false;
-            for (String n : e.knownNames) {
-                if (n != null && !n.isBlank()) {
-                    out.add(n.trim());
-                    any = true;
-                }
-            }
-            if (!any) {
-                out.add(e.getPrimaryName().trim());
-            }
+            out.add(e.getPrimaryName().trim());
         }
         return out;
     }
