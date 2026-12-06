@@ -39,7 +39,9 @@ public abstract class MapInSlotMixin {
         MapItemSavedData state = mapId == null ? null : MapItem.getSavedData(mapId, mc.level);
         if (state == null)
             return;
-        Identifier texture = mc.getMapTextureManager().prepareMapTexture(mapId, state);
+        Identifier texture = com.Plumbiller.publicaddon.mapart.OwnMapTextures.get(mc, state);
+        if (texture == null)
+            return;
         new CompatGraphics((GuiGraphicsExtractor) (Object) this).drawTexture(texture, x, y, 16, 16);
     }
 }

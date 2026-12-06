@@ -12,10 +12,8 @@ import com.google.gson.GsonBuilder;
 import com.Plumbiller.publicaddon.compat.CompatGraphics;
 import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.material.MapColor;
-import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -33,45 +31,61 @@ import java.util.UUID;
 public final class MapStudioRenderUtils {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    private record TextureKey(UUID colorsId, int rotSteps, boolean locked) {
+    private record TextureKey(UUID colorsId, int rotSteps, boolean locked, boolean blur) {
     }
 
-    private record SyntheticTextureEntry(MapId mapId, MapItemSavedData state) {
-    }
-
-    private final Map<TextureKey, SyntheticTextureEntry> syntheticTextures = new HashMap<>();
-    private int nextSyntheticId = -10000;
+    // The Studio keeps its own 128x128 texture per map image instead of going through MapTextureManager.
+    // With ImmediatelyFast's map atlas (map_atlas_generation) on, MapTextureManager returns the id of a shared
+    // atlas texture; drawing that id with full UVs shows every loaded map (item frames included) as a mosaic.
+    private final Map<TextureKey, Identifier> ownTextures = new HashMap<>();
+    private static int nextOwnTextureId = 0;
 
     public void resetTextures() {
-        syntheticTextures.clear();
-        nextSyntheticId = -10000;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.getTextureManager() != null) {
+            for (Identifier id : ownTextures.values()) {
+                try {
+                    mc.getTextureManager().release(id);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        ownTextures.clear();
     }
 
     public Identifier getTextureId(Minecraft mc, StudioMapEntry entry, int rotSteps) {
-        if (mc == null || entry == null || entry.state == null || entry.state.colors == null)
+        if (mc == null || entry == null || entry.state == null || entry.state.colors == null
+                || entry.state.colors.length != 128 * 128 || mc.getTextureManager() == null)
             return null;
         int rot = Math.floorMod(rotSteps, 4);
-        if (rot == 0 && entry.hasLiveState && entry.getPrimaryMapId() != null && mc.level != null) {
-            MapId realId = new MapId(entry.getPrimaryMapId());
-            MapItemSavedData worldState = mc.level.getMapData(realId);
-            if (worldState == entry.state) {
-                return mc.getMapTextureManager().prepareMapTexture(realId, worldState);
+        TextureKey key = new TextureKey(entry.colorsId, rot, entry.isLocked(), com.Plumbiller.publicaddon.modules.MapartHelper.isBlurNsfwActive());
+        Identifier cached = ownTextures.get(key);
+        if (cached != null)
+            return cached;
+        byte[] base = entry.state.colors;
+        try {
+            if (com.Plumbiller.publicaddon.modules.MapartHelper.isBlurNsfwActive()
+                    && com.Plumbiller.publicaddon.mapart.MapTagManager.isNsfw(entry.state)) {
+                MapItemSavedData blurred = com.Plumbiller.publicaddon.mapart.MapTagManager.getBlurredMapState(entry.state);
+                if (blurred != null && blurred.colors != null && blurred.colors.length == 128 * 128)
+                    base = blurred.colors;
+            }
+        } catch (Exception ignored) {
+        }
+        byte[] colors = rot == 0 ? base : rotatedCopy(base, rot);
+        com.mojang.blaze3d.platform.NativeImage img = new com.mojang.blaze3d.platform.NativeImage(128, 128, false);
+        for (int y = 0; y < 128; ++y) {
+            int rowOff = y * 128;
+            for (int x = 0; x < 128; ++x) {
+                img.setPixel(x, y, MapColor.getColorFromPackedId(colors[rowOff + x] & 0xFF));
             }
         }
-        TextureKey key = new TextureKey(entry.colorsId, rot, entry.isLocked());
-        SyntheticTextureEntry cached = syntheticTextures.get(key);
-        if (cached == null) {
-            MapItemSavedData src = entry.state;
-            byte[] colors = rot == 0 ? src.colors : rotatedCopy(src.colors, rot);
-            MapItemSavedData copy = MapItemSavedData.createForClient(src.scale, src.locked,
-                    src.dimension != null ? src.dimension
-                            : net.minecraft.resources.ResourceKey.create(Registries.DIMENSION,
-                                    Identifier.withDefaultNamespace("overworld")));
-            copy.colors = colors;
-            cached = new SyntheticTextureEntry(new MapId(nextSyntheticId--), copy);
-            syntheticTextures.put(key, cached);
-        }
-        return mc.getMapTextureManager().prepareMapTexture(cached.mapId(), cached.state());
+        Identifier texId = Identifier.fromNamespaceAndPath("publicaddon", "studio_map/" + (nextOwnTextureId++));
+        net.minecraft.client.renderer.texture.DynamicTexture dyn =
+                new net.minecraft.client.renderer.texture.DynamicTexture(texId::toString, img);
+        mc.getTextureManager().register(texId, dyn);
+        ownTextures.put(key, texId);
+        return texId;
     }
 
     public static void drawMapEntry(Minecraft mc, MapStudioRenderUtils texCache, CompatGraphics context,

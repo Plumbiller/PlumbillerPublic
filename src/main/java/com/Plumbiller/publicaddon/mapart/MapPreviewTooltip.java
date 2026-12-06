@@ -59,7 +59,7 @@ public final class MapPreviewTooltip implements MeteorTooltipData {
         if (state == null)
             return;
 
-        Identifier textureId = mc.getMapTextureManager().prepareMapTexture(mapId, state);
+        Identifier textureId = OwnMapTextures.get(mc, state);
         if (textureId != null) {
             MultiVersionCompat.drawTexture(context, textureId, x + offset, y + offset, mapSize, mapSize, false);
         }
