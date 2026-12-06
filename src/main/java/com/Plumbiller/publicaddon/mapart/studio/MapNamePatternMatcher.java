@@ -5,10 +5,12 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GridCell;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -206,7 +208,7 @@ public final class MapNamePatternMatcher {
             return new ArrangeResult(w, h, grid, 0, total, 0, "Invalid pattern syntax");
         }
 
-        record ParsedEntry(StudioMapEntry entry, Integer rawX, String tokX, Integer rawY, String tokY,
+        record ParsedEntry(StudioMapEntry entry, String name, Integer rawX, String tokX, Integer rawY, String tokY,
                 Integer rawN, String tokN) {
         }
 
@@ -215,58 +217,60 @@ public final class MapNamePatternMatcher {
         int minY = Integer.MAX_VALUE;
         int minN = Integer.MAX_VALUE;
 
+        int slots = 0;
         for (StudioMapEntry entry : unique) {
-            Matcher matched = null;
+            // An entry stands for every map with these pixels, so it fills one cell per matching name.
+            List<Matcher> matches = new ArrayList<>();
             for (String candidate : entry.knownNames) {
                 if (candidate == null || candidate.isBlank())
                     continue;
                 Matcher cm = compiled.matcher(candidate.trim());
                 if (cm.matches()) {
-                    matched = cm;
-                    break;
+                    matches.add(cm);
                 }
             }
-            if (matched == null) {
+            if (matches.isEmpty()) {
                 Matcher cm = compiled.matcher(entry.getPrimaryName().trim());
                 if (cm.matches()) {
-                    matched = cm;
+                    matches.add(cm);
                 }
             }
-            if (matched == null)
-                continue;
-
-            Integer rx = null, ry = null, rn = null;
-            String tx = null, ty = null, tn = null;
-            boolean ok = true;
-            for (int g = 0; g < groupTokens.size(); ++g) {
-                String tok = groupTokens.get(g);
-                String valStr = matched.group(g + 1);
-                Integer val = parseCoordToken(valStr);
-                if (val == null) {
-                    ok = false;
-                    break;
+            slots += Math.max(1, matches.size());
+            for (Matcher matched : matches) {
+                Integer rx = null, ry = null, rn = null;
+                String tx = null, ty = null, tn = null;
+                boolean ok = true;
+                for (int g = 0; g < groupTokens.size(); ++g) {
+                    String tok = groupTokens.get(g);
+                    String valStr = matched.group(g + 1);
+                    Integer val = parseCoordToken(valStr);
+                    if (val == null) {
+                        ok = false;
+                        break;
+                    }
+                    if (tok.startsWith("X")) {
+                        rx = val;
+                        tx = tok;
+                    } else if (tok.startsWith("Y")) {
+                        ry = val;
+                        ty = tok;
+                    } else if (tok.startsWith("N")) {
+                        rn = val;
+                        tn = tok;
+                    }
                 }
-                if (tok.startsWith("X")) {
-                    rx = val;
-                    tx = tok;
-                } else if (tok.startsWith("Y")) {
-                    ry = val;
-                    ty = tok;
-                } else if (tok.startsWith("N")) {
-                    rn = val;
-                    tn = tok;
-                }
+                if (!ok)
+                    continue;
+                if (rx != null)
+                    minX = Math.min(minX, rx);
+                if (ry != null)
+                    minY = Math.min(minY, ry);
+                if (rn != null)
+                    minN = Math.min(minN, rn);
+                parsed.add(new ParsedEntry(entry, matched.group(0), rx, tx, ry, ty, rn, tn));
             }
-            if (!ok)
-                continue;
-            if (rx != null)
-                minX = Math.min(minX, rx);
-            if (ry != null)
-                minY = Math.min(minY, ry);
-            if (rn != null)
-                minN = Math.min(minN, rn);
-            parsed.add(new ParsedEntry(entry, rx, tx, ry, ty, rn, tn));
         }
+        total = Math.max(total, slots);
 
         int placed = 0;
         int baseX = (minX == Integer.MAX_VALUE) ? 0 : minX;
@@ -303,7 +307,7 @@ public final class MapNamePatternMatcher {
                 }
             }
             if (col >= 0 && col < w && row >= 0 && row < h && grid[row][col] == null) {
-                grid[row][col] = new GridCell(pe.entry().colorsId, 0, pe.entry().getPrimaryName(),
+                grid[row][col] = new GridCell(pe.entry().colorsId, 0, pe.name(),
                         pe.entry().getPrimaryMapId());
                 placed++;
             }
@@ -405,10 +409,52 @@ public final class MapNamePatternMatcher {
         return new ArrayList<>(map.values());
     }
 
+    private static final Pattern COORD_TOKEN = Pattern.compile("(?<![A-Za-z])[A-Za-z]?\\d+[A-Za-z]?(?![A-Za-z])");
+
+    /** A name with its coordinate tokens (12, A3, 4b) replaced, so all tiles of one art share it. */
+    private static String nameStem(String name) {
+        return COORD_TOKEN.matcher(name).replaceAll("#");
+    }
+
     private static List<String> collectNames(List<StudioMapEntry> entries) {
+        // Maps with identical pixels share one entry that carries every name it was seen under. For the plain
+        // background tiles of a large mapart those are several positions of the same art, but a common tile
+        // (e.g. all black) can also carry names from other arts. Use every name that shares the dominant name
+        // stem of the selection, so repeated tiles count for each position and foreign names are ignored.
+        Map<String, Integer> stemVotes = new HashMap<>();
+        for (StudioMapEntry e : entries) {
+            Set<String> stems = new HashSet<>();
+            for (String n : e.knownNames) {
+                if (n != null && !n.isBlank())
+                    stems.add(nameStem(n.trim()));
+            }
+            for (String st : stems)
+                stemVotes.merge(st, 1, Integer::sum);
+        }
+        String dominant = null;
+        int best = 0;
+        for (Map.Entry<String, Integer> v : stemVotes.entrySet()) {
+            if (v.getValue() > best) {
+                best = v.getValue();
+                dominant = v.getKey();
+            }
+        }
+        boolean useStem = dominant != null && best >= Math.max(2, (int) Math.ceil(entries.size() * 0.6));
+
         List<String> out = new ArrayList<>(entries.size());
         for (StudioMapEntry e : entries) {
-            out.add(e.getPrimaryName().trim());
+            boolean any = false;
+            if (useStem) {
+                for (String n : e.knownNames) {
+                    if (n != null && !n.isBlank() && dominant.equals(nameStem(n.trim()))) {
+                        out.add(n.trim());
+                        any = true;
+                    }
+                }
+            }
+            if (!any) {
+                out.add(e.getPrimaryName().trim());
+            }
         }
         return out;
     }
