@@ -2486,7 +2486,7 @@ public final class MapPlacementManager {
     private boolean isCanvasSpotBlocked(Level world, BlockPos framePos, Direction facing) {
         BlockPos supportBp = framePos.relative(facing.getOpposite());
         BlockState supportBs = world.getBlockState(supportBp);
-        if (supportBs.isAir() || !supportBs.isSolid())
+        if (supportBs.isAir() || !supportBs.isFaceSturdy(world, supportBp, facing))
             return true;
         BlockState frameBs = world.getBlockState(framePos);
         return frameBs.isCollisionShapeFullBlock(world, framePos) || frameBs.isRedstoneConductor(world, framePos);

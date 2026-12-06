@@ -5,10 +5,12 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GridCell;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -20,13 +22,159 @@ public final class MapNamePatternMatcher {
     public record DetectedPattern(String pattern, String description) {
     }
 
-    private static final Pattern TWO_NUM_SEP = Pattern.compile("^(\\d+)([^\\p{Alnum}]+)(\\d+)$");
-    private static final Pattern LETTER_NUM = Pattern.compile("^([A-Za-z])([^\\p{Alnum}]*)(\\d+)$");
-    private static final Pattern NUM_LETTER = Pattern.compile("^(\\d+)([^\\p{Alnum}]*)([A-Za-z])$");
-    private static final Pattern SINGLE_NUM = Pattern.compile("^(\\d+)$");
+    // Matches: <prefix><num1><non-alnum sep><num2><suffix> (greedy prefix so we grab the last 2 numbers)
+    private static final Pattern FULL_TWO_NUM = Pattern.compile("^(.*?)(\\d+)([^\\p{Alnum}]+)(\\d+)([^\\d]*)$");
+    // Matches: <prefix><letter><optional sep><num><suffix> (e.g. art_A1, art_B-2)
+    private static final Pattern FULL_LETTER_NUM = Pattern.compile("^(.*?[^\\p{Alnum}]|)([A-Za-z])([^\\p{Alnum}]*)(\\d+)([^\\d]*)$");
+    // Matches: <prefix><num><optional sep><letter><suffix> (e.g. art_1A, art_2-B)
+    private static final Pattern FULL_NUM_LETTER = Pattern.compile("^(.*?)(\\d+)([^\\p{Alnum}]*)([A-Za-z])([^\\p{Alnum}].*|)$");
+    // Matches: <prefix><single num><suffix>
+    private static final Pattern FULL_SINGLE_NUM = Pattern.compile("^(.*?)(\\d+)([^\\d]*)$");
     private static final Pattern TOKEN_FINDER = Pattern.compile("\\{([^}]+)\\}|\\*");
 
     private MapNamePatternMatcher() {
+    }
+
+    private static final class Template2DStats {
+        final String displayPrefix;
+        final String sep;
+        final String displaySuffix;
+        final Set<UUID> coveredEntries = new HashSet<>();
+        int totalMatches = 0;
+        int minA = Integer.MAX_VALUE, maxA = Integer.MIN_VALUE;
+        int minB = Integer.MAX_VALUE, maxB = Integer.MIN_VALUE;
+
+        Template2DStats(String displayPrefix, String sep, String displaySuffix) {
+            this.displayPrefix = displayPrefix;
+            this.sep = sep;
+            this.displaySuffix = displaySuffix;
+        }
+
+        void add(UUID entryId, int a, int b) {
+            coveredEntries.add(entryId);
+            totalMatches++;
+            minA = Math.min(minA, a);
+            maxA = Math.max(maxA, a);
+            minB = Math.min(minB, b);
+            maxB = Math.max(maxB, b);
+        }
+
+        int spanA() { return maxA >= minA ? (maxA - minA + 1) : 0; }
+        int spanB() { return maxB >= minB ? (maxB - minB + 1) : 0; }
+    }
+
+    private static final class Template1DStats {
+        final String displayPrefix;
+        final String displaySuffix;
+        final Set<UUID> coveredEntries = new HashSet<>();
+        int totalMatches = 0;
+        int minN = Integer.MAX_VALUE, maxN = Integer.MIN_VALUE;
+
+        Template1DStats(String displayPrefix, String displaySuffix) {
+            this.displayPrefix = displayPrefix;
+            this.displaySuffix = displaySuffix;
+        }
+
+        void add(UUID entryId, int n) {
+            coveredEntries.add(entryId);
+            totalMatches++;
+            minN = Math.min(minN, n);
+            maxN = Math.max(maxN, n);
+        }
+    }
+
+    private static Template2DStats findBest2DTemplate(List<StudioMapEntry> unique) {
+        Map<String, Template2DStats> stats = new LinkedHashMap<>();
+        for (StudioMapEntry e : unique) {
+            Set<String> namesToScan = collectEntryNames(e);
+            for (String name : namesToScan) {
+                Matcher m = FULL_TWO_NUM.matcher(name);
+                if (m.matches()) {
+                    Integer a = parseCoordToken(m.group(2));
+                    Integer b = parseCoordToken(m.group(4));
+                    if (a != null && b != null) {
+                        String p = m.group(1);
+                        String sep = m.group(3);
+                        String s = m.group(5);
+                        String key = p.toLowerCase(Locale.ROOT) + "\u0000" + sep + "\u0000" + s.toLowerCase(Locale.ROOT);
+                        stats.computeIfAbsent(key, k -> new Template2DStats(p, sep, s)).add(e.colorsId, a, b);
+                        continue;
+                    }
+                }
+                Matcher ml = FULL_LETTER_NUM.matcher(name);
+                if (ml.matches()) {
+                    Integer a = parseCoordToken(ml.group(2));
+                    Integer b = parseCoordToken(ml.group(4));
+                    if (a != null && b != null) {
+                        String p = ml.group(1);
+                        String sep = ml.group(3);
+                        String s = ml.group(5);
+                        String key = "LN\u0000" + p.toLowerCase(Locale.ROOT) + "\u0000" + sep + "\u0000" + s.toLowerCase(Locale.ROOT);
+                        stats.computeIfAbsent(key, k -> new Template2DStats(p, sep, s)).add(e.colorsId, a, b);
+                        continue;
+                    }
+                }
+                Matcher mn = FULL_NUM_LETTER.matcher(name);
+                if (mn.matches()) {
+                    Integer a = parseCoordToken(mn.group(2));
+                    Integer b = parseCoordToken(mn.group(4));
+                    if (a != null && b != null) {
+                        String p = mn.group(1);
+                        String sep = mn.group(3);
+                        String s = mn.group(5);
+                        String key = "NL\u0000" + p.toLowerCase(Locale.ROOT) + "\u0000" + sep + "\u0000" + s.toLowerCase(Locale.ROOT);
+                        stats.computeIfAbsent(key, k -> new Template2DStats(p, sep, s)).add(e.colorsId, a, b);
+                    }
+                }
+            }
+        }
+
+        Template2DStats best = null;
+        for (Template2DStats cand : stats.values()) {
+            if (cand.coveredEntries.size() < 2)
+                continue;
+            if (cand.spanA() < 1 || cand.spanB() < 1 || cand.spanA() > 512 || cand.spanB() > 512)
+                continue;
+            if (best == null
+                    || cand.coveredEntries.size() > best.coveredEntries.size()
+                    || (cand.coveredEntries.size() == best.coveredEntries.size()
+                            && cand.totalMatches > best.totalMatches)) {
+                best = cand;
+            }
+        }
+        return best;
+    }
+
+    private static Template1DStats findBest1DTemplate(List<StudioMapEntry> unique) {
+        Map<String, Template1DStats> stats = new LinkedHashMap<>();
+        for (StudioMapEntry e : unique) {
+            Set<String> namesToScan = collectEntryNames(e);
+            for (String name : namesToScan) {
+                Matcher m = FULL_SINGLE_NUM.matcher(name);
+                if (m.matches()) {
+                    Integer val = parseCoordToken(m.group(2));
+                    if (val != null) {
+                        String p = m.group(1);
+                        String s = m.group(3);
+                        String key = p.toLowerCase(Locale.ROOT) + "\u0000" + s.toLowerCase(Locale.ROOT);
+                        stats.computeIfAbsent(key, k -> new Template1DStats(p, s)).add(e.colorsId, val);
+                    }
+                }
+            }
+        }
+
+        Template1DStats best = null;
+        for (Template1DStats cand : stats.values()) {
+            if (cand.coveredEntries.isEmpty())
+                continue;
+            if (best == null
+                    || cand.coveredEntries.size() > best.coveredEntries.size()
+                    || (cand.coveredEntries.size() == best.coveredEntries.size()
+                            && cand.totalMatches > best.totalMatches)) {
+                best = cand;
+            }
+        }
+        return best;
     }
 
     public static DimEstimate estimateDimensions(List<StudioMapEntry> entries) {
@@ -39,16 +187,11 @@ public final class MapNamePatternMatcher {
             return new DimEstimate(1, 1, "Single mapart (1x1)");
         }
 
-        List<String> names = collectNames(unique);
-        String[] affixes = commonAffixes(names);
-        String prefix = affixes[0];
-        String suffix = affixes[1];
-
-        TwoDimScan scan = scanTwoDim(names, prefix, suffix);
-        if (scan != null && scan.matched >= Math.max(2, (int) Math.ceil(n * 0.65))
-                && scan.spanA >= 1 && scan.spanB >= 1 && scan.spanA <= 512 && scan.spanB <= 512) {
-            return new DimEstimate(scan.spanA, scan.spanB,
-                    String.format("Detected %dx%d from map names (%d/%d matched)", scan.spanA, scan.spanB, scan.matched, n));
+        Template2DStats best2D = findBest2DTemplate(unique);
+        if (best2D != null && best2D.coveredEntries.size() >= Math.max(2, (int) Math.ceil(n * 0.5))) {
+            return new DimEstimate(best2D.spanA(), best2D.spanB(),
+                    String.format("Detected %dx%d from map names (%d/%d entries)",
+                            best2D.spanA(), best2D.spanB(), best2D.coveredEntries.size(), n));
         }
 
         int bestW = n;
@@ -84,31 +227,27 @@ public final class MapNamePatternMatcher {
         }
         List<StudioMapEntry> unique = deduplicate(entries);
         int n = unique.size();
-        List<String> names = collectNames(unique);
-        String[] affixes = commonAffixes(names);
-        String prefix = escapePatternLiteral(affixes[0]);
-        String suffix = escapePatternLiteral(affixes[1]);
 
-        TwoDimScan scan = scanTwoDim(names, affixes[0], affixes[1]);
-        if (scan != null && scan.matched >= Math.max(2, (int) Math.ceil(n * 0.6))) {
-            String sep = escapePatternLiteral(scan.sep);
-            boolean swapXY = (scan.spanA == height && scan.spanB == width && width != height);
+        Template2DStats best2D = findBest2DTemplate(unique);
+        if (best2D != null && best2D.coveredEntries.size() >= Math.max(2, (int) Math.ceil(n * 0.5))) {
+            String prefix = escapePatternLiteral(best2D.displayPrefix);
+            String sep = escapePatternLiteral(best2D.sep);
+            String suffix = escapePatternLiteral(best2D.displaySuffix);
+            boolean swapXY = (best2D.spanA() == height && best2D.spanB() == width && width != height);
             String pat = swapXY
                     ? (prefix + "{Y}" + sep + "{X}" + suffix)
                     : (prefix + "{X}" + sep + "{Y}" + suffix);
-            return new DetectedPattern(pat, String.format("Detected 2D name coordinates (%d/%d)", scan.matched, n));
+            return new DetectedPattern(pat,
+                    String.format("Detected 2D pattern (%d/%d entries)", best2D.coveredEntries.size(), n));
         }
 
-        int singleMatches = 0;
-        for (String name : names) {
-            String mid = middlePart(name, affixes[0], affixes[1]);
-            if (SINGLE_NUM.matcher(mid).matches()) {
-                singleMatches++;
-            }
-        }
-        if (singleMatches >= Math.max(1, (int) Math.ceil(n * 0.6))) {
+        Template1DStats best1D = findBest1DTemplate(unique);
+        if (best1D != null && best1D.coveredEntries.size() >= Math.max(1, (int) Math.ceil(n * 0.5))) {
+            String prefix = escapePatternLiteral(best1D.displayPrefix);
+            String suffix = escapePatternLiteral(best1D.displaySuffix);
             String pat = prefix + "{N}" + suffix;
-            return new DetectedPattern(pat, String.format("Detected 1D numbering (%d/%d)", singleMatches, n));
+            return new DetectedPattern(pat,
+                    String.format("Detected 1D numbering (%d/%d entries)", best1D.coveredEntries.size(), n));
         }
 
         return new DetectedPattern("*{N}*", "Fallback wildcard numbering (edit pattern if needed)");
@@ -157,31 +296,44 @@ public final class MapNamePatternMatcher {
             return new ArrangeResult(w, h, grid, 0, 0, 0, "No maps selected");
         }
         List<StudioMapEntry> unique = deduplicate(entries);
-        int total = unique.size();
+        int totalEntries = unique.size();
         if (rawPattern == null || rawPattern.isBlank()) {
-            return new ArrangeResult(w, h, grid, 0, total, 0, "Enter a pattern like name_{X}_{Y} or name_{N}");
+            return new ArrangeResult(w, h, grid, 0, totalEntries, 0, "Enter a pattern like name_{X}_{Y} or name_{N}");
         }
 
+        boolean hasWildcard = rawPattern.contains("*");
         List<String> groupTokens = new ArrayList<>();
         StringBuilder regex = new StringBuilder("^");
         Matcher m = TOKEN_FINDER.matcher(rawPattern);
         int lastEnd = 0;
+        boolean firstWildcardCaptured = false;
+        int leadingWildcardGroup = -1;
+        int nextGroupIndex = 1;
+
         while (m.find()) {
             if (m.start() > lastEnd) {
                 regex.append(Pattern.quote(rawPattern.substring(lastEnd, m.start())));
             }
             String full = m.group(0);
             if ("*".equals(full)) {
-                regex.append(".*?");
+                if (!firstWildcardCaptured && groupTokens.isEmpty()) {
+                    firstWildcardCaptured = true;
+                    leadingWildcardGroup = nextGroupIndex++;
+                    regex.append("(.*?)");
+                } else {
+                    regex.append(".*?");
+                }
             } else {
                 String tok = m.group(1).trim().toUpperCase(Locale.ROOT);
                 switch (tok) {
                     case "X", "X0", "X1", "Y", "Y0", "Y1" -> {
                         groupTokens.add(tok);
+                        nextGroupIndex++;
                         regex.append("(-?\\d+|[A-Za-z])");
                     }
                     case "N", "N0", "N1", "N_COL", "N0_COL", "N1_COL" -> {
                         groupTokens.add(tok);
+                        nextGroupIndex++;
                         regex.append("(-?\\d+)");
                     }
                     default -> regex.append(Pattern.quote(full));
@@ -195,7 +347,7 @@ public final class MapNamePatternMatcher {
         regex.append("$");
 
         if (groupTokens.isEmpty()) {
-            return new ArrangeResult(w, h, grid, 0, total, 0,
+            return new ArrangeResult(w, h, grid, 0, totalEntries, 0,
                     "Add {X}/{Y} or {N} tokens to the pattern");
         }
 
@@ -203,44 +355,32 @@ public final class MapNamePatternMatcher {
         try {
             compiled = Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE);
         } catch (Exception e) {
-            return new ArrangeResult(w, h, grid, 0, total, 0, "Invalid pattern syntax");
+            return new ArrangeResult(w, h, grid, 0, totalEntries, 0, "Invalid pattern syntax");
         }
 
-        record ParsedEntry(StudioMapEntry entry, String name, Integer rawX, String tokX, Integer rawY, String tokY,
+        record ParsedMatch(StudioMapEntry entry, String name, String leadPrefix,
+                Integer rawX, String tokX, Integer rawY, String tokY,
                 Integer rawN, String tokN) {
         }
 
-        List<ParsedEntry> parsed = new ArrayList<>(total);
-        int minX = Integer.MAX_VALUE;
-        int minY = Integer.MAX_VALUE;
-        int minN = Integer.MAX_VALUE;
+        List<ParsedMatch> uniqueMatches = new ArrayList<>();
+        List<ParsedMatch> sharedMatches = new ArrayList<>();
+        Map<String, Integer> leadPrefixVotes = new HashMap<>();
 
-        int slots = 0;
         for (StudioMapEntry entry : unique) {
-            // An entry stands for every map with these pixels, so it fills one cell per matching name.
-            List<Matcher> matches = new ArrayList<>();
-            for (String candidate : entry.knownNames) {
-                if (candidate == null || candidate.isBlank())
+            List<ParsedMatch> entryMatches = new ArrayList<>();
+            for (String candidate : collectEntryNames(entry)) {
+                Matcher cm = compiled.matcher(candidate);
+                if (!cm.matches())
                     continue;
-                Matcher cm = compiled.matcher(candidate.trim());
-                if (cm.matches()) {
-                    matches.add(cm);
-                }
-            }
-            if (matches.isEmpty()) {
-                Matcher cm = compiled.matcher(entry.getPrimaryName().trim());
-                if (cm.matches()) {
-                    matches.add(cm);
-                }
-            }
-            slots += Math.max(1, matches.size());
-            for (Matcher matched : matches) {
+                String lead = leadingWildcardGroup > 0 ? cm.group(leadingWildcardGroup).toLowerCase(Locale.ROOT) : "";
                 Integer rx = null, ry = null, rn = null;
                 String tx = null, ty = null, tn = null;
                 boolean ok = true;
+                int gOffset = (leadingWildcardGroup > 0) ? 2 : 1;
                 for (int g = 0; g < groupTokens.size(); ++g) {
                     String tok = groupTokens.get(g);
-                    String valStr = matched.group(g + 1);
+                    String valStr = cm.group(g + gOffset);
                     Integer val = parseCoordToken(valStr);
                     if (val == null) {
                         ok = false;
@@ -257,131 +397,144 @@ public final class MapNamePatternMatcher {
                         tn = tok;
                     }
                 }
-                if (!ok)
-                    continue;
-                if (rx != null)
-                    minX = Math.min(minX, rx);
-                if (ry != null)
-                    minY = Math.min(minY, ry);
-                if (rn != null)
-                    minN = Math.min(minN, rn);
-                parsed.add(new ParsedEntry(entry, matched.group(0), rx, tx, ry, ty, rn, tn));
+                if (ok) {
+                    entryMatches.add(new ParsedMatch(entry, cm.group(0), lead, rx, tx, ry, ty, rn, tn));
+                }
+            }
+            if (entryMatches.size() == 1) {
+                ParsedMatch pm = entryMatches.getFirst();
+                uniqueMatches.add(pm);
+                if (leadingWildcardGroup > 0) {
+                    leadPrefixVotes.merge(pm.leadPrefix(), 1, Integer::sum);
+                }
+            } else if (entryMatches.size() > 1) {
+                sharedMatches.addAll(entryMatches);
             }
         }
-        total = Math.max(total, slots);
 
-        int placed = 0;
+        // If a leading wildcard was used, prefer the dominant prefix learned from unique artwork tiles
+        // so shared tiles (e.g. solid black corners used in multiple maparts) don't bring in other maparts' aliases.
+        String dominantLeadPrefix = null;
+        if (hasWildcard && leadingWildcardGroup > 0 && !leadPrefixVotes.isEmpty()) {
+            int bestVotes = 0;
+            for (var e : leadPrefixVotes.entrySet()) {
+                if (e.getValue() > bestVotes) {
+                    bestVotes = e.getValue();
+                    dominantLeadPrefix = e.getKey();
+                }
+            }
+        }
+
+        List<ParsedMatch> filteredShared = new ArrayList<>();
+        if (dominantLeadPrefix != null) {
+            for (ParsedMatch pm : sharedMatches) {
+                if (dominantLeadPrefix.equals(pm.leadPrefix())) {
+                    filteredShared.add(pm);
+                }
+            }
+            if (filteredShared.isEmpty()) {
+                filteredShared.addAll(sharedMatches);
+            }
+        } else {
+            filteredShared.addAll(sharedMatches);
+        }
+
+        // Compute min coordinate bases from unique + filtered shared matches
+        int minX = Integer.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int minN = Integer.MAX_VALUE;
+        for (ParsedMatch pm : uniqueMatches) {
+            if (pm.rawX() != null) minX = Math.min(minX, pm.rawX());
+            if (pm.rawY() != null) minY = Math.min(minY, pm.rawY());
+            if (pm.rawN() != null) minN = Math.min(minN, pm.rawN());
+        }
+        for (ParsedMatch pm : filteredShared) {
+            if (pm.rawX() != null) minX = Math.min(minX, pm.rawX());
+            if (pm.rawY() != null) minY = Math.min(minY, pm.rawY());
+            if (pm.rawN() != null) minN = Math.min(minN, pm.rawN());
+        }
+
         int baseX = (minX == Integer.MAX_VALUE) ? 0 : minX;
         int baseY = (minY == Integer.MAX_VALUE) ? 0 : minY;
         int baseN = (minN == Integer.MAX_VALUE) ? 0 : (minN == 0 ? 0 : (minN == 1 ? 1 : minN));
 
-        for (ParsedEntry pe : parsed) {
-            int col = -1;
-            int row = -1;
-            if (pe.rawN() != null && pe.tokN() != null) {
-                int b = pe.tokN().contains("0") ? 0 : (pe.tokN().contains("1") ? 1 : baseN);
-                int idx = pe.rawN() - b;
-                if (idx < 0)
-                    continue;
-                if (pe.tokN().endsWith("_COL")) {
-                    col = idx / h;
-                    row = idx % h;
-                } else {
-                    col = idx % w;
-                    row = idx / w;
-                }
-            } else {
-                if (pe.rawX() != null && pe.tokX() != null) {
-                    int bx = "X0".equals(pe.tokX()) ? 0 : ("X1".equals(pe.tokX()) ? 1 : baseX);
-                    col = pe.rawX() - bx;
-                } else {
-                    col = 0;
-                }
-                if (pe.rawY() != null && pe.tokY() != null) {
-                    int by = "Y0".equals(pe.tokY()) ? 0 : ("Y1".equals(pe.tokY()) ? 1 : baseY);
-                    row = pe.rawY() - by;
-                } else {
-                    row = 0;
-                }
+        int placed = 0;
+        // Pass 1: place unique artwork tiles first
+        for (ParsedMatch pm : uniqueMatches) {
+            int[] rc = resolveRowCol(pm.rawX(), pm.tokX(), pm.rawY(), pm.tokY(), pm.rawN(), pm.tokN(),
+                    w, h, baseX, baseY, baseN);
+            if (rc != null && grid[rc[0]][rc[1]] == null) {
+                grid[rc[0]][rc[1]] = new GridCell(pm.entry().colorsId, 0, pm.name(), pm.entry().getPrimaryMapId());
+                placed++;
             }
-            if (col >= 0 && col < w && row >= 0 && row < h && grid[row][col] == null) {
-                grid[row][col] = new GridCell(pe.entry().colorsId, 0, pe.name(),
-                        pe.entry().getPrimaryMapId());
+        }
+        // Pass 2: fill remaining empty slots with shared/multi-name tiles
+        for (ParsedMatch pm : filteredShared) {
+            int[] rc = resolveRowCol(pm.rawX(), pm.tokX(), pm.rawY(), pm.tokY(), pm.rawN(), pm.tokN(),
+                    w, h, baseX, baseY, baseN);
+            if (rc != null && grid[rc[0]][rc[1]] == null) {
+                grid[rc[0]][rc[1]] = new GridCell(pm.entry().colorsId, 0, pm.name(), pm.entry().getPrimaryMapId());
                 placed++;
             }
         }
 
-        int unplaced = Math.max(0, total - placed);
-        int pct = total > 0 ? Math.min(100, (int) Math.round(placed * 100.0 / total)) : 0;
-        String summary = String.format("%dx%d by name pattern (%d/%d placed)", w, h, placed, total);
+        int targetCells = Math.max(totalEntries, Math.min(w * h, uniqueMatches.size() + filteredShared.size()));
+        int unplaced = Math.max(0, targetCells - placed);
+        int pct = targetCells > 0 ? Math.min(100, (int) Math.round(placed * 100.0 / targetCells)) : 0;
+        String summary = String.format("%dx%d by name pattern (%d/%d placed)", w, h, placed, targetCells);
         return new ArrangeResult(w, h, grid, placed, unplaced, pct, summary);
     }
 
-    private record TwoDimScan(int spanA, int spanB, String sep, int matched) {
+    private static int[] resolveRowCol(Integer rawX, String tokX, Integer rawY, String tokY,
+            Integer rawN, String tokN, int w, int h, int baseX, int baseY, int baseN) {
+        int col;
+        int row;
+        if (rawN != null && tokN != null) {
+            int b = tokN.contains("0") ? 0 : (tokN.contains("1") ? 1 : baseN);
+            int idx = rawN - b;
+            if (idx < 0)
+                return null;
+            if (tokN.endsWith("_COL")) {
+                col = idx / h;
+                row = idx % h;
+            } else {
+                col = idx % w;
+                row = idx / w;
+            }
+        } else {
+            if (rawX != null && tokX != null) {
+                int bx = "X0".equals(tokX) ? 0 : ("X1".equals(tokX) ? 1 : baseX);
+                col = rawX - bx;
+            } else {
+                col = 0;
+            }
+            if (rawY != null && tokY != null) {
+                int by = "Y0".equals(tokY) ? 0 : ("Y1".equals(tokY) ? 1 : baseY);
+                row = rawY - by;
+            } else {
+                row = 0;
+            }
+        }
+        if (col >= 0 && col < w && row >= 0 && row < h) {
+            return new int[] { row, col };
+        }
+        return null;
     }
 
-    private static TwoDimScan scanTwoDim(List<String> names, String prefix, String suffix) {
-        Map<String, List<int[]>> bySep = new HashMap<>();
-        for (String name : names) {
-            String mid = middlePart(name, prefix, suffix);
-            if (mid.isEmpty())
-                continue;
-            Matcher m = TWO_NUM_SEP.matcher(mid);
-            if (m.matches()) {
-                Integer a = parseCoordToken(m.group(1));
-                Integer b = parseCoordToken(m.group(3));
-                if (a != null && b != null) {
-                    bySep.computeIfAbsent(m.group(2), k -> new ArrayList<>()).add(new int[] { a, b });
-                    continue;
-                }
-            }
-            Matcher ml = LETTER_NUM.matcher(mid);
-            if (ml.matches()) {
-                Integer a = parseCoordToken(ml.group(1));
-                Integer b = parseCoordToken(ml.group(3));
-                if (a != null && b != null) {
-                    bySep.computeIfAbsent(ml.group(2), k -> new ArrayList<>()).add(new int[] { a, b });
-                    continue;
-                }
-            }
-            Matcher mn = NUM_LETTER.matcher(mid);
-            if (mn.matches()) {
-                Integer a = parseCoordToken(mn.group(1));
-                Integer b = parseCoordToken(mn.group(3));
-                if (a != null && b != null) {
-                    bySep.computeIfAbsent(mn.group(2), k -> new ArrayList<>()).add(new int[] { a, b });
-                    continue;
-                }
-            }
-            if (mid.length() == 2 && Character.isDigit(mid.charAt(0)) && Character.isDigit(mid.charAt(1))) {
-                bySep.computeIfAbsent("", k -> new ArrayList<>())
-                        .add(new int[] { mid.charAt(0) - '0', mid.charAt(1) - '0' });
+    private static Set<String> collectEntryNames(StudioMapEntry entry) {
+        Set<String> out = new HashSet<>();
+        for (String n : entry.knownNames) {
+            if (n != null && !n.isBlank()) {
+                out.add(n.trim());
             }
         }
-
-        TwoDimScan best = null;
-        for (var entry : bySep.entrySet()) {
-            List<int[]> pts = entry.getValue();
-            if (pts.size() < 2)
-                continue;
-            int minA = Integer.MAX_VALUE, maxA = Integer.MIN_VALUE;
-            int minB = Integer.MAX_VALUE, maxB = Integer.MIN_VALUE;
-            for (int[] p : pts) {
-                minA = Math.min(minA, p[0]);
-                maxA = Math.max(maxA, p[0]);
-                minB = Math.min(minB, p[1]);
-                maxB = Math.max(maxB, p[1]);
-            }
-            int spanA = maxA - minA + 1;
-            int spanB = maxB - minB + 1;
-            if ("".equals(entry.getKey()) && (spanA <= 1 || spanB <= 1)) {
-                continue;
-            }
-            if (best == null || pts.size() > best.matched()) {
-                best = new TwoDimScan(spanA, spanB, entry.getKey(), pts.size());
+        if (out.isEmpty()) {
+            String primary = entry.getPrimaryName();
+            if (primary != null && !primary.isBlank()) {
+                out.add(primary.trim());
             }
         }
-        return best;
+        return out;
     }
 
     private static Integer parseCoordToken(String raw) {
@@ -405,68 +558,6 @@ public final class MapNamePatternMatcher {
             }
         }
         return new ArrayList<>(map.values());
-    }
-
-    private static List<String> collectNames(List<StudioMapEntry> entries) {
-        // Maps with identical pixels share one entry that carries every name it was seen under
-        // (e.g. the plain background tiles of a large mapart), so collect all of them.
-        List<String> out = new ArrayList<>(entries.size());
-        for (StudioMapEntry e : entries) {
-            boolean any = false;
-            for (String n : e.knownNames) {
-                if (n != null && !n.isBlank()) {
-                    out.add(n.trim());
-                    any = true;
-                }
-            }
-            if (!any) {
-                out.add(e.getPrimaryName().trim());
-            }
-        }
-        return out;
-    }
-
-    private static String[] commonAffixes(List<String> names) {
-        if (names.isEmpty())
-            return new String[] { "", "" };
-        String first = names.getFirst();
-        int pref = first.length();
-        for (int i = 1; i < names.size(); ++i) {
-            String s = names.get(i);
-            int lim = Math.min(pref, s.length());
-            int k = 0;
-            while (k < lim && first.charAt(k) == s.charAt(k)) {
-                ++k;
-            }
-            pref = k;
-        }
-        // Never slice through the middle of a number
-        while (pref > 0 && Character.isDigit(first.charAt(pref - 1))) {
-            --pref;
-        }
-        // If all remaining suffixes start with a single letter+digit coord, don't eat the letter
-        int suf = first.length() - pref;
-        for (int i = 1; i < names.size(); ++i) {
-            String s = names.get(i);
-            int maxS = Math.min(suf, s.length() - pref);
-            int k = 0;
-            while (k < maxS && first.charAt(first.length() - 1 - k) == s.charAt(s.length() - 1 - k)) {
-                ++k;
-            }
-            suf = k;
-        }
-        while (suf > 0 && Character.isDigit(first.charAt(first.length() - suf))) {
-            --suf;
-        }
-        String p = first.substring(0, pref);
-        String sf = suf > 0 ? first.substring(first.length() - suf) : "";
-        return new String[] { p, sf };
-    }
-
-    private static String middlePart(String name, String prefix, String suffix) {
-        int start = Math.min(prefix.length(), name.length());
-        int end = Math.max(start, name.length() - suffix.length());
-        return name.substring(start, end);
     }
 
     private static String escapePatternLiteral(String s) {
