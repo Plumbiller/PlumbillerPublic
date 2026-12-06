@@ -334,12 +334,17 @@ public final class MapGuiActions {
                 }
                 subClicks.add(new InvAction(i, 0, ActionType.CLICK));
             } else if (emptyBundleSlot == -1) {
+                // Every round takes the bundle's bottom items and stows the batch back on top. Selecting a fixed
+                // index re-took the batch that had just been stowed, so maps deeper than the number of empty
+                // slots never loaded. After all rounds the bundle has been rotated once: every map was loaded
+                // and the bundle keeps its original order.
+                int total = contents.size();
                 int idx = 0;
-                int magic = bundlesReversed ? depthToLoad - 1 : contents.size() - depthToLoad;
-                while (idx < depthToLoad) {
+                while (idx < total) {
                     int k;
-                    for (k = 0; k < emptySlots.length && idx < depthToLoad; ++k, ++idx) {
-                        subClicks.add(new InvAction(i, bundlesReversed ? magic - k : magic, ActionType.BUNDLE_SELECT));
+                    for (k = 0; k < emptySlots.length && idx < total; ++k, ++idx) {
+                        int bottom = bundlesReversed ? 0 : total - 1 - k;
+                        subClicks.add(new InvAction(i, bottom, ActionType.BUNDLE_SELECT));
                         subClicks.add(takeFromBundle);
                         subClicks.add(new InvAction(emptySlots[k], 0, ActionType.CLICK));
                     }
