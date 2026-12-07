@@ -6,6 +6,13 @@
   "mixins": [],
   "client": [
     "PauseScreenMixin",
+    "EscPauseScreenMixin",
+    "CoreMinecraftMixin",
+    "CoreKeyboardMixin",
+    "CoreClientPacketListenerMixin",
+    "CoreClientLevelMixin",
+    "CoreItemStackMixin",
+    "CoreTooltipComponentMixin",
     "MapTextureManagerMixin",
     "ItemFrameMapMixin",
     "HandledScreenAccessor",

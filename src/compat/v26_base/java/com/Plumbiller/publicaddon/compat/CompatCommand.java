@@ -7,8 +7,8 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
-import meteordevelopment.meteorclient.commands.Command;
-import net.minecraft.client.multiplayer.ClientSuggestionProvider;
+import com.Plumbiller.publicaddon.core.systems.Command;
+import net.minecraft.commands.SharedSuggestionProvider;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -19,7 +19,7 @@ public abstract class CompatCommand extends Command {
     }
 
     @Override
-    public final void build(LiteralArgumentBuilder<ClientSuggestionProvider> builder) {
+    public final void build(LiteralArgumentBuilder<SharedSuggestionProvider> builder) {
         buildCompat(new CompatLiteral(builder));
     }
 
@@ -45,9 +45,9 @@ public abstract class CompatCommand extends Command {
     }
 
     public static final class CompatLiteral {
-        private final LiteralArgumentBuilder<ClientSuggestionProvider> delegate;
+        private final LiteralArgumentBuilder<SharedSuggestionProvider> delegate;
 
-        CompatLiteral(LiteralArgumentBuilder<ClientSuggestionProvider> delegate) {
+        CompatLiteral(LiteralArgumentBuilder<SharedSuggestionProvider> delegate) {
             this.delegate = delegate;
         }
 
@@ -68,9 +68,9 @@ public abstract class CompatCommand extends Command {
     }
 
     public static final class CompatArgument<T> {
-        private final RequiredArgumentBuilder<ClientSuggestionProvider, T> delegate;
+        private final RequiredArgumentBuilder<SharedSuggestionProvider, T> delegate;
 
-        CompatArgument(RequiredArgumentBuilder<ClientSuggestionProvider, T> delegate) {
+        CompatArgument(RequiredArgumentBuilder<SharedSuggestionProvider, T> delegate) {
             this.delegate = delegate;
         }
 

@@ -3,12 +3,12 @@ package com.Plumbiller.publicaddon.modules;
 import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.inv.ClickUtils;
-import meteordevelopment.meteorclient.events.game.OpenScreenEvent;
-import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.settings.*;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.Utils;
-import meteordevelopment.orbit.EventHandler;
+import com.Plumbiller.publicaddon.core.event.OpenScreenEvent;
+import com.Plumbiller.publicaddon.core.event.TickEvent;
+import com.Plumbiller.publicaddon.core.settings.*;
+import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.util.CoreUtils;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
 import net.minecraft.client.gui.screens.inventory.AnvilScreen;
 import net.minecraft.network.protocol.game.ServerboundRenameItemPacket;
 import net.minecraft.world.inventory.AnvilMenu;
@@ -134,7 +134,7 @@ public class AutoRename extends Module {
 
     @EventHandler
     public void onTick(TickEvent.Post event) {
-        if (!Utils.canUpdate() || mc.player == null || mc.gameMode == null
+        if (!CoreUtils.canUpdate() || mc.player == null || mc.gameMode == null
                 || !(mc.player.containerMenu instanceof AnvilMenu handler)) {
             resetState();
             return;

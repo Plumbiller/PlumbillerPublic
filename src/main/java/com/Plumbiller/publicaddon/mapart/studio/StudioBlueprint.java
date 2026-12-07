@@ -336,6 +336,22 @@ public final class StudioBlueprint {
         };
     }
 
+    public CellTarget findCellAt(ItemFrame ife) {
+        if (!isPlaneFrame(ife) || rightDir == null || downDir == null)
+            return null;
+        BlockPos bp = ife.blockPosition();
+        int dx = bp.getX() - topLeftFramePos.getX();
+        int dy = bp.getY() - topLeftFramePos.getY();
+        int dz = bp.getZ() - topLeftFramePos.getZ();
+        int col = dx * rightDir.getStepX() + dy * rightDir.getStepY() + dz * rightDir.getStepZ();
+        int row = dx * downDir.getStepX() + dy * downDir.getStepY() + dz * downDir.getStepZ();
+        if (col < 0 || col >= width || row < 0 || row >= height)
+            return null;
+        if (grid[row][col] == null)
+            return null;
+        return new CellTarget(col, row, bp, rotSteps[row][col]);
+    }
+
     public int countHungInWorld(Minecraft mc) {
         if (!anchored || mc == null || mc.level == null)
             return 0;

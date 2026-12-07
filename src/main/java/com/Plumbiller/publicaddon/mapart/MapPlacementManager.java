@@ -10,9 +10,9 @@ import com.Plumbiller.publicaddon.util.inv.ClickUtils;
 import com.Plumbiller.publicaddon.util.inv.ClickUtils.ActionType;
 import com.Plumbiller.publicaddon.util.inv.ClickUtils.InvAction;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
-import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import meteordevelopment.meteorclient.renderer.ShapeMode;
-import meteordevelopment.meteorclient.utils.render.color.Color;
+import com.Plumbiller.publicaddon.core.event.Render3DEvent;
+import com.Plumbiller.publicaddon.core.util.ShapeMode;
+import com.Plumbiller.publicaddon.core.util.Color;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -2386,15 +2386,15 @@ public final class MapPlacementManager {
         recentRemoveAttempts[removeAttemptIdx] = 0;
 
         ++ticksSinceBreakCanvas;
-        int delay = cfg.studioPlacerDelay.get();
+        int delay = cfg.breakCanvasDelay.get();
+        int maxPerTick = Math.max(1, cfg.breakCanvasMaxPerTick.get());
         if (ticksSinceBreakCanvas < delay)
             return;
 
         double maxReach = cfg.autoUnHangReach.get();
         double maxReachSq = maxReach * maxReach;
         Vec3 eyePos = mc.player.getEyePosition();
-        ItemFrame nearest = null;
-        double bestDistSq = Double.MAX_VALUE;
+        List<ItemFrame> candidates = new ArrayList<>();
         for (int entityId : breakCanvasEntityIds) {
             if (Arrays.stream(recentRemoveAttempts).anyMatch(id -> id == entityId))
                 continue;
@@ -2402,16 +2402,25 @@ public final class MapPlacementManager {
             if (!(e instanceof ItemFrame ife) || !ife.isAlive() || !ife.getItem().isEmpty())
                 continue;
             double dSq = ife.distanceToSqr(eyePos);
-            if (dSq <= maxReachSq && dSq < bestDistSq) {
-                bestDistSq = dSq;
-                nearest = ife;
+            if (dSq <= maxReachSq) {
+                candidates.add(ife);
             }
         }
-        if (nearest != null) {
-            recentRemoveAttempts[removeAttemptIdx] = nearest.getId();
+        if (candidates.isEmpty())
+            return;
+
+        candidates.sort(Comparator.comparingDouble(f -> f.distanceToSqr(eyePos)));
+        int brokenThisTick = 0;
+        for (ItemFrame target : candidates) {
+            if (brokenThisTick >= maxPerTick)
+                break;
+            if (++removeAttemptIdx >= recentRemoveAttempts.length)
+                removeAttemptIdx = 0;
+            recentRemoveAttempts[removeAttemptIdx] = target.getId();
             ticksSinceBreakCanvas = 0;
-            final ItemFrame target = nearest;
-            runAutomatedInteraction(() -> mc.gameMode.attack(mc.player, target));
+            brokenThisTick++;
+            final ItemFrame frameToBreak = target;
+            runAutomatedInteraction(() -> mc.gameMode.attack(mc.player, frameToBreak));
         }
     }
 

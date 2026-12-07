@@ -1,9 +1,9 @@
 package com.Plumbiller.publicaddon.compat;
 
-import meteordevelopment.meteorclient.MeteorClient;
-import meteordevelopment.meteorclient.events.meteor.KeyInputEvent;
-import meteordevelopment.meteorclient.utils.misc.input.KeyAction;
-import meteordevelopment.orbit.EventHandler;
+import com.Plumbiller.publicaddon.core.event.CoreBus;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
+import com.Plumbiller.publicaddon.core.event.KeyEvent;
+import com.Plumbiller.publicaddon.core.util.KeyAction;
 
 
 public final class CompatKeyHandler {
@@ -21,20 +21,20 @@ public final class CompatKeyHandler {
 
     public void register() {
         if (!registered) {
-            MeteorClient.EVENT_BUS.subscribe(this);
+            CoreBus.EVENT_BUS.subscribe(this);
             registered = true;
         }
     }
 
     public void unregister() {
         if (registered) {
-            MeteorClient.EVENT_BUS.unsubscribe(this);
+            CoreBus.EVENT_BUS.unsubscribe(this);
             registered = false;
         }
     }
 
     @EventHandler
-    private void onKey(KeyInputEvent event) {
+    private void onKey(KeyEvent event) {
         if (callback != null && callback.onKey(event.key(), event.modifiers(), event.action)) {
             event.cancel();
         }

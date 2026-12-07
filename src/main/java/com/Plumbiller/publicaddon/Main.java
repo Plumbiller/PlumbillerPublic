@@ -1,36 +1,45 @@
 package com.Plumbiller.publicaddon;
 
 import com.Plumbiller.publicaddon.commands.*;
+import com.Plumbiller.publicaddon.core.hud.Hud;
+import com.Plumbiller.publicaddon.core.hud.HudGroup;
+import com.Plumbiller.publicaddon.core.hud.XAnchor;
+import com.Plumbiller.publicaddon.core.hud.YAnchor;
+import com.Plumbiller.publicaddon.core.systems.Category;
+import com.Plumbiller.publicaddon.core.systems.Commands;
+import com.Plumbiller.publicaddon.core.systems.ConfigStorage;
+import com.Plumbiller.publicaddon.core.systems.Modules;
+import com.Plumbiller.publicaddon.core.util.MeteorPresence;
 import com.Plumbiller.publicaddon.hud.*;
 import com.Plumbiller.publicaddon.modules.*;
+import com.Plumbiller.publicaddon.util.FileManager;
+import com.Plumbiller.publicaddon.util.RestrictedAreaManager;
+import com.Plumbiller.publicaddon.util.UpdateManager;
 import com.Plumbiller.publicaddon.util.future.FutureItemRegistry;
-import com.Plumbiller.publicaddon.util.*;
 import com.mojang.logging.LogUtils;
-import meteordevelopment.meteorclient.addons.GithubRepo;
-import meteordevelopment.meteorclient.addons.MeteorAddon;
-import meteordevelopment.meteorclient.commands.Commands;
-import meteordevelopment.meteorclient.systems.hud.Hud;
-import meteordevelopment.meteorclient.systems.hud.HudGroup;
-import meteordevelopment.meteorclient.systems.hud.XAnchor;
-import meteordevelopment.meteorclient.systems.hud.YAnchor;
-import meteordevelopment.meteorclient.systems.modules.Category;
-import meteordevelopment.meteorclient.systems.modules.Modules;
-import meteordevelopment.meteorclient.utils.PostInit;
+import net.fabricmc.api.ClientModInitializer;
 import org.slf4j.Logger;
 
-public class Main extends MeteorAddon {
+public class Main implements ClientModInitializer {
     public static final Logger LOG = LogUtils.getLogger();
     public static final Category CATEGORY = new Category("PlumbillerPublic");
     public static final HudGroup HUD_GROUP = new HudGroup("PlumbillerPublic");
 
-    @Override
-    public void onInitialize() {
-        LOG.info("Initializing PlumbillerPublic addon");
+    private static boolean coreInitialized = false;
+
+    public static synchronized void ensureCoreInitialized() {
+        if (coreInitialized)
+            return;
+        coreInitialized = true;
+
+        boolean meteorLoaded = MeteorPresence.isMeteorLoaded();
+        LOG.info("Initializing PlumbillerPublic (mode={})", meteorLoaded ? "Meteor Addon" : "Standalone Fabric");
 
         FileManager.initialize();
         RestrictedAreaManager.load();
         UpdateManager.checkForUpdatesAsync();
 
+        Modules.registerCategory(CATEGORY);
         Modules.get().add(new AutoRename());
         Modules.get().add(new RestrictedAreas());
         Modules.get().add(new BetterTabFix());
@@ -44,6 +53,11 @@ public class Main extends MeteorAddon {
         Modules.get().add(new ChatHighlight());
         FutureItemRegistry.ensureInitialized();
 
+        if (!meteorLoaded) {
+            ConfigStorage.load();
+            Runtime.getRuntime().addShutdownHook(new Thread(ConfigStorage::saveNow, "Plumbiller config save"));
+        }
+
         Commands.add(new restrictedarea());
         Commands.add(new IgnoreCommand());
         Commands.add(new MapHashCodeCommand());
@@ -56,44 +70,12 @@ public class Main extends MeteorAddon {
 
         Hud.get().register(RestrictedArea.INFO);
         Hud.get().register(PlumbillerChatUnreadHud.INFO);
-    }
-
-    @PostInit
-    public static void postInit() {
-
-        boolean hasRestrictedArea = false;
-        boolean hasPlumbillerChatHud = false;
-        for (var element : Hud.get()) {
-            if (element instanceof RestrictedArea) {
-                hasRestrictedArea = true;
-            }
-            if (element instanceof PlumbillerChatUnreadHud) {
-                hasPlumbillerChatHud = true;
-            }
-        }
-
-        if (!hasRestrictedArea) {
-            Hud.get().add(RestrictedArea.INFO, 5, 190, XAnchor.Left, YAnchor.Top);
-            LOG.info("Added RestrictedArea HUD element by default");
-        }
-        if (!hasPlumbillerChatHud) {
-            Hud.get().add(PlumbillerChatUnreadHud.INFO, 5, 210, XAnchor.Left, YAnchor.Top);
-            LOG.info("Added PlumbillerChatUnreadHud HUD element by default");
-        }
+        Hud.get().add(RestrictedArea.INFO, 5, 190, XAnchor.Left, YAnchor.Top);
+        Hud.get().add(PlumbillerChatUnreadHud.INFO, 5, 210, XAnchor.Left, YAnchor.Top);
     }
 
     @Override
-    public void onRegisterCategories() {
-        Modules.registerCategory(CATEGORY);
-    }
-
-    @Override
-    public String getPackage() {
-        return "com.Plumbiller.publicaddon";
-    }
-
-    @Override
-    public GithubRepo getRepo() {
-        return new GithubRepo("Plumbiller", "public-addon");
+    public void onInitializeClient() {
+        ensureCoreInitialized();
     }
 }

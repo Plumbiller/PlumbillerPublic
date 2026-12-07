@@ -703,7 +703,7 @@ public final class BrowserPanel {
         return 0xFF334155;
     }
 
-    private static int rgb(meteordevelopment.meteorclient.utils.render.color.SettingColor c) {
+    private static int rgb(com.Plumbiller.publicaddon.core.util.SettingColor c) {
         return ((c.r & 0xFF) << 16) | ((c.g & 0xFF) << 8) | (c.b & 0xFF);
     }
 

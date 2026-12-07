@@ -3,21 +3,22 @@ package com.Plumbiller.publicaddon.modules;
 import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.RestrictedAreaManager;
-import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import meteordevelopment.meteorclient.events.game.ReceiveMessageEvent;
-import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.renderer.ShapeMode;
-import meteordevelopment.meteorclient.settings.BoolSetting;
-import meteordevelopment.meteorclient.settings.ColorSetting;
-import meteordevelopment.meteorclient.settings.Setting;
-import meteordevelopment.meteorclient.settings.SettingGroup;
-import meteordevelopment.meteorclient.settings.DoubleSetting;
-import meteordevelopment.meteorclient.settings.IntSetting;
-import meteordevelopment.meteorclient.settings.StringSetting;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.render.color.Color;
-import meteordevelopment.meteorclient.utils.render.color.SettingColor;
-import meteordevelopment.orbit.EventHandler;
+import com.Plumbiller.publicaddon.core.event.Render3DEvent;
+import com.Plumbiller.publicaddon.core.event.ReceiveMessageEvent;
+import com.Plumbiller.publicaddon.core.event.TickEvent;
+import com.Plumbiller.publicaddon.core.util.ShapeMode;
+import com.Plumbiller.publicaddon.core.settings.BoolSetting;
+import com.Plumbiller.publicaddon.core.settings.ColorSetting;
+import com.Plumbiller.publicaddon.core.settings.Setting;
+import com.Plumbiller.publicaddon.core.settings.SettingGroup;
+import com.Plumbiller.publicaddon.core.settings.DoubleSetting;
+import com.Plumbiller.publicaddon.core.settings.EnumSetting;
+import com.Plumbiller.publicaddon.core.settings.IntSetting;
+import com.Plumbiller.publicaddon.core.settings.StringSetting;
+import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.util.Color;
+import com.Plumbiller.publicaddon.core.util.SettingColor;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
@@ -135,7 +136,7 @@ public class RestrictedAreas extends Module {
             .build());
 
     private final Setting<RenderStyle> renderStyle = sgRender
-            .add(new meteordevelopment.meteorclient.settings.EnumSetting.Builder<RenderStyle>()
+            .add(new EnumSetting.Builder<RenderStyle>()
                     .name("render-style")
                     .description("Visual style for rendering area boundaries.")
                     .defaultValue(RenderStyle.Solid)

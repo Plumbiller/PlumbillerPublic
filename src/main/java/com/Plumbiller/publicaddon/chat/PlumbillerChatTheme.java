@@ -1,7 +1,7 @@
 package com.Plumbiller.publicaddon.chat;
 
 import com.Plumbiller.publicaddon.modules.PlumbillerChat;
-import meteordevelopment.meteorclient.utils.render.color.SettingColor;
+import com.Plumbiller.publicaddon.core.util.SettingColor;
 
 
 public final class PlumbillerChatTheme {

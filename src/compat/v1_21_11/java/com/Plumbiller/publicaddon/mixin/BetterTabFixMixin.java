@@ -2,7 +2,7 @@ package com.Plumbiller.publicaddon.mixin;
 
 import com.Plumbiller.publicaddon.modules.BetterTabFix;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
-import meteordevelopment.meteorclient.systems.modules.Modules;
+import com.Plumbiller.publicaddon.core.systems.Modules;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.client.multiplayer.PlayerInfo;

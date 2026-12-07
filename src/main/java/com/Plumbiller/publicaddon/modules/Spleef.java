@@ -1,17 +1,17 @@
 package com.Plumbiller.publicaddon.modules;
 
 import com.Plumbiller.publicaddon.Main;
-import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.renderer.ShapeMode;
-import meteordevelopment.meteorclient.settings.*;
-import meteordevelopment.meteorclient.systems.friends.Friends;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.player.InvUtils;
-import meteordevelopment.meteorclient.utils.player.Rotations;
-import meteordevelopment.meteorclient.utils.render.color.SettingColor;
-import meteordevelopment.meteorclient.utils.world.BlockUtils;
-import meteordevelopment.orbit.EventHandler;
+import com.Plumbiller.publicaddon.core.event.Render3DEvent;
+import com.Plumbiller.publicaddon.core.event.TickEvent;
+import com.Plumbiller.publicaddon.core.util.ShapeMode;
+import com.Plumbiller.publicaddon.core.settings.*;
+import com.Plumbiller.publicaddon.core.util.Friends;
+import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.util.CoreInvUtils;
+import com.Plumbiller.publicaddon.core.util.CoreRotations;
+import com.Plumbiller.publicaddon.core.util.SettingColor;
+import com.Plumbiller.publicaddon.core.util.CoreBlockUtils;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -859,18 +859,18 @@ public class Spleef extends Module {
         Runnable action = () -> {
             boolean swapped = false;
             if (swap != SwapMode.None && bestSlot != -1) {
-                swapped = InvUtils.swap(bestSlot, swap == SwapMode.Silent);
+                swapped = CoreInvUtils.swap(bestSlot, swap == SwapMode.Silent);
             }
 
-            BlockUtils.breakBlock(pos, swingHand.get());
+            CoreBlockUtils.breakBlock(pos, swingHand.get());
 
             if (swapped && swap == SwapMode.Silent) {
-                InvUtils.swapBack();
+                CoreInvUtils.swapBack();
             }
         };
 
         if (rotate.get()) {
-            Rotations.rotate(Rotations.getYaw(pos), Rotations.getPitch(pos), action);
+            CoreRotations.rotate(CoreRotations.getYaw(pos), CoreRotations.getPitch(pos), action);
         } else {
             action.run();
         }

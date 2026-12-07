@@ -90,10 +90,10 @@ dependencies {
         val loomExt = project.extensions.getByType(LoomGradleExtensionAPI::class.java)
         add("mappings", loomExt.officialMojangMappings())
         add("modImplementation", "net.fabricmc:fabric-loader:${targetConfig.fabricLoader}")
-        add("modImplementation", "meteordevelopment:meteor-client:$meteorVer")
+        add("modCompileOnly", "meteordevelopment:meteor-client:$meteorVer")
     } else {
         add("implementation", "net.fabricmc:fabric-loader:${targetConfig.fabricLoader}")
-        add("implementation", "meteordevelopment:meteor-client:$meteorVer")
+        add("compileOnly", "meteordevelopment:meteor-client:$meteorVer")
         add("compileOnly", "net.fabricmc.fabric-api:fabric-resource-loader-v1:3.0.4+ba0d6c0d5d")
     }
 }

@@ -7,11 +7,11 @@ import com.Plumbiller.publicaddon.ui.PlumbillerChatScreen;
 import com.Plumbiller.publicaddon.ui.PlumbillerChatSetupScreen;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.google.gson.*;
-import meteordevelopment.meteorclient.MeteorClient;
-import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.systems.modules.Modules;
-import meteordevelopment.meteorclient.utils.player.ChatUtils;
-import meteordevelopment.orbit.EventHandler;
+import com.Plumbiller.publicaddon.core.event.CoreBus;
+import com.Plumbiller.publicaddon.core.event.TickEvent;
+import com.Plumbiller.publicaddon.core.systems.Modules;
+import com.Plumbiller.publicaddon.core.util.ChatUtils;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
@@ -175,7 +175,7 @@ public final class PlumbillerChatManager {
         if (initialized) return;
         initialized = true;
 
-        MeteorClient.EVENT_BUS.subscribe(EVENT_LISTENER);
+        CoreBus.EVENT_BUS.subscribe(EVENT_LISTENER);
 
         loadLocalState();
 

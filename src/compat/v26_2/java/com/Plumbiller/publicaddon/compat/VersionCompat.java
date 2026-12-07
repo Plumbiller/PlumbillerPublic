@@ -216,4 +216,11 @@ public final class VersionCompat {
             }
         };
     }
+
+    public static void swingHand(net.minecraft.client.player.LocalPlayer player,
+            net.minecraft.world.InteractionHand hand) {
+        if (player != null && hand != null) {
+            player.swing(hand);
+        }
+    }
 }

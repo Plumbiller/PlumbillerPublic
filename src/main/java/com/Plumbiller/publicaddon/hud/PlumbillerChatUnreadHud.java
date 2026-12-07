@@ -4,11 +4,11 @@ import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.chat.PlumbillerChatManager;
 import com.Plumbiller.publicaddon.chat.PlumbillerChatTheme;
 import com.Plumbiller.publicaddon.modules.PlumbillerChat;
-import meteordevelopment.meteorclient.systems.hud.HudElement;
-import meteordevelopment.meteorclient.systems.hud.HudElementInfo;
-import meteordevelopment.meteorclient.systems.hud.HudRenderer;
-import meteordevelopment.meteorclient.systems.modules.Modules;
-import meteordevelopment.meteorclient.utils.render.color.Color;
+import com.Plumbiller.publicaddon.core.hud.HudElement;
+import com.Plumbiller.publicaddon.core.hud.HudElementInfo;
+import com.Plumbiller.publicaddon.core.hud.HudRenderer;
+import com.Plumbiller.publicaddon.core.systems.Modules;
+import com.Plumbiller.publicaddon.core.util.Color;
 import net.minecraft.client.Minecraft;
 
 

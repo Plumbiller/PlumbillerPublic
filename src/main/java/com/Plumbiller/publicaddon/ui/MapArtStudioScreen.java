@@ -38,7 +38,7 @@ import com.Plumbiller.publicaddon.util.inv.InvUtils;
 import com.Plumbiller.publicaddon.compat.CompatGraphics;
 import com.Plumbiller.publicaddon.compat.CompatKeyHandler;
 import com.Plumbiller.publicaddon.compat.CompatScreen;
-import meteordevelopment.meteorclient.utils.misc.input.KeyAction;
+import com.Plumbiller.publicaddon.core.util.KeyAction;
 import com.Plumbiller.publicaddon.ui.studio.tools.StudioContext;
 import com.Plumbiller.publicaddon.ui.studio.tools.StudioTool;
 import com.Plumbiller.publicaddon.ui.studio.tools.StudioToolRegistry;

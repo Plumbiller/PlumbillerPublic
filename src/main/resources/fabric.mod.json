@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "plumbiller-public-addon",
   "version": "${version}",
-  "name": "Plumbiller Public Addon",
-  "description": "Public Meteor addon built by Plumbiller.",
+  "name": "Plumbiller Public Mod",
+  "description": "Plumbiller Public Mod for Fabric.",
   "authors": [
     "Plumbiller"
   ],
@@ -13,8 +13,11 @@
   "icon": "assets/plumbiller/icon.png",
   "environment": "client",
   "entrypoints": {
-    "meteor": [
+    "client": [
       "com.Plumbiller.publicaddon.Main"
+    ],
+    "meteor": [
+      "com.Plumbiller.publicaddon.meteor.MeteorBridgeAddon"
     ]
   },
   "mixins": [
@@ -27,6 +30,9 @@
   "depends": {
     "java": ">=${jdk_version}",
     "minecraft": "${mc_compat}",
+    "fabricloader": ">=0.16.0"
+  },
+  "suggests": {
     "meteor-client": "*"
   }
 }

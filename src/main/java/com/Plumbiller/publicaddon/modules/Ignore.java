@@ -3,12 +3,12 @@ package com.Plumbiller.publicaddon.modules;
 import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.util.ChatMessageUtil;
 import com.Plumbiller.publicaddon.util.FileManager;
-import meteordevelopment.meteorclient.events.game.ReceiveMessageEvent;
-import meteordevelopment.meteorclient.settings.Setting;
-import meteordevelopment.meteorclient.settings.SettingGroup;
-import meteordevelopment.meteorclient.settings.StringSetting;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.orbit.EventHandler;
+import com.Plumbiller.publicaddon.core.event.ReceiveMessageEvent;
+import com.Plumbiller.publicaddon.core.settings.Setting;
+import com.Plumbiller.publicaddon.core.settings.SettingGroup;
+import com.Plumbiller.publicaddon.core.settings.StringSetting;
+import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
 
 import java.io.IOException;
 import java.nio.file.Files;

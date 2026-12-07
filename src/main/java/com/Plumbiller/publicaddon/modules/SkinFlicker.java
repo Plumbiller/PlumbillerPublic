@@ -1,14 +1,14 @@
 package com.Plumbiller.publicaddon.modules;
 
 import com.Plumbiller.publicaddon.Main;
-import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.settings.BoolSetting;
-import meteordevelopment.meteorclient.settings.EnumSetting;
-import meteordevelopment.meteorclient.settings.IntSetting;
-import meteordevelopment.meteorclient.settings.Setting;
-import meteordevelopment.meteorclient.settings.SettingGroup;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.orbit.EventHandler;
+import com.Plumbiller.publicaddon.core.event.TickEvent;
+import com.Plumbiller.publicaddon.core.settings.BoolSetting;
+import com.Plumbiller.publicaddon.core.settings.EnumSetting;
+import com.Plumbiller.publicaddon.core.settings.IntSetting;
+import com.Plumbiller.publicaddon.core.settings.Setting;
+import com.Plumbiller.publicaddon.core.settings.SettingGroup;
+import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
 import net.minecraft.network.protocol.common.ServerboundClientInformationPacket;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.world.entity.player.PlayerModelPart;

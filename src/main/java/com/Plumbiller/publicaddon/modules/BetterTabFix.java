@@ -3,18 +3,18 @@ package com.Plumbiller.publicaddon.modules;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 
 import com.Plumbiller.publicaddon.Main;
-import meteordevelopment.meteorclient.systems.modules.Modules;
-import meteordevelopment.meteorclient.systems.modules.render.BetterTab;
-import meteordevelopment.meteorclient.events.meteor.MouseScrollEvent;
-import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.settings.*;
-import meteordevelopment.meteorclient.systems.config.Config;
-import meteordevelopment.meteorclient.systems.friends.Friend;
-import meteordevelopment.meteorclient.systems.friends.Friends;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.render.color.Color;
-import meteordevelopment.meteorclient.utils.render.color.SettingColor;
-import meteordevelopment.orbit.EventHandler;
+import com.Plumbiller.publicaddon.core.systems.Modules;
+
+import com.Plumbiller.publicaddon.core.event.MouseScrollEvent;
+import com.Plumbiller.publicaddon.core.event.TickEvent;
+import com.Plumbiller.publicaddon.core.settings.*;
+
+
+import com.Plumbiller.publicaddon.core.util.Friends;
+import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.util.Color;
+import com.Plumbiller.publicaddon.core.util.SettingColor;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
@@ -175,12 +175,6 @@ public class BetterTabFix extends Module {
 
     @Override
     public void onActivate() {
-        BetterTab betterTab = Modules.get().get(BetterTab.class);
-        if (betterTab != null && betterTab.isActive()) {
-            betterTab.toggle();
-            error("BetterTab and BetterTabFix are not compatible. BetterTab module was disabled.");
-        }
-
         originalDisplayNames.clear();
         updatePriorities(rankHierarchy.get());
         updateBotPatterns(botUsernames.get());
@@ -292,12 +286,6 @@ public class BetterTabFix extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
-        BetterTab betterTab = Modules.get().get(BetterTab.class);
-        if (betterTab != null && betterTab.isActive()) {
-            betterTab.toggle();
-            error("BetterTab and BetterTabFix are not compatible, please disable BetterTabFix if you want to use BetterTab.");
-        }
-
         if (mc.level == null || mc.player == null || mc.player.connection == null)
             return;
 
@@ -397,7 +385,7 @@ public class BetterTabFix extends Module {
                 }
             }
 
-            if (Friends.get().get(name) != null) {
+            if (Friends.get().isFriend(name)) {
                 if (rankPriority.containsKey("Friends") && sortMode.get() == SortMode.ByRank) {
                     priority = Math.min(priority, rankPriority.get("Friends"));
                 }
@@ -429,9 +417,7 @@ public class BetterTabFix extends Module {
                 && self.get()) {
             color = selfColor.get();
         } else if (friends.get() && Friends.get().isFriend(playerListEntry)) {
-            Friend friend = Friends.get().get(playerListEntry);
-            if (friend != null)
-                color = Config.get().friendColor.get();
+            color = com.Plumbiller.publicaddon.core.util.MeteorPresence.getFriendColor();
         }
 
         if (color != null) {

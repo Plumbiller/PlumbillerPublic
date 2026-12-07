@@ -3,7 +3,7 @@ package com.Plumbiller.publicaddon.mapart;
 import com.Plumbiller.publicaddon.compat.CompatGraphics;
 import com.Plumbiller.publicaddon.compat.VersionCompat;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
-import meteordevelopment.meteorclient.utils.tooltip.MeteorTooltipData;
+import com.Plumbiller.publicaddon.core.util.CoreTooltipData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.resources.Identifier;
@@ -11,7 +11,7 @@ import net.minecraft.world.item.MapItem;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
-public final class MapPreviewTooltip implements MeteorTooltipData {
+public final class MapPreviewTooltip implements CoreTooltipData {
     private static final Identifier TEXTURE_MAP_BACKGROUND = Identifier.withDefaultNamespace("textures/map/map_background.png");
 
     private final MapId mapId;

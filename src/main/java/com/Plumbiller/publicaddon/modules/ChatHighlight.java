@@ -1,21 +1,19 @@
 package com.Plumbiller.publicaddon.modules;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
+import com.Plumbiller.publicaddon.core.event.EventPriority;
+import com.Plumbiller.publicaddon.core.event.ReceiveMessageEvent;
+import com.Plumbiller.publicaddon.core.event.SendMessageEvent;
+import com.Plumbiller.publicaddon.core.settings.BoolSetting;
+import com.Plumbiller.publicaddon.core.settings.ColorSetting;
+import com.Plumbiller.publicaddon.core.settings.Setting;
+import com.Plumbiller.publicaddon.core.settings.SettingGroup;
+import com.Plumbiller.publicaddon.core.settings.StringListSetting;
+import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.util.SettingColor;
 import com.Plumbiller.publicaddon.util.ChatMessageUtil;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
-import meteordevelopment.meteorclient.events.game.ReceiveMessageEvent;
-import meteordevelopment.meteorclient.events.game.SendMessageEvent;
-import meteordevelopment.meteorclient.gui.utils.StarscriptTextBoxRenderer;
-import meteordevelopment.meteorclient.settings.BoolSetting;
-import meteordevelopment.meteorclient.settings.ColorSetting;
-import meteordevelopment.meteorclient.settings.Setting;
-import meteordevelopment.meteorclient.settings.SettingGroup;
-import meteordevelopment.meteorclient.settings.StringListSetting;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.misc.MeteorStarscript;
-import meteordevelopment.meteorclient.utils.render.color.SettingColor;
-import meteordevelopment.orbit.EventHandler;
-import meteordevelopment.orbit.EventPriority;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
@@ -23,26 +21,19 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.sounds.SoundEvents;
-import org.meteordev.starscript.Script;
-import org.meteordev.starscript.Section;
-import org.meteordev.starscript.compiler.Compiler;
-import org.meteordev.starscript.compiler.Parser;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class ChatHighlight extends Module {
     private static final char SECTION_SIGN = '\u00A7';
-    private static final int MAX_SCRIPT_CACHE_SIZE = 128;
     private static final long SENT_MESSAGE_TTL_MS = 5000L;
     private static final int MAX_RECENT_SENT_MESSAGES = 20;
 
@@ -64,9 +55,8 @@ public class ChatHighlight extends Module {
 
     private final Setting<List<String>> highlights = sgGeneral.add(new StringListSetting.Builder()
             .name("highlights")
-            .description("Text entries to highlight in chat. Supports Starscript (e.g. {player}).")
+            .description("Text entries to highlight in chat. Supports {player} placeholder.")
             .defaultValue(new ArrayList<>(List.of("{player}")))
-            .renderer(StarscriptTextBoxRenderer.class)
             .build());
 
     private final Setting<Boolean> ping = sgGeneral.add(new BoolSetting.Builder()
@@ -81,17 +71,15 @@ public class ChatHighlight extends Module {
             .defaultValue(true)
             .build());
 
-    private final Map<String, Optional<Script>> scriptCache = new HashMap<>();
     private final Deque<SentMessage> recentSentMessages = new ArrayDeque<>();
 
     public ChatHighlight() {
         super(Main.CATEGORY, "chat-highlight",
-                "Highlights specified words or Starscript values in chat and optionally plays a ping sound.");
+                "Highlights specified words or {player} placeholders in chat and optionally plays a ping sound.");
     }
 
     @Override
     public void onDeactivate() {
-        scriptCache.clear();
         recentSentMessages.clear();
     }
 
@@ -168,17 +156,13 @@ public class ChatHighlight extends Module {
             return List.of();
         }
 
-        if (scriptCache.size() > MAX_SCRIPT_CACHE_SIZE) {
-            scriptCache.clear();
-        }
-
         List<String> resolved = new ArrayList<>(rawEntries.size());
         for (String raw : rawEntries) {
             if (raw == null || raw.isEmpty()) {
                 continue;
             }
 
-            String evaluated = evaluateStarscript(raw);
+            String evaluated = evaluatePlaceholders(raw);
             if (evaluated != null && !evaluated.isEmpty()) {
                 resolved.add(evaluated);
             }
@@ -186,29 +170,20 @@ public class ChatHighlight extends Module {
         return resolved;
     }
 
-    private String evaluateStarscript(String source) {
-        Optional<Script> cached = scriptCache.get(source);
-        if (cached == null) {
-            Parser.Result result = Parser.parse(source);
-            if (result.hasErrors()) {
-                cached = Optional.empty();
-            } else {
-                cached = Optional.ofNullable(Compiler.compile(result));
-            }
-            scriptCache.put(source, cached);
-        }
-
-        if (cached.isEmpty()) {
-
+    private String evaluatePlaceholders(String source) {
+        if (source == null || source.isEmpty()) {
             return source;
         }
-
-        try {
-            Section section = MeteorStarscript.ss.run(cached.get(), new StringBuilder());
-            return section != null ? section.toString() : null;
-        } catch (RuntimeException ignored) {
-            return source;
+        String playerName = "";
+        if (mc != null && mc.player != null) {
+            playerName = mc.player.getGameProfile().name();
+        } else if (mc != null && mc.getUser() != null) {
+            playerName = mc.getUser().getName();
         }
+        if (playerName == null) {
+            playerName = "";
+        }
+        return source.replace("{player}", playerName).replace("{username}", playerName);
     }
 
     private TextColor getHighlightTextColor() {

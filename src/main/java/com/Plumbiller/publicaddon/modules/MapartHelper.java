@@ -21,25 +21,25 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioSession;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.inv.ClickUtils;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
-import meteordevelopment.meteorclient.events.entity.EntityRemovedEvent;
-import meteordevelopment.meteorclient.events.entity.player.AttackEntityEvent;
-import meteordevelopment.meteorclient.events.entity.player.InteractBlockEvent;
-import meteordevelopment.meteorclient.events.entity.player.InteractEntityEvent;
-import meteordevelopment.meteorclient.events.game.GameJoinedEvent;
-import meteordevelopment.meteorclient.events.game.GameLeftEvent;
-import meteordevelopment.meteorclient.events.game.ItemStackTooltipEvent;
-import meteordevelopment.meteorclient.events.game.OpenScreenEvent;
-import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import meteordevelopment.meteorclient.events.render.TooltipDataEvent;
-import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.renderer.ShapeMode;
-import meteordevelopment.meteorclient.settings.*;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.systems.modules.Modules;
-import meteordevelopment.meteorclient.utils.misc.Keybind;
-import meteordevelopment.meteorclient.utils.render.color.SettingColor;
-import meteordevelopment.orbit.EventHandler;
-import meteordevelopment.orbit.EventPriority;
+import com.Plumbiller.publicaddon.core.event.EntityRemovedEvent;
+import com.Plumbiller.publicaddon.core.event.AttackEntityEvent;
+import com.Plumbiller.publicaddon.core.event.InteractBlockEvent;
+import com.Plumbiller.publicaddon.core.event.InteractEntityEvent;
+import com.Plumbiller.publicaddon.core.event.GameJoinedEvent;
+import com.Plumbiller.publicaddon.core.event.GameLeftEvent;
+import com.Plumbiller.publicaddon.core.event.ItemStackTooltipEvent;
+import com.Plumbiller.publicaddon.core.event.OpenScreenEvent;
+import com.Plumbiller.publicaddon.core.event.Render3DEvent;
+import com.Plumbiller.publicaddon.core.event.TooltipDataEvent;
+import com.Plumbiller.publicaddon.core.event.TickEvent;
+import com.Plumbiller.publicaddon.core.util.ShapeMode;
+import com.Plumbiller.publicaddon.core.settings.*;
+import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.systems.Modules;
+import com.Plumbiller.publicaddon.core.util.Keybind;
+import com.Plumbiller.publicaddon.core.util.SettingColor;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
+import com.Plumbiller.publicaddon.core.event.EventPriority;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -573,6 +573,12 @@ public class MapartHelper extends Module {
             .sliderMax(6)
             .build());
 
+    public final Setting<Boolean> blueprintHologram = sgPlacement.add(new BoolSetting.Builder()
+            .name("blueprint-hologram")
+            .description("Display a ghosted 3D mapart hologram directly on empty item frames for an armed Studio blueprint (no MaLiLib required).")
+            .defaultValue(true)
+            .build());
+
     public final Setting<Double> canvasPlacerReach = sgPlacement.add(new DoubleSetting.Builder()
             .name("canvas-placer-reach")
             .description("Reach distance for MapArt Studio Place Canvas.")
@@ -595,6 +601,26 @@ public class MapartHelper extends Module {
     public final Setting<Integer> canvasPlacerMaxPerTick = sgPlacement.add(new IntSetting.Builder()
             .name("canvas-placer-max-per-tick")
             .description("Maximum item frames placed per tick by MapArt Studio Place Canvas.")
+            .defaultValue(1)
+            .min(1)
+            .max(8)
+            .sliderMin(1)
+            .sliderMax(6)
+            .build());
+
+    public final Setting<Integer> breakCanvasDelay = sgPlacement.add(new IntSetting.Builder()
+            .name("break-canvas-delay")
+            .description("Delay in ticks between Break Canvas item frame breaks.")
+            .defaultValue(2)
+            .min(0)
+            .max(20)
+            .sliderMin(0)
+            .sliderMax(20)
+            .build());
+
+    public final Setting<Integer> breakCanvasMaxPerTick = sgPlacement.add(new IntSetting.Builder()
+            .name("break-canvas-max-per-tick")
+            .description("Maximum item frames broken per tick by MapArt Studio Break Canvas.")
             .defaultValue(1)
             .min(1)
             .max(8)

@@ -8,7 +8,7 @@ import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.modules.MapartHelper.SelectorDisplayMode;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
-import meteordevelopment.meteorclient.events.render.Render3DEvent;
+import com.Plumbiller.publicaddon.core.event.Render3DEvent;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;

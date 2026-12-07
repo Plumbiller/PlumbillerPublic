@@ -4,14 +4,14 @@ import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.chat.ChatStorage;
 import com.Plumbiller.publicaddon.chat.PlumbillerChatManager;
 import com.Plumbiller.publicaddon.chat.PlumbillerChatTheme;
-import meteordevelopment.meteorclient.gui.GuiTheme;
-import meteordevelopment.meteorclient.gui.widgets.WWidget;
-import meteordevelopment.meteorclient.gui.widgets.containers.WHorizontalList;
-import meteordevelopment.meteorclient.gui.widgets.pressable.WButton;
-import meteordevelopment.meteorclient.settings.*;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.utils.player.ChatUtils;
-import meteordevelopment.meteorclient.utils.render.color.SettingColor;
+
+
+
+
+import com.Plumbiller.publicaddon.core.settings.*;
+import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.util.ChatUtils;
+import com.Plumbiller.publicaddon.core.util.SettingColor;
 
 import java.nio.file.Path;
 
@@ -386,30 +386,6 @@ public class PlumbillerChat extends Module {
                 super(Main.CATEGORY, "plumbiller-chat",
                                 "Opens the PlumbillerChat E2E-encrypted messaging GUI. Chat to other players with PlumbillerPublic. Communication is encrypted, cross-server and for offline players. Basically a Discord in minecraft.");
                 PlumbillerChatManager.init();
-        }
-
-        @Override
-        public WWidget getWidget(GuiTheme theme) {
-                WHorizontalList row = theme.horizontalList();
-                WButton openChat = row.add(theme.button("Open PlumbillerChat")).expandX().widget();
-                openChat.action = () -> PlumbillerChatManager.openChatOrSetup(this);
-
-                WButton backupKey = row.add(theme.button("Backup Key")).widget();
-                backupKey.action = () -> {
-                        ChatStorage.LocalIdentity id = PlumbillerChatManager.getIdentity();
-                        if (id == null) {
-                                ChatUtils.warning("No PlumbillerChat RSA identity generated yet.");
-                                return;
-                        }
-                        Path out = ChatStorage.exportIdentityBackup(id);
-                        if (out != null) {
-                                ChatUtils.info("Exported PlumbillerChat key backup to (highlight)%s(default)",
-                                                out.toAbsolutePath());
-                        } else {
-                                ChatUtils.error("Failed to export PlumbillerChat key backup.");
-                        }
-                };
-                return row;
         }
 
         @Override

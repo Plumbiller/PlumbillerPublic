@@ -4,12 +4,12 @@ import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
 import com.Plumbiller.publicaddon.mapart.MapStateCacher;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
-import meteordevelopment.meteorclient.MeteorClient;
-import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import meteordevelopment.meteorclient.renderer.ShapeMode;
-import meteordevelopment.meteorclient.utils.player.ChatUtils;
-import meteordevelopment.meteorclient.utils.render.color.Color;
-import meteordevelopment.orbit.EventHandler;
+import com.Plumbiller.publicaddon.core.event.CoreBus;
+import com.Plumbiller.publicaddon.core.event.Render3DEvent;
+import com.Plumbiller.publicaddon.core.util.ShapeMode;
+import com.Plumbiller.publicaddon.core.util.ChatUtils;
+import com.Plumbiller.publicaddon.core.util.Color;
+import com.Plumbiller.publicaddon.core.event.EventHandler;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -55,7 +55,7 @@ public final class MapLocateManager {
     private static void ensureSubscribed() {
         if (!subscribed) {
             subscribed = true;
-            MeteorClient.EVENT_BUS.subscribe(INSTANCE);
+            CoreBus.EVENT_BUS.subscribe(INSTANCE);
         }
     }
 

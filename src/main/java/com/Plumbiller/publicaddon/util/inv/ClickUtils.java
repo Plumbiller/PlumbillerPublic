@@ -2,7 +2,7 @@ package com.Plumbiller.publicaddon.util.inv;
 
 import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
-import meteordevelopment.meteorclient.utils.world.TickRate;
+import com.Plumbiller.publicaddon.core.util.TickRate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundSelectBundleItemPacket;

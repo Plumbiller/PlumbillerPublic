@@ -1,8 +1,6 @@
 # PlumbillerPublic
 
-# Meteor Client Addon
-
-&dPlumbillerPublic&r is a Public meteor client addon created by &dPlumbiller&r. The addon is in active development.
+&dPlumbillerPublic&r is a Public mod created by &dPlumbiller&r.
 
 # Contributions
 

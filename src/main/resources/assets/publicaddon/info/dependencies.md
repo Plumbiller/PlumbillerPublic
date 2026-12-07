@@ -1,11 +1,8 @@
 # Dependencies
 
 - Minecraft
-
-&cRequired Mods:
-- Meteor Client
-
 - Fabric
+- Meteor client is completely optional
 
 Installation:
 1. Install Fabric Loader for Minecraft.

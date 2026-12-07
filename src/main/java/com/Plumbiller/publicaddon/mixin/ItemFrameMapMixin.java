@@ -5,6 +5,8 @@ import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
 import com.Plumbiller.publicaddon.mapart.MapStateCacher;
 import com.Plumbiller.publicaddon.mapart.MapStateTracker;
 import com.Plumbiller.publicaddon.mapart.MapStateTracker.FrameHighlight;
+import com.Plumbiller.publicaddon.mapart.studio.BlueprintHologramCache;
+import com.Plumbiller.publicaddon.mapart.studio.StudioBlueprint;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.modules.MapartHelper.InvisibleIframeMode;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
@@ -34,6 +36,25 @@ public abstract class ItemFrameMapMixin<T extends ItemFrame> {
         MapartHelper module = MapartHelper.get();
         if (module == null)
             return;
+
+        Minecraft mc = Minecraft.getInstance();
+        if (entity.getItem().isEmpty() && module.isActive() && module.blueprintHologram.get()
+                && mc != null && mc.level != null) {
+            StudioBlueprint bp = module.getPlacementManager().getStudioBlueprint();
+            if (bp != null && bp.isAnchored()) {
+                StudioBlueprint.CellTarget cell = bp.findCellAt(entity);
+                if (cell != null) {
+                    BlueprintHologramCache.HologramEntry holo = BlueprintHologramCache
+                            .getOrCreate(bp.getCellUuid(cell.col(), cell.row()));
+                    if (holo != null) {
+                        state.mapId = holo.mapId();
+                        state.rotation = cell.targetRotSteps();
+                        mc.getMapRenderer().extractRenderState(holo.mapId(), holo.state(), state.mapRenderState);
+                    }
+                }
+            }
+        }
+
         InvisibleIframeMode mode = module.getInvisibleIframesMode();
         if (mode == InvisibleIframeMode.OFF)
             return;
@@ -44,8 +65,7 @@ public abstract class ItemFrameMapMixin<T extends ItemFrame> {
             }
             return;
         }
-        Minecraft mc = Minecraft.getInstance();
-        if (state.mapId != null && mc != null && mc.level != null) {
+        if (state.mapId != null && !entity.getItem().isEmpty() && mc != null && mc.level != null) {
             MapItemSavedData mapState = MapItem.getSavedData(state.mapId, mc.level);
             if (MapColorUtils.isSemiTransparent(mapState)) {
                 state.isInvisible = true;

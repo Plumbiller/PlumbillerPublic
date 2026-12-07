@@ -11,7 +11,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 
-import meteordevelopment.meteorclient.systems.modules.Modules;
+import com.Plumbiller.publicaddon.core.systems.Modules;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.commands.SharedSuggestionProvider;

@@ -6,12 +6,12 @@ import com.Plumbiller.publicaddon.chat.PlumbillerChatTheme.Preset;
 import com.Plumbiller.publicaddon.compat.CompatGraphics;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
 import com.mojang.blaze3d.platform.InputConstants;
-import meteordevelopment.meteorclient.settings.*;
-import meteordevelopment.meteorclient.systems.modules.Module;
-import meteordevelopment.meteorclient.systems.modules.Modules;
-import meteordevelopment.meteorclient.utils.misc.Keybind;
-import meteordevelopment.meteorclient.utils.misc.input.KeyAction;
-import meteordevelopment.meteorclient.utils.render.color.SettingColor;
+import com.Plumbiller.publicaddon.core.settings.*;
+import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.systems.Modules;
+import com.Plumbiller.publicaddon.core.util.Keybind;
+import com.Plumbiller.publicaddon.core.util.KeyAction;
+import com.Plumbiller.publicaddon.core.util.SettingColor;
 import net.minecraft.client.gui.Font;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -650,7 +650,7 @@ public final class InfoConfigRenderer {
         registerContentHit(x, y, w, h, clipTop, clipBottom, () -> {
             host.playClickSound();
             host.openInlineEditor(setting, -1, val, x, y, w, h, raw -> {
-                String filtered = applyCharFilter(raw, setting.filter);
+                String filtered = raw == null ? "" : raw;
                 setting.set(filtered);
                 dirtySettings = true;
             });
@@ -774,7 +774,7 @@ public final class InfoConfigRenderer {
                             host.openInlineEditor(setting, idx, itemVal, itemX, itemY, boxW, 18, raw -> {
                                 List<String> copy = new ArrayList<>(setting.get());
                                 if (idx < copy.size()) {
-                                    copy.set(idx, applyCharFilter(raw, setting.filter));
+                                    copy.set(idx, raw == null ? "" : raw);
                                     setting.set(copy);
                                     dirtySettings = true;
                                 }
@@ -1530,23 +1530,6 @@ public final class InfoConfigRenderer {
                 | ((col.r & 0xFF) << 16)
                 | ((col.g & 0xFF) << 8)
                 | (col.b & 0xFF);
-    }
-
-    private static String applyCharFilter(String raw, meteordevelopment.meteorclient.gui.utils.CharFilter filter) {
-        if (raw == null) {
-            return "";
-        }
-        if (filter == null) {
-            return raw;
-        }
-        StringBuilder sb = new StringBuilder(raw.length());
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            if (filter.filter(sb.toString(), c)) {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
     }
 
     private static String formatSettingName(String name) {
