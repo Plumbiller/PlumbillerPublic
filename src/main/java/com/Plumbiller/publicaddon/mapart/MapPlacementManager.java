@@ -490,17 +490,7 @@ public final class MapPlacementManager {
             }
             return InteractionResult.PASS;
         }
-        if (cfg.autoHang.get() && hasKnownAutoPlaceLayout()) {
-            BlockPos placement;
-            if (entity instanceof ItemFrame ife && ife.getItem().is(Items.FILLED_MAP)
-                    && ifePosFilter().test(ife)
-                    && (placement = getPlacement(ife.getItem(), cfg)) != null
-                    && !placement.equals(ife.blockPosition())) {
-
-            } else {
-                disableAutoPlace();
-            }
-        } else if (cfg.autoUnHang.get() && entity instanceof ItemFrame ife
+        if (cfg.autoUnHang.get() && entity instanceof ItemFrame ife
                 && ife.getItem().is(Items.FILLED_MAP)) {
             onMapRemoved(ife, cfg);
         }
@@ -518,13 +508,8 @@ public final class MapPlacementManager {
             return InteractionResult.FAIL;
         }
         if (!ife.getItem().isEmpty()) {
-            if (studioBlueprint != null && studioBlueprint.isAnchored() && cfg.autoHangAntiRotate.get()
+            if (studioBlueprint != null && studioBlueprint.isAnchored()
                     && studioBlueprint.isPlaneFrame(ife) && ife.getItem().is(Items.FILLED_MAP)) {
-                return InteractionResult.FAIL;
-            }
-            if (cfg.autoHang.get() && cfg.autoHangAntiRotate.get() && hasKnownAutoPlaceLayout()
-                    && ife.getItem().is(Items.FILLED_MAP)
-                    && getNearestMapPlacement(player, true, true, cfg) != null) {
                 return InteractionResult.FAIL;
             }
             return InteractionResult.PASS;
@@ -559,9 +544,6 @@ public final class MapPlacementManager {
             }
         }
 
-        if (cfg.autoHang.get() && recalcLayout(player, ife, stack, true, cfg)) {
-            return InteractionResult.PASS;
-        }
         if (cfg.handRestock.get()) {
             tryToStockNextMap(stack, hand, true, cfg);
         }
@@ -602,25 +584,6 @@ public final class MapPlacementManager {
             }
             return;
         }
-        if (!cfg.iframeAutoPlace.get())
-            return;
-        if (heldItem != Items.ITEM_FRAME && heldItem != Items.GLOW_ITEM_FRAME)
-            return;
-
-        BlockPos bp = hitResult.getBlockPos();
-        BlockState bs = world.getBlockState(bp);
-        if (!player.isSecondaryUseActive() && opensOnClick(world, bp, bs)) {
-            disableIframePlacer();
-            return;
-        }
-        iframePlaceAgainstBlock = bs.getBlock();
-        iframeItem = heldItem;
-        iframeDir = hitResult.getDirection();
-        iframeAxis = switch (iframeDir) {
-            case UP, DOWN -> bp.getY();
-            case EAST, WEST -> bp.getX();
-            case NORTH, SOUTH -> bp.getZ();
-        };
     }
 
     public void onEntityRemoved(Entity entity) {
@@ -644,10 +607,6 @@ public final class MapPlacementManager {
         }
         if (studioBlueprint != null && studioBlueprint.isAnchored()) {
             tickStudioBlueprint((LocalPlayer) mc.player, cfg);
-        } else if (cfg.autoHang.get()) {
-            synchronized (stacksHashesForCurrentData) {
-                placeNearestMap(mc.player, cfg);
-            }
         } else if (hasKnownAutoPlaceLayout()) {
             disableAutoPlace();
         }
@@ -718,9 +677,7 @@ public final class MapPlacementManager {
             tickCanvasPlacer(mc, cfg);
         }
 
-        if (cfg.iframeAutoPlace.get()) {
-            tickIframeAutoPlace(mc, cfg);
-        } else if (iframeDir != null) {
+        if (iframeDir != null) {
             disableIframePlacer();
         }
     }
@@ -1161,7 +1118,7 @@ public final class MapPlacementManager {
                     if (restockDeadlineNanos != deadline || mc.player != player || !player.isAlive()
                             || System.nanoTime() >= deadline)
                         return;
-                    if (!(allowOtherMapart ? cfg.handRestock.get() : cfg.autoHang.get()))
+                    if (!(allowOtherMapart && cfg.handRestock.get()))
                         return;
                     if (!player.getAbilities().instabuild
                             && ItemStack.matches(player.inventoryMenu.slots.get(prevSlot).getItem(), prevMapCopy)) {
@@ -1327,7 +1284,7 @@ public final class MapPlacementManager {
     }
 
     private boolean calcWidthUsingAdjIFrames(Player player, AxisData currAxisData, int a, int b, MapartHelper cfg) {
-        double scanDist = cfg.autoHangReach.get() + 3.0;
+        double scanDist = cfg.studioPlacerReach.get() + 3.0;
         Map<Vec3i, ItemFrame> ifes = getReachableItemFrames(player, scanDist).stream()
                 .collect(Collectors.toMap(ItemFrame::blockPosition, Function.identity(), (x, y) -> x));
 
@@ -1394,7 +1351,7 @@ public final class MapPlacementManager {
         InvUtils.getAllNestedItems(main.stream()).filter(s -> s.is(Items.FILLED_MAP)).forEach(mapItems::add);
         Direction ifeDir = ife.getDirection();
         AxisData ifeAxisData = getAxisData(ife);
-        double scanDist = cfg.autoHangReach.get() + 2.0;
+        double scanDist = cfg.studioPlacerReach.get() + 2.0;
         world.getEntitiesOfClass(ItemFrame.class, player.getBoundingBox().inflate(scanDist),
                 otherIfe -> otherIfe.getDirection() == ifeDir
                         && getAxisData(otherIfe).constAxis == ifeAxisData.constAxis)
@@ -1467,7 +1424,7 @@ public final class MapPlacementManager {
             String currName = currNameText.getString();
             String currPosStr = null;
             try {
-                if (!cfg.autoHang.get() || currIfe == null || currStack.getCount() != 1) {
+                if (true) {
                     disableAutoPlace();
                     return false;
                 }
@@ -1513,7 +1470,7 @@ public final class MapPlacementManager {
                         disableAutoPlace();
                         return false;
                     }
-                    getReachableItemFrames(player, cfg.autoHangReach.get() + 2.0).stream()
+                    getReachableItemFrames(player, cfg.studioPlacerReach.get() + 2.0).stream()
                             .map(ItemFrame::getItem).filter(s -> s.is(Items.FILLED_MAP))
                             .forEach(allMapItems::add);
                     currentData = MapRelationUtils.getRelatedMapsByName0(allMapItems, placeWorld);
@@ -1764,14 +1721,14 @@ public final class MapPlacementManager {
     private MapPlacementData getNearestMapPlacement(Player player, boolean allowOutsideReach,
             boolean allowMapInHand, MapartHelper cfg) {
         List<ItemStack> slots = player.inventoryMenu.slots.stream().map(Slot::getItem).toList();
-        double maxReach = allowOutsideReach ? 999.0 : cfg.autoHangReach.get();
+        double maxReach = allowOutsideReach ? 999.0 : cfg.studioPlacerReach.get();
         double maxReachSq = maxReach * maxReach;
         double bpScanDist = maxReach + 2.0;
         double bpScanDistSq = bpScanDist * bpScanDist;
 
         Map<Vec3i, ItemFrame> ifes = getReachableItemFrames(player, bpScanDist).stream()
                 .collect(Collectors.toMap(ItemFrame::blockPosition, Function.identity(), (x, y) -> x));
-        boolean canPlaceIframes = cfg.autoHangPlaceIframes.get();
+        boolean canPlaceIframes = false;
         if (!canPlaceIframes && ifes.isEmpty())
             return null;
 
@@ -1861,7 +1818,7 @@ public final class MapPlacementManager {
     }
 
     private void getMapIntoMainHand(LocalPlayer player, int slot, int bundleSlot, MapartHelper cfg) {
-        getMapIntoMainHand(player, slot, bundleSlot, cfg, cfg.autoHangInvDelay.get());
+        getMapIntoMainHand(player, slot, bundleSlot, cfg, cfg.studioPlacerDelay.get());
     }
 
     private void getMapIntoMainHand(LocalPlayer player, int slot, int bundleSlot, MapartHelper cfg, int delayTicks) {
@@ -2080,7 +2037,8 @@ public final class MapPlacementManager {
         if (ticksSinceStudioAction < studioDelay)
             return;
 
-        double maxReach = cfg.autoHangReach.get();
+        int maxPerTick = Math.max(1, cfg.studioPlacerMaxPerTick.get());
+        double maxReach = cfg.studioPlacerReach.get();
         double maxReachSq = maxReach * maxReach;
         double scanDist = maxReach + 2.0;
         AABB box = player.getBoundingBox().inflate(scanDist, scanDist, scanDist);
@@ -2093,8 +2051,11 @@ public final class MapPlacementManager {
 
         Vec3 eyePos = player.getEyePosition();
         List<CellTarget> targets = studioBlueprint.getAllTargets();
+        int actionsThisTick = 0;
 
         for (CellTarget target : targets) {
+            if (actionsThisTick >= maxPerTick)
+                break;
             ItemFrame ife = frameMap.get(target.framePos());
             if (ife == null || ife.getItem().isEmpty())
                 continue;
@@ -2103,15 +2064,21 @@ public final class MapPlacementManager {
             if (Arrays.stream(recentRemoveAttempts).anyMatch(id -> id == ife.getId()))
                 continue;
             if (isMisplacedBlueprintFrame(mc, ife, studioBlueprint.getCellUuid(target.col(), target.row()))) {
+                if (++removeAttemptIdx >= recentRemoveAttempts.length)
+                    removeAttemptIdx = 0;
                 recentRemoveAttempts[removeAttemptIdx] = ife.getId();
                 ticksSinceStudioAction = 0;
+                actionsThisTick++;
                 final ItemFrame wrongIfe = ife;
                 runAutomatedInteraction(() -> mc.gameMode.attack(player, wrongIfe));
-                return;
             }
         }
+        if (actionsThisTick >= maxPerTick)
+            return;
 
         for (CellTarget target : targets) {
+            if (actionsThisTick >= maxPerTick)
+                break;
             ItemFrame ife = frameMap.get(target.framePos());
             if (ife == null || !ife.getItem().is(Items.FILLED_MAP))
                 continue;
@@ -2123,160 +2090,125 @@ public final class MapPlacementManager {
             UUID actual = st == null ? null : MapGroupUtils.getIdForMapState(st, false);
             UUID expected = studioBlueprint.getCellUuid(target.col(), target.row());
             if (StudioBlueprint.matchesCell(expected, actual) && (ife.getRotation() % 4) != target.targetRotSteps()) {
+                if (++placeAttemptIdx >= recentPlaceAttempts.length)
+                    placeAttemptIdx = 0;
                 recentPlaceAttempts[placeAttemptIdx] = ife.getId();
                 ticksSinceStudioAction = 0;
+                actionsThisTick++;
                 Vec3 interactionPos = new Vec3(ife.getX(), ife.getY() + 0.0625, ife.getZ());
                 runAutomatedInteraction(() -> MultiVersionCompat.interactEntityAt(
                         mc.gameMode, player, ife, interactionPos, InteractionHand.MAIN_HAND));
-                return;
             }
         }
+        if (actionsThisTick >= maxPerTick)
+            return;
 
-
-        boolean canPlaceIframes = cfg.autoHangPlaceIframes.get();
-        Direction wallFacing = studioBlueprint.wallFacing();
         List<Slot> slots = player.inventoryMenu.slots;
-        int selected = MultiVersionCompat.getSelectedSlot(player.getInventory());
+        while (actionsThisTick < maxPerTick) {
+            int selected = MultiVersionCompat.getSelectedSlot(player.getInventory());
+            double nearestDistSq = Double.MAX_VALUE;
+            CellTarget bestTarget = null;
+            ItemFrame bestIfe = null;
+            int bestSlot = -1;
+            int bestBundleSlot = -1;
+            boolean bestInHotbar = false;
 
-        double nearestDistSq = Double.MAX_VALUE;
-        CellTarget bestTarget = null;
-        ItemFrame bestIfe = null;
-        int bestSlot = -1;
-        int bestBundleSlot = -1;
-        boolean bestInHotbar = false;
-
-        for (CellTarget target : targets) {
-            ItemFrame ife = frameMap.get(target.framePos());
-            Vec3 targetEye;
-            if (ife == null) {
-                if (!canPlaceIframes)
-                    continue;
-                BlockPos supportBp = target.framePos().relative(wallFacing.getOpposite());
-                if (mc.level.getBlockState(supportBp).isAir())
-                    continue;
-                int bpHash = target.framePos().hashCode() + 1;
-                if (Arrays.stream(recentPlaceAttempts).anyMatch(h -> h == bpHash))
-                    continue;
-                targetEye = getPlaceAgainstSurface(target.framePos(), wallFacing);
-            } else {
-                if (!ife.getItem().isEmpty())
+            for (CellTarget target : targets) {
+                ItemFrame ife = frameMap.get(target.framePos());
+                if (ife == null || !ife.getItem().isEmpty())
                     continue;
                 if (Arrays.stream(recentPlaceAttempts).anyMatch(id -> id == ife.getId()))
                     continue;
-                targetEye = ife.getEyePosition();
-            }
 
-            double distSq = targetEye.distanceToSqr(eyePos);
-            if (distSq > maxReachSq)
-                continue;
-
-            UUID expected = studioBlueprint.getCellUuid(target.col(), target.row());
-            for (int i = slots.size() - 1; i >= 0; --i) {
-                ItemStack slotStack = slots.get(i).getItem();
-                boolean isHotbar = i >= 36 && i < 45 && slotStack.is(Items.FILLED_MAP);
-                if (bestInHotbar && !isHotbar)
+                double distSq = ife.getEyePosition().distanceToSqr(eyePos);
+                if (distSq > maxReachSq)
                     continue;
 
-                BundleContents contents = slotStack.get(DataComponents.BUNDLE_CONTENTS);
-                int bundleSz = contents != null ? contents.size() : 0;
-                boolean allowOnlyTop = !cfg.useBundlePacket.get();
-                int topSlot = cfg.bundlesAreReversed.get() ? bundleSz - 1 : 0;
-
-                for (int j = -1; j < bundleSz; ++j) {
-                    ItemStack mapStack;
-                    if (j == -1) {
-                        mapStack = slotStack;
-                    } else if (allowOnlyTop && j != topSlot) {
-                        continue;
-                    } else {
-                        mapStack = MultiVersionCompat.getBundleItem(contents, j);
-                    }
-                    if (!mapStack.is(Items.FILLED_MAP))
-                        continue;
-                    MapItemSavedData st = MapItem.getSavedData(mapStack, mc.level);
-                    if (st == null && MapStateCacher.loadMapStateByName(mapStack, mc.level)) {
-                        st = MapItem.getSavedData(mapStack, mc.level);
-                    }
-                    UUID actual = st == null ? null : MapGroupUtils.getIdForMapState(st, false);
-                    if (!StudioBlueprint.matchesCell(expected, actual))
+                UUID expected = studioBlueprint.getCellUuid(target.col(), target.row());
+                for (int i = slots.size() - 1; i >= 0; --i) {
+                    ItemStack slotStack = slots.get(i).getItem();
+                    boolean isHotbar = i >= 36 && i < 45 && slotStack.is(Items.FILLED_MAP);
+                    if (bestInHotbar && !isHotbar)
                         continue;
 
-                    boolean inHand = isHotbar && i - 36 == selected;
-                    if (inHand || distSq < nearestDistSq || (isHotbar && !bestInHotbar)) {
-                        nearestDistSq = distSq;
-                        bestTarget = target;
-                        bestIfe = ife;
-                        bestSlot = i;
-                        bestBundleSlot = j;
-                        bestInHotbar = isHotbar;
-                        if (inHand)
-                            break;
+                    BundleContents contents = slotStack.get(DataComponents.BUNDLE_CONTENTS);
+                    int bundleSz = contents != null ? contents.size() : 0;
+                    boolean allowOnlyTop = !cfg.useBundlePacket.get();
+                    int topSlot = cfg.bundlesAreReversed.get() ? bundleSz - 1 : 0;
+
+                    for (int j = -1; j < bundleSz; ++j) {
+                        ItemStack mapStack;
+                        if (j == -1) {
+                            mapStack = slotStack;
+                        } else if (allowOnlyTop && j != topSlot) {
+                            continue;
+                        } else {
+                            mapStack = MultiVersionCompat.getBundleItem(contents, j);
+                        }
+                        if (!mapStack.is(Items.FILLED_MAP))
+                            continue;
+                        MapItemSavedData st = MapItem.getSavedData(mapStack, mc.level);
+                        if (st == null && MapStateCacher.loadMapStateByName(mapStack, mc.level)) {
+                            st = MapItem.getSavedData(mapStack, mc.level);
+                        }
+                        UUID actual = st == null ? null : MapGroupUtils.getIdForMapState(st, false);
+                        if (!StudioBlueprint.matchesCell(expected, actual))
+                            continue;
+
+                        boolean inHand = isHotbar && i - 36 == selected;
+                        if (inHand || distSq < nearestDistSq || (isHotbar && !bestInHotbar)) {
+                            nearestDistSq = distSq;
+                            bestTarget = target;
+                            bestIfe = ife;
+                            bestSlot = i;
+                            bestBundleSlot = j;
+                            bestInHotbar = isHotbar;
+                            if (inHand)
+                                break;
+                        }
                     }
                 }
             }
-        }
 
-        if (bestTarget == null)
-            return;
+            if (bestTarget == null)
+                return;
 
-        if (player.inventoryMenu != null && !player.inventoryMenu.getCarried().isEmpty()) {
-            for (int i = 44; i >= 0; --i) {
-                if (!player.inventoryMenu.slots.get(i).hasItem()) {
-                    ticksSinceStudioAction = 0;
-                    ClickUtils.executeClicks(c -> true, () -> ticksSinceStudioAction = 0,
-                            new InvAction(i, 0, ActionType.CLICK));
-                    return;
+            if (player.inventoryMenu != null && !player.inventoryMenu.getCarried().isEmpty()) {
+                for (int i = 44; i >= 0; --i) {
+                    if (!player.inventoryMenu.slots.get(i).hasItem()) {
+                        ticksSinceStudioAction = 0;
+                        ClickUtils.executeClicks(c -> true, () -> ticksSinceStudioAction = 0,
+                                new InvAction(i, 0, ActionType.CLICK));
+                        return;
+                    }
                 }
+                return;
             }
-            return;
-        }
 
-        if (bestIfe == null) {
-            InteractionHand hand;
-            if (isIFrame(player.getMainHandItem().getItem())) {
-                hand = InteractionHand.MAIN_HAND;
-            } else if (isIFrame(player.getOffhandItem().getItem())) {
-                hand = InteractionHand.OFF_HAND;
-            } else {
-                NonNullList<ItemStack> main = MultiVersionCompat.getMainStacks(player.getInventory());
-                int hbSlot = 0;
-                while (hbSlot < 9 && !isIFrame(main.get(hbSlot).getItem()))
-                    ++hbSlot;
-                if (hbSlot == 9)
-                    return;
-                MultiVersionCompat.setSelectedSlot(player.getInventory(), hbSlot);
-                if (studioDelay > 0) {
-                    ticksSinceStudioAction = 0;
-                    return;
-                }
-                hand = InteractionHand.MAIN_HAND;
+            if (bestSlot != selected + 36 || bestBundleSlot != -1) {
+                getMapIntoMainHand(player, bestSlot, bestBundleSlot, cfg, studioDelay);
+                return;
             }
-            recentPlaceAttempts[placeAttemptIdx] = bestTarget.framePos().hashCode() + 1;
+
+            ItemStack mainHand = player.getMainHandItem();
+            if (!mainHand.is(Items.FILLED_MAP)) {
+                return;
+            }
+
+            if (maxPerTick == 1) {
+                MapStateTracker.setCurrentlyBeingPlacedMapArt(mainHand, selected, bestIfe);
+            }
+            if (++placeAttemptIdx >= recentPlaceAttempts.length)
+                placeAttemptIdx = 0;
+            recentPlaceAttempts[placeAttemptIdx] = bestIfe.getId();
+            lastPlaceAttemptIdx = placeAttemptIdx;
             ticksSinceStudioAction = 0;
-            BlockHitResult hit = new BlockHitResult(getPlaceAgainstSurface(bestTarget.framePos(), wallFacing),
-                    wallFacing, bestTarget.framePos().relative(wallFacing.getOpposite()), false);
-            mc.gameMode.useItemOn(player, hand, hit);
-            return;
+            actionsThisTick++;
+            Vec3 interactionPos = new Vec3(bestIfe.getX(), bestIfe.getY() + 0.0625, bestIfe.getZ());
+            final ItemFrame targetIfe = bestIfe;
+            runAutomatedInteraction(() -> MultiVersionCompat.interactEntityAt(
+                    mc.gameMode, player, targetIfe, interactionPos, InteractionHand.MAIN_HAND));
         }
-
-        if (bestSlot != selected + 36 || bestBundleSlot != -1) {
-            getMapIntoMainHand(player, bestSlot, bestBundleSlot, cfg, studioDelay);
-            return;
-        }
-
-        ItemStack mainHand = player.getMainHandItem();
-        if (!mainHand.is(Items.FILLED_MAP)) {
-            return;
-        }
-
-        MapStateTracker.setCurrentlyBeingPlacedMapArt(mainHand, selected, bestIfe);
-        recentPlaceAttempts[placeAttemptIdx] = bestIfe.getId();
-        lastPlaceAttemptIdx = placeAttemptIdx;
-        ticksSinceStudioAction = 0;
-        Vec3 interactionPos = new Vec3(bestIfe.getX(), bestIfe.getY() + 0.0625, bestIfe.getZ());
-        final ItemFrame targetIfe = bestIfe;
-        runAutomatedInteraction(() -> MultiVersionCompat.interactEntityAt(
-                mc.gameMode, player, targetIfe, interactionPos, InteractionHand.MAIN_HAND));
     }
 
 
@@ -2508,7 +2440,8 @@ public final class MapPlacementManager {
         recentIframeAttempts[iframeAttemptIdx] = null;
 
         ++ticksSinceCanvasPlace;
-        int delay = cfg.studioPlacerDelay.get();
+        int delay = cfg.canvasPlacerDelay.get();
+        int maxPerTick = Math.max(1, cfg.canvasPlacerMaxPerTick.get());
 
         int minX = Math.min(canvasCorner1.getX(), canvasCorner2.getX());
         int maxX = Math.max(canvasCorner1.getX(), canvasCorner2.getX());
@@ -2524,15 +2457,14 @@ public final class MapPlacementManager {
             existingFrames.add(ife.blockPosition());
         }
 
-        double maxReach = cfg.iframeReach.get();
+        double maxReach = cfg.canvasPlacerReach.get();
         double maxReachSq = maxReach * maxReach;
         Vec3 eyePos = mc.player.getEyePosition();
 
         int missingCount = 0;
         int blockedCount = 0;
         int totalSpots = 0;
-        BlockPos bestPos = null;
-        double bestDistSq = Double.MAX_VALUE;
+        List<BlockPos> candidates = new ArrayList<>();
 
         for (int x = minX; x <= maxX; ++x) {
             for (int y = minY; y <= maxY; ++y) {
@@ -2549,9 +2481,8 @@ public final class MapPlacementManager {
                     if (Arrays.stream(recentIframeAttempts).anyMatch(a -> a != null && bp.equals(a)))
                         continue;
                     double dSq = getPlaceAgainstSurface(bp, canvasFacing).distanceToSqr(eyePos);
-                    if (dSq <= maxReachSq && dSq < bestDistSq) {
-                        bestDistSq = dSq;
-                        bestPos = bp;
+                    if (dSq <= maxReachSq) {
+                        candidates.add(bp);
                     }
                 }
             }
@@ -2566,46 +2497,58 @@ public final class MapPlacementManager {
             return;
         }
 
-        if (bestPos == null || ticksSinceCanvasPlace < delay)
+        if (candidates.isEmpty() || ticksSinceCanvasPlace < delay)
             return;
 
-        InteractionHand hand;
-        if (isIFrame(mc.player.getMainHandItem().getItem())) {
-            hand = InteractionHand.MAIN_HAND;
-        } else if (isIFrame(mc.player.getOffhandItem().getItem())) {
-            hand = InteractionHand.OFF_HAND;
-        } else {
-            NonNullList<ItemStack> main = MultiVersionCompat.getMainStacks(mc.player.getInventory());
-            int hbSlot = -1;
-            for (int i = 0; i < 9; ++i) {
-                if (main.get(i).getItem() == canvasFrameItem) {
-                    hbSlot = i;
-                    break;
-                }
-            }
-            if (hbSlot == -1) {
+        candidates.sort(Comparator.comparingDouble(bp -> getPlaceAgainstSurface(bp, canvasFacing).distanceToSqr(eyePos)));
+
+        int placedThisTick = 0;
+        for (BlockPos targetBp : candidates) {
+            if (placedThisTick >= maxPerTick)
+                break;
+
+            InteractionHand hand;
+            if (isIFrame(mc.player.getMainHandItem().getItem())) {
+                hand = InteractionHand.MAIN_HAND;
+            } else if (isIFrame(mc.player.getOffhandItem().getItem())) {
+                hand = InteractionHand.OFF_HAND;
+            } else {
+                NonNullList<ItemStack> main = MultiVersionCompat.getMainStacks(mc.player.getInventory());
+                int hbSlot = -1;
                 for (int i = 0; i < 9; ++i) {
-                    if (isIFrame(main.get(i).getItem())) {
+                    if (main.get(i).getItem() == canvasFrameItem) {
                         hbSlot = i;
                         break;
                     }
                 }
+                if (hbSlot == -1) {
+                    for (int i = 0; i < 9; ++i) {
+                        if (isIFrame(main.get(i).getItem())) {
+                            hbSlot = i;
+                            break;
+                        }
+                    }
+                }
+                if (hbSlot == -1)
+                    break;
+                MultiVersionCompat.setSelectedSlot(playerInv(mc), hbSlot);
+                if (delay > 0) {
+                    ticksSinceCanvasPlace = 0;
+                    return;
+                }
+                hand = InteractionHand.MAIN_HAND;
             }
-            if (hbSlot == -1)
-                return;
-            MultiVersionCompat.setSelectedSlot(playerInv(mc), hbSlot);
-            if (delay > 0) {
-                ticksSinceCanvasPlace = 0;
-                return;
-            }
-            hand = InteractionHand.MAIN_HAND;
-        }
 
-        recentIframeAttempts[iframeAttemptIdx] = bestPos;
-        ticksSinceCanvasPlace = 0;
-        BlockPos supportBp = bestPos.relative(canvasFacing.getOpposite());
-        BlockHitResult hit = new BlockHitResult(getPlaceAgainstSurface(bestPos, canvasFacing), canvasFacing, supportBp, false);
-        runAutomatedInteraction(() -> mc.gameMode.useItemOn(mc.player, hand, hit));
+            if (++iframeAttemptIdx >= recentIframeAttempts.length)
+                iframeAttemptIdx = 0;
+            recentIframeAttempts[iframeAttemptIdx] = targetBp;
+            ticksSinceCanvasPlace = 0;
+            placedThisTick++;
+            BlockPos supportBp = targetBp.relative(canvasFacing.getOpposite());
+            BlockHitResult hit = new BlockHitResult(getPlaceAgainstSurface(targetBp, canvasFacing), canvasFacing, supportBp, false);
+            final InteractionHand useHand = hand;
+            runAutomatedInteraction(() -> mc.gameMode.useItemOn(mc.player, useHand, hit));
+        }
     }
 
     public void renderVisuals(Render3DEvent event, Minecraft mc, MapartHelper cfg) {
@@ -2786,97 +2729,6 @@ public final class MapPlacementManager {
 
     private static boolean opensOnClick(Level world, BlockPos bp, BlockState bs) {
         return bs.getMenuProvider(world, bp) != null || bs.getBlock() instanceof EnderChestBlock;
-    }
-
-    private boolean isValidIframePlacement(BlockPos bp, Level world, List<ItemFrame> existingIfes,
-            boolean sneaking, MapartHelper cfg) {
-        if (distFromIframePlane(bp) != 0)
-            return false;
-        BlockState bs = world.getBlockState(bp);
-        if (!sneaking && opensOnClick(world, bp, bs))
-            return false;
-        if (cfg.iframeMustMatchBlock.get() && bs.getBlock() != iframePlaceAgainstBlock)
-            return false;
-
-        BlockPos ifeBp = bp.relative(iframeDir);
-        BlockState ifeBs = world.getBlockState(ifeBp);
-        if (ifeBs.isCollisionShapeFullBlock(world, ifeBp) || ifeBs.isRedstoneConductor(world, ifeBp))
-            return false;
-        if (existingIfes.stream().anyMatch(ife -> ife.blockPosition().equals(ifeBp)))
-            return false;
-        if (cfg.iframeMustConnect.get()
-                && existingIfes.stream().noneMatch(ife -> ife.blockPosition().distManhattan(ifeBp) == 1))
-            return false;
-        return true;
-    }
-
-    private void tickIframeAutoPlace(Minecraft mc, MapartHelper cfg) {
-        if (iframeDir == null || mc.player == null || mc.level == null || mc.gameMode == null)
-            return;
-
-        if (++iframeAttemptIdx >= recentIframeAttempts.length)
-            iframeAttemptIdx = 0;
-        recentIframeAttempts[iframeAttemptIdx] = null;
-
-        Vec3 vel = mc.player.getDeltaMovement();
-        if (vel.x * vel.x + vel.z * vel.z > 0.0001 || Math.abs(vel.y) > 0.08)
-            return;
-
-        double maxReach = cfg.iframeReach.get();
-        int scanDist = (int) (maxReach + 2);
-        BlockPos clientBp = mc.player.blockPosition();
-        if (distFromIframePlane(clientBp) > scanDist)
-            return;
-
-        AABB box = mc.player.getBoundingBox().inflate(scanDist, scanDist, scanDist);
-        List<ItemFrame> ifes = mc.level.getEntitiesOfClass(ItemFrame.class, box,
-                ife -> ife.getDirection() == iframeDir
-                        && distFromIframePlane(ife.blockPosition().relative(iframeDir.getOpposite())) == 0);
-
-        Vec3 eyePos = mc.player.getEyePosition();
-        boolean sneaking = mc.player.isSecondaryUseActive();
-        Optional<BlockPos> closest = MultiVersionCompat.withinManhattanStream(clientBp, scanDist, scanDist, scanDist)
-                .filter(bp -> isValidIframePlacement(bp, mc.level, ifes, sneaking, cfg))
-                .filter(bp -> getIframePlaceSurface(bp).distanceToSqr(eyePos) <= maxReach * maxReach)
-                .filter(bp -> Arrays.stream(recentIframeAttempts).noneMatch(a -> a != null && bp.equals(a)))
-                .findFirst();
-        if (closest.isEmpty())
-            return;
-
-        InteractionHand hand;
-        if (mc.player.getOffhandItem().getItem() == iframeItem) {
-            hand = InteractionHand.OFF_HAND;
-        } else {
-            hand = InteractionHand.MAIN_HAND;
-            if (mc.player.getMainHandItem().getItem() != iframeItem) {
-                NonNullList<ItemStack> main = MultiVersionCompat.getMainStacks(mc.player.getInventory());
-                int hbSlot = 0;
-                while (hbSlot < 9 && main.get(hbSlot).getItem() != iframeItem)
-                    ++hbSlot;
-                if (hbSlot == 9)
-                    return;
-                MultiVersionCompat.setSelectedSlot(playerInv(mc), hbSlot);
-                return;
-            }
-        }
-
-        BlockPos bp = closest.get().immutable();
-        recentIframeAttempts[iframeAttemptIdx] = bp;
-        if (cfg.iframeRaycast.get()) {
-            BlockHitResult hit = new BlockHitResult(getIframePlaceSurface(bp), iframeDir, bp, false);
-            if (cfg.iframeRotatePlayer.get()) {
-                mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
-                        hit.getLocation());
-            }
-            mc.gameMode.useItemOn(mc.player, hand, hit);
-        } else {
-            BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(bp), iframeDir, bp, true);
-            mc.gameMode.useItemOn(mc.player, hand, hit);
-            if (mc.getConnection() != null) {
-                mc.getConnection().send(new ServerboundPlayerActionPacket(
-                        ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ZERO, Direction.DOWN));
-            }
-        }
     }
 
     private static net.minecraft.world.entity.player.Inventory playerInv(Minecraft mc) {

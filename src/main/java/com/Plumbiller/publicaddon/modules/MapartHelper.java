@@ -544,44 +544,13 @@ public class MapartHelper extends Module {
             .defaultValue(true)
             .build());
 
-    public final Setting<Boolean> autoHang = sgPlacement.add(new BoolSetting.Builder()
-            .name("auto-hang")
-            .description("Automatically hang named NxM maparts onto nearby item frames once layout is inferred.")
-            .defaultValue(false)
-            .build());
-
-    public final Setting<Double> autoHangReach = sgPlacement.add(new DoubleSetting.Builder()
-            .name("auto-hang-reach")
-            .description("Reach distance for Auto-Hang.")
+    public final Setting<Double> studioPlacerReach = sgPlacement.add(new DoubleSetting.Builder()
+            .name("arm-placer-reach")
+            .description("Reach distance for the MapArt Studio Arm Placer.")
             .defaultValue(4.5)
             .min(2.0)
             .max(6.0)
             .sliderMax(5.5)
-            .visible(autoHang::get)
-            .build());
-
-    public final Setting<Boolean> autoHangPlaceIframes = sgPlacement.add(new BoolSetting.Builder()
-            .name("auto-hang-place-iframes")
-            .description("Automatically place missing item frames when Auto-Hang reaches an empty wall spot.")
-            .defaultValue(false)
-            .visible(autoHang::get)
-            .build());
-
-    public final Setting<Boolean> autoHangAntiRotate = sgPlacement.add(new BoolSetting.Builder()
-            .name("auto-hang-anti-rotate")
-            .description("Ignore accidental clicks that would rotate already-placed map pieces during Auto-Hang.")
-            .defaultValue(true)
-            .visible(autoHang::get)
-            .build());
-
-    public final Setting<Integer> autoHangInvDelay = sgPlacement.add(new IntSetting.Builder()
-            .name("auto-hang-inv-delay")
-            .description("Delay ticks after restocking a map into your hand before placing it.")
-            .defaultValue(1)
-            .min(0)
-            .max(10)
-            .sliderMax(6)
-            .visible(autoHang::get)
             .build());
 
     public final Setting<Integer> studioPlacerDelay = sgPlacement.add(new IntSetting.Builder()
@@ -592,6 +561,45 @@ public class MapartHelper extends Module {
             .max(20)
             .sliderMin(0)
             .sliderMax(20)
+            .build());
+
+    public final Setting<Integer> studioPlacerMaxPerTick = sgPlacement.add(new IntSetting.Builder()
+            .name("arm-placer-max-per-tick")
+            .description("Maximum maps placed, rotated, or removed per tick by the Studio Arm Placer.")
+            .defaultValue(1)
+            .min(1)
+            .max(8)
+            .sliderMin(1)
+            .sliderMax(6)
+            .build());
+
+    public final Setting<Double> canvasPlacerReach = sgPlacement.add(new DoubleSetting.Builder()
+            .name("canvas-placer-reach")
+            .description("Reach distance for MapArt Studio Place Canvas.")
+            .defaultValue(4.5)
+            .min(2.0)
+            .max(6.0)
+            .sliderMax(5.5)
+            .build());
+
+    public final Setting<Integer> canvasPlacerDelay = sgPlacement.add(new IntSetting.Builder()
+            .name("canvas-placer-delay")
+            .description("Delay in ticks between Place Canvas item frame placements.")
+            .defaultValue(2)
+            .min(0)
+            .max(20)
+            .sliderMin(0)
+            .sliderMax(20)
+            .build());
+
+    public final Setting<Integer> canvasPlacerMaxPerTick = sgPlacement.add(new IntSetting.Builder()
+            .name("canvas-placer-max-per-tick")
+            .description("Maximum item frames placed per tick by MapArt Studio Place Canvas.")
+            .defaultValue(1)
+            .min(1)
+            .max(8)
+            .sliderMin(1)
+            .sliderMax(6)
             .build());
 
     public final Setting<Boolean> autoUnHang = sgPlacement.add(new BoolSetting.Builder()
@@ -612,56 +620,11 @@ public class MapartHelper extends Module {
 
     public final Setting<Double> autoUnHangReach = sgPlacement.add(new DoubleSetting.Builder()
             .name("auto-unhang-reach")
-            .description("Reach distance for Auto-UnHang.")
+            .description("Reach distance for Auto-UnHang and Studio Unhang / Break Canvas.")
             .defaultValue(4.5)
             .min(2.0)
             .max(6.0)
             .sliderMax(5.5)
-            .visible(autoUnHang::get)
-            .build());
-
-    public final Setting<Boolean> iframeAutoPlace = sgPlacement.add(new BoolSetting.Builder()
-            .name("iframe-auto-place")
-            .description("Mass-place item frames onto a wall starting from the first wall block clicked.")
-            .defaultValue(false)
-            .build());
-
-    public final Setting<Boolean> iframeMustMatchBlock = sgPlacement.add(new BoolSetting.Builder()
-            .name("iframe-match-block")
-            .description("Only auto-place item frames on the same backing block type as the starting block.")
-            .defaultValue(true)
-            .visible(iframeAutoPlace::get)
-            .build());
-
-    public final Setting<Boolean> iframeMustConnect = sgPlacement.add(new BoolSetting.Builder()
-            .name("iframe-must-connect")
-            .description("Only auto-place item frames adjacent to existing wall blocks.")
-            .defaultValue(true)
-            .visible(iframeAutoPlace::get)
-            .build());
-
-    public final Setting<Double> iframeReach = sgPlacement.add(new DoubleSetting.Builder()
-            .name("iframe-reach")
-            .description("Reach distance for iFrame Auto-Place.")
-            .defaultValue(4.5)
-            .min(2.0)
-            .max(6.0)
-            .sliderMax(5.5)
-            .visible(iframeAutoPlace::get)
-            .build());
-
-    public final Setting<Boolean> iframeRaycast = sgPlacement.add(new BoolSetting.Builder()
-            .name("iframe-raycast-check")
-            .description("Check line of sight before auto-placing item frames.")
-            .defaultValue(true)
-            .visible(iframeAutoPlace::get)
-            .build());
-
-    public final Setting<Boolean> iframeRotatePlayer = sgPlacement.add(new BoolSetting.Builder()
-            .name("iframe-rotate-player")
-            .description("Look toward target blocks while auto-placing item frames.")
-            .defaultValue(false)
-            .visible(iframeAutoPlace::get)
             .build());
 
 

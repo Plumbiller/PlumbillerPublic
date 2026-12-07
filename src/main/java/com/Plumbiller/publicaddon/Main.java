@@ -41,7 +41,6 @@ public class Main extends MeteorAddon {
         Modules.get().add(new PlumbillerChat());
         Modules.get().add(new DisplayFutureItems());
         Modules.get().add(new Spleef());
-        Modules.get().add(new ChatPlumbillificator());
         Modules.get().add(new ChatHighlight());
         FutureItemRegistry.ensureInitialized();
 
