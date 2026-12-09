@@ -1,5 +1,5 @@
 # PlumbillerPublic
-
+THIS IS A SNAPSHOT, EXPECT BUGS AND IF YOU FIND ANY, LET ME KNOW, THANK YOU.
 &dPlumbillerPublic&r is a Public mod created by &dPlumbiller&r.
 
 # Contributions
