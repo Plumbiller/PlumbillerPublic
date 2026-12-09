@@ -18,8 +18,12 @@ import com.Plumbiller.publicaddon.core.event.EventHandler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentContents;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
+import net.minecraft.network.chat.contents.ObjectContents;
+import net.minecraft.network.chat.contents.PlainTextContents;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
@@ -421,15 +425,7 @@ public class BetterTabFix extends Module {
         }
 
         if (color != null) {
-            String nameString = name.getString();
-
-            for (ChatFormatting format : ChatFormatting.values()) {
-                if (MultiVersionCompat.isColorFormatting(format))
-                    nameString = nameString.replace(format.toString(), "");
-            }
-
-            name = Component.literal(nameString)
-                    .setStyle(name.getStyle().withColor(TextColor.fromRgb(color.getPacked())));
+            name = recolorComponent(name, TextColor.fromRgb(color.getPacked()), null);
         }
 
         if (gamemode.get()) {
@@ -450,6 +446,48 @@ public class BetterTabFix extends Module {
         }
 
         return name;
+    }
+
+    private MutableComponent recolorComponent(Component component, TextColor targetColor, TextColor inheritedOriginalColor) {
+        ComponentContents contents = component.getContents();
+        Style originalStyle = component.getStyle();
+        TextColor effectiveOriginalColor = originalStyle.getColor() != null
+                ? originalStyle.getColor()
+                : inheritedOriginalColor;
+
+        MutableComponent copy;
+        if (contents instanceof ObjectContents) {
+            copy = component.plainCopy();
+            TextColor objectColor = effectiveOriginalColor != null
+                    ? effectiveOriginalColor
+                    : TextColor.fromLegacyFormat(ChatFormatting.WHITE);
+            copy.setStyle(originalStyle.withColor(objectColor));
+        } else if (contents instanceof PlainTextContents plain) {
+            copy = Component.literal(stripColorCodes(plain.text()));
+            copy.setStyle(originalStyle.withColor(targetColor));
+        } else {
+            copy = component.plainCopy();
+            copy.setStyle(originalStyle.withColor(targetColor));
+        }
+
+        for (Component sibling : component.getSiblings()) {
+            copy.append(recolorComponent(sibling, targetColor, effectiveOriginalColor));
+        }
+
+        return copy;
+    }
+
+    private String stripColorCodes(String text) {
+        if (text.isEmpty() || text.indexOf('§') == -1) {
+            return text;
+        }
+        String result = text;
+        for (ChatFormatting format : ChatFormatting.values()) {
+            if (MultiVersionCompat.isColorFormatting(format)) {
+                result = result.replace(format.toString(), "");
+            }
+        }
+        return result;
     }
 
     public enum SortMode {

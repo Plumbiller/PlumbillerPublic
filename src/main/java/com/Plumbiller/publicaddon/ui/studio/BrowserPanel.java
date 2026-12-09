@@ -694,7 +694,7 @@ public final class BrowserPanel {
             return cfg != null ? (0xFF000000 | rgb(cfg.colorCensored.get())) : 0xFFEF4444;
         if (MapGroupUtils.getCurrentGroup() != null && !e.isInActiveGroup())
             return cfg != null ? (0xFF000000 | rgb(cfg.colorNotInGroup.get())) : 0xFFF59E0B;
-        if (e.sources.contains(MapSource.INVENTORY))
+        if (e.sources.contains(MapSource.INVENTORY) || e.sources.contains(MapSource.NESTED_INVENTORY))
             return cfg != null ? (0xFF000000 | rgb(cfg.colorInInv.get())) : 0xFF22C55E;
         if (e.isPlacedInWorld())
             return cfg != null ? (0xFF000000 | rgb(cfg.colorInIframe.get())) : 0xFFA855F7;

@@ -5,8 +5,13 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class ChatUtils {
+    private static final Pattern FORMAT_TOKEN = Pattern.compile("\\((default|highlight|underline)\\)");
     private ChatUtils() {
     }
 
@@ -68,8 +73,34 @@ public final class ChatUtils {
                 .append(Component.literal(prefix == null || prefix.isBlank() ? "Plumbiller" : prefix)
                         .withStyle(ChatFormatting.AQUA))
                 .append(Component.literal("] ").withStyle(ChatFormatting.GRAY))
-                .append(Component.literal(text).withStyle(bodyColor));
+                .append(parseFormattedText(text, bodyColor));
         sendMsg(msg);
+    }
+
+    private static MutableComponent parseFormattedText(String text, ChatFormatting defaultColor) {
+        MutableComponent root = Component.empty();
+        if (text == null || text.isEmpty()) {
+            return root;
+        }
+        Style currentStyle = Style.EMPTY.withColor(defaultColor);
+        Matcher matcher = FORMAT_TOKEN.matcher(text);
+        int lastEnd = 0;
+        while (matcher.find()) {
+            if (matcher.start() > lastEnd) {
+                root.append(Component.literal(text.substring(lastEnd, matcher.start())).setStyle(currentStyle));
+            }
+            String token = matcher.group(1);
+            switch (token) {
+                case "default" -> currentStyle = Style.EMPTY.withColor(defaultColor);
+                case "highlight" -> currentStyle = currentStyle.withColor(ChatFormatting.WHITE);
+                case "underline" -> currentStyle = currentStyle.withUnderlined(true);
+            }
+            lastEnd = matcher.end();
+        }
+        if (lastEnd < text.length()) {
+            root.append(Component.literal(text.substring(lastEnd)).setStyle(currentStyle));
+        }
+        return root;
     }
 
     private static String format(String fmt, Object... args) {

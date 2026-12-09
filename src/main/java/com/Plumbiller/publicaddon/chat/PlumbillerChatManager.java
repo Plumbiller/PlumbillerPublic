@@ -431,7 +431,7 @@ public final class PlumbillerChatManager {
                                     Component.literal("RSA Keygen / Registration Failed").withStyle(ChatFormatting.RED),
                                     Component.literal(regResult.message).withStyle(ChatFormatting.GRAY),
                                     5, 60, 15);
-                            ChatUtils.error("PlumbillerChat setup failed: %s", regResult.message);
+                            ChatUtils.error("PlumbillerChat", "Setup failed: %s", regResult.message);
                             MultiVersionCompat.setScreen(mc, new PlumbillerChatSetupScreen(getModule()));
                         });
                     }
@@ -466,7 +466,7 @@ public final class PlumbillerChatManager {
                         if (mc.getSoundManager() != null) {
                             mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.1f));
                         }
-                        ChatUtils.info("PlumbillerChat configured as (highlight)%s(default) (Fingerprint: (highlight)%s(default))",
+                        ChatUtils.info("PlumbillerChat", "Configured as (highlight)%s(default) (Fingerprint: (highlight)%s(default))",
                                 newId.username, ChatCrypto.formatSafetyNumber(newId.fingerprint));
                         MultiVersionCompat.setScreen(mc, new PlumbillerChatScreen(getModule()));
                     });
@@ -480,7 +480,7 @@ public final class PlumbillerChatManager {
                                 Component.literal("RSA Key Generation Error").withStyle(ChatFormatting.RED),
                                 Component.literal(String.valueOf(e.getMessage())).withStyle(ChatFormatting.GRAY),
                                 5, 60, 15);
-                        ChatUtils.error("RSA keygen error: %s", e.getMessage());
+                        ChatUtils.error("PlumbillerChat", "RSA keygen error: %s", e.getMessage());
                     });
                 }
             }
@@ -679,7 +679,8 @@ public final class PlumbillerChatManager {
                         Minecraft mc = Minecraft.getInstance();
                         if (mc != null) {
                             mc.execute(() -> ChatUtils.warning(
-                                    "[PlumbillerChat] Security Notice: %s's RSA public key changed! Verify fingerprint in profile.",
+                                    "PlumbillerChat",
+                                    "Security Notice: %s's RSA public key changed! Verify fingerprint in profile.",
                                     uname));
                         }
                     }
@@ -2005,13 +2006,13 @@ public final class PlumbillerChatManager {
             if (mc.player == null) return;
             if (mod.toastNotifications.get()) {
                 if (mod.privacyHidePreview.get()) {
-                    ChatUtils.info("[PlumbillerChat] New encrypted message from (highlight)%s(default).", msg.sender);
+                    ChatUtils.info("PlumbillerChat", "New encrypted message from (highlight)%s(default).", msg.sender);
                 } else {
                     String rawPreview = msg.mapShareJson != null
                             ? ("[MapArt] " + (msg.content != null ? msg.content : "Shared MapArt"))
-                            : msg.content;
+                            : (msg.content != null ? msg.content : "");
                     String snippet = rawPreview.length() > 70 ? rawPreview.substring(0, 67) + "..." : rawPreview;
-                    ChatUtils.info("[PlumbillerChat] (highlight)%s(default): %s", msg.sender, snippet);
+                    ChatUtils.info("PlumbillerChat", "(highlight)%s(default): %s", msg.sender, snippet);
                 }
             }
             if (mod.soundNotifications.get() && mc.level != null) {
@@ -2036,7 +2037,7 @@ public final class PlumbillerChatManager {
         mc.execute(() -> {
             if (mc.player == null) return;
             if (mod.friendRequestAlerts.get()) {
-                ChatUtils.info("[PlumbillerChat] New friend request from (highlight)%s(default)! Open PlumbillerChat to accept.", fromUser);
+                ChatUtils.info("PlumbillerChat", "New friend request from (highlight)%s(default)! Open PlumbillerChat to accept.", fromUser);
             }
             if (mod.soundNotifications.get() && mc.level != null) {
                 mc.level.playSound(

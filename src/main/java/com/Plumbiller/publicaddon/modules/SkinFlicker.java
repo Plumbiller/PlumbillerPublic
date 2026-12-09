@@ -105,6 +105,23 @@ public class SkinFlicker extends Module {
         }
     }
 
+    enum PartMode {
+        FLICKER("Flicker"),
+        ALWAYS_ON("Always ON"),
+        ALWAYS_OFF("Always OFF");
+
+        private final String title;
+
+        PartMode(String title) {
+            this.title = title;
+        }
+
+        @Override
+        public String toString() {
+            return title;
+        }
+    }
+
     private final Setting<FlickerMode> mode = sgMode.add(new EnumSetting.Builder<FlickerMode>()
             .name("mode")
             .description("The flicker mode.")
@@ -181,108 +198,52 @@ public class SkinFlicker extends Module {
             .visible(() -> randomizeDelay.get())
             .build());
 
-    private final Setting<Boolean> hatEnabled = sgParts.add(new BoolSetting.Builder()
+    private final Setting<PartMode> hat = sgParts.add(new EnumSetting.Builder<PartMode>()
             .name("hat")
-            .description("Include hat in flicker.")
-            .defaultValue(true)
+            .description("Behavior for hat layer.")
+            .defaultValue(PartMode.FLICKER)
             .onChanged(v -> onPartConfigChanged())
             .build());
 
-    private final Setting<Boolean> keepHatAlwaysOn = sgParts.add(new BoolSetting.Builder()
-            .name("       -hat-always-ON")
-            .description("Keep hat always ON when not flickering.")
-            .defaultValue(false)
-            .visible(() -> !hatEnabled.get())
-            .onChanged(v -> onPartConfigChanged())
-            .build());
-
-    private final Setting<Boolean> jacketEnabled = sgParts.add(new BoolSetting.Builder()
+    private final Setting<PartMode> jacket = sgParts.add(new EnumSetting.Builder<PartMode>()
             .name("jacket")
-            .description("Include jacket in flicker.")
-            .defaultValue(true)
+            .description("Behavior for jacket layer.")
+            .defaultValue(PartMode.FLICKER)
             .onChanged(v -> onPartConfigChanged())
             .build());
 
-    private final Setting<Boolean> keepJacketAlwaysOn = sgParts.add(new BoolSetting.Builder()
-            .name("       -jacket-always-ON")
-            .description("Keep jacket always ON when not flickering.")
-            .defaultValue(false)
-            .visible(() -> !jacketEnabled.get())
-            .onChanged(v -> onPartConfigChanged())
-            .build());
-
-    private final Setting<Boolean> leftSleeveEnabled = sgParts.add(new BoolSetting.Builder()
+    private final Setting<PartMode> leftSleeve = sgParts.add(new EnumSetting.Builder<PartMode>()
             .name("left-sleeve")
-            .description("Include left sleeve in flicker.")
-            .defaultValue(true)
+            .description("Behavior for left sleeve layer.")
+            .defaultValue(PartMode.FLICKER)
             .onChanged(v -> onPartConfigChanged())
             .build());
 
-    private final Setting<Boolean> keepLeftSleeveAlwaysOn = sgParts.add(new BoolSetting.Builder()
-            .name("       -left-sleeve-always-ON")
-            .description("Keep left sleeve always ON when not flickering.")
-            .defaultValue(false)
-            .visible(() -> !leftSleeveEnabled.get())
-            .onChanged(v -> onPartConfigChanged())
-            .build());
-
-    private final Setting<Boolean> rightSleeveEnabled = sgParts.add(new BoolSetting.Builder()
+    private final Setting<PartMode> rightSleeve = sgParts.add(new EnumSetting.Builder<PartMode>()
             .name("right-sleeve")
-            .description("Include right sleeve in flicker.")
-            .defaultValue(true)
+            .description("Behavior for right sleeve layer.")
+            .defaultValue(PartMode.FLICKER)
             .onChanged(v -> onPartConfigChanged())
             .build());
 
-    private final Setting<Boolean> keepRightSleeveAlwaysOn = sgParts.add(new BoolSetting.Builder()
-            .name("       -right-sleeve-always-ON")
-            .description("Keep right sleeve always ON when not flickering.")
-            .defaultValue(false)
-            .visible(() -> !rightSleeveEnabled.get())
-            .onChanged(v -> onPartConfigChanged())
-            .build());
-
-    private final Setting<Boolean> leftPantsEnabled = sgParts.add(new BoolSetting.Builder()
+    private final Setting<PartMode> leftPants = sgParts.add(new EnumSetting.Builder<PartMode>()
             .name("left-pants")
-            .description("Include left pants leg in flicker.")
-            .defaultValue(true)
+            .description("Behavior for left pants leg layer.")
+            .defaultValue(PartMode.FLICKER)
             .onChanged(v -> onPartConfigChanged())
             .build());
 
-    private final Setting<Boolean> keepLeftPantsAlwaysOn = sgParts.add(new BoolSetting.Builder()
-            .name("       -left-pants-always-ON")
-            .description("Keep left pants leg always ON when not flickering.")
-            .defaultValue(false)
-            .visible(() -> !leftPantsEnabled.get())
-            .onChanged(v -> onPartConfigChanged())
-            .build());
-
-    private final Setting<Boolean> rightPantsEnabled = sgParts.add(new BoolSetting.Builder()
+    private final Setting<PartMode> rightPants = sgParts.add(new EnumSetting.Builder<PartMode>()
             .name("right-pants")
-            .description("Include right pants leg in flicker.")
-            .defaultValue(true)
+            .description("Behavior for right pants leg layer.")
+            .defaultValue(PartMode.FLICKER)
             .onChanged(v -> onPartConfigChanged())
             .build());
 
-    private final Setting<Boolean> keepRightPantsAlwaysOn = sgParts.add(new BoolSetting.Builder()
-            .name("       -right-pants-always-ON")
-            .description("Keep right pants leg always ON when not flickering.")
-            .defaultValue(false)
-            .visible(() -> !rightPantsEnabled.get())
-            .onChanged(v -> onPartConfigChanged())
-            .build());
-
-    private final Setting<Boolean> capeEnabled = sgParts.add(new BoolSetting.Builder()
+    private final Setting<PartMode> cape = sgParts.add(new EnumSetting.Builder<PartMode>()
             .name("cape")
-            .description("Include cape in flicker.")
-            .defaultValue(true)
-            .onChanged(v -> onPartConfigChanged())
-            .build());
-
-    private final Setting<Boolean> keepCapeAlwaysOn = sgParts.add(new BoolSetting.Builder()
-            .name("       -cape-always-ON")
-            .description("Keep cape always ON when not flickering.")
-            .defaultValue(false)
-            .visible(() -> !capeEnabled.get())
+            .description("Behavior for cape layer.")
+            .defaultValue(PartMode.FLICKER)
             .onChanged(v -> onPartConfigChanged())
             .build());
 
@@ -407,8 +368,9 @@ public class SkinFlicker extends Module {
     private boolean applyFixedPartStates() {
         boolean changed = false;
         for (PlayerModelPart part : PlayerModelPart.values()) {
-            if (!isPartAvailable(part)) {
-                boolean desiredState = shouldKeepPartOn(part);
+            PartMode partMode = getPartMode(part);
+            if (partMode != PartMode.FLICKER) {
+                boolean desiredState = partMode == PartMode.ALWAYS_ON;
                 if (mc.options.isModelPartEnabled(part) != desiredState) {
                     mc.options.setModelPart(part, desiredState);
                     changed = true;
@@ -540,45 +502,28 @@ public class SkinFlicker extends Module {
     private List<PlayerModelPart> getAvailableParts() {
         List<PlayerModelPart> available = new ArrayList<>();
 
-        if (hatEnabled.get())
-            available.add(PlayerModelPart.HAT);
-        if (jacketEnabled.get())
-            available.add(PlayerModelPart.JACKET);
-        if (leftSleeveEnabled.get())
-            available.add(PlayerModelPart.LEFT_SLEEVE);
-        if (rightSleeveEnabled.get())
-            available.add(PlayerModelPart.RIGHT_SLEEVE);
-        if (leftPantsEnabled.get())
-            available.add(PlayerModelPart.LEFT_PANTS_LEG);
-        if (rightPantsEnabled.get())
-            available.add(PlayerModelPart.RIGHT_PANTS_LEG);
-        if (capeEnabled.get())
-            available.add(PlayerModelPart.CAPE);
+        for (PlayerModelPart part : PlayerModelPart.values()) {
+            if (isPartAvailable(part)) {
+                available.add(part);
+            }
+        }
 
         return available;
     }
 
     private boolean isPartAvailable(PlayerModelPart part) {
-        return switch (part) {
-            case HAT -> hatEnabled.get();
-            case JACKET -> jacketEnabled.get();
-            case LEFT_SLEEVE -> leftSleeveEnabled.get();
-            case RIGHT_SLEEVE -> rightSleeveEnabled.get();
-            case LEFT_PANTS_LEG -> leftPantsEnabled.get();
-            case RIGHT_PANTS_LEG -> rightPantsEnabled.get();
-            case CAPE -> capeEnabled.get();
-        };
+        return getPartMode(part) == PartMode.FLICKER;
     }
 
-    private boolean shouldKeepPartOn(PlayerModelPart part) {
+    private PartMode getPartMode(PlayerModelPart part) {
         return switch (part) {
-            case HAT -> keepHatAlwaysOn.get();
-            case JACKET -> keepJacketAlwaysOn.get();
-            case LEFT_SLEEVE -> keepLeftSleeveAlwaysOn.get();
-            case RIGHT_SLEEVE -> keepRightSleeveAlwaysOn.get();
-            case LEFT_PANTS_LEG -> keepLeftPantsAlwaysOn.get();
-            case RIGHT_PANTS_LEG -> keepRightPantsAlwaysOn.get();
-            case CAPE -> keepCapeAlwaysOn.get();
+            case HAT -> hat.get();
+            case JACKET -> jacket.get();
+            case LEFT_SLEEVE -> leftSleeve.get();
+            case RIGHT_SLEEVE -> rightSleeve.get();
+            case LEFT_PANTS_LEG -> leftPants.get();
+            case RIGHT_PANTS_LEG -> rightPants.get();
+            case CAPE -> cape.get();
         };
     }
 

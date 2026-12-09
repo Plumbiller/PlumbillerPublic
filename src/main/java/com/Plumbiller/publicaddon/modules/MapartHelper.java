@@ -145,7 +145,7 @@ public class MapartHelper extends Module {
     public final Setting<Boolean> previewOnlyInInventory = sgPreview.add(new BoolSetting.Builder()
             .name("preview-only-in-inventory")
             .description("Only display map preview inside the player Inventory GUI (disable to show in chests/shulkers too).")
-            .defaultValue(true)
+            .defaultValue(false)
             .visible(mapPreview::get)
             .build());
 
@@ -169,8 +169,8 @@ public class MapartHelper extends Module {
 
     public final Setting<Boolean> mapInSlot = sgPreview.add(new BoolSetting.Builder()
             .name("map-in-slot")
-            .description("Render loaded map images directly inside inventory slots (off by default; auto-skipped if map-in-slot mod is installed).")
-            .defaultValue(false)
+            .description("Render loaded map images directly inside inventory slots (auto-skipped if map-in-slot mod is installed).")
+            .defaultValue(true)
             .build());
 
     public final Setting<Boolean> blurNsfwMaps = sgPreview.add(new BoolSetting.Builder()
@@ -261,7 +261,7 @@ public class MapartHelper extends Module {
     public final Setting<Boolean> highlightIframes = sgHighlights.add(new BoolSetting.Builder()
             .name("highlight-item-frames")
             .description("Show status-colored highlights above hung item frames.")
-            .defaultValue(true)
+            .defaultValue(false)
             .build());
 
     public final Setting<SettingColor> colorInInv = sgHighlights.add(new ColorSetting.Builder()
@@ -322,7 +322,7 @@ public class MapartHelper extends Module {
     public final Setting<InvisibleIframeMode> invisibleIframes = sgVisuals.add(new EnumSetting.Builder<InvisibleIframeMode>()
             .name("invisible-item-frames")
             .description("Hide item frames holding semi-transparent maps (or all maps).")
-            .defaultValue(InvisibleIframeMode.SEMI_TRANSPARENT)
+            .defaultValue(InvisibleIframeMode.OFF)
             .build());
 
     public final Setting<String> defaultGroupName = sgVisuals.add(new StringSetting.Builder()
@@ -347,7 +347,7 @@ public class MapartHelper extends Module {
     public final Setting<Boolean> notifyNewMaps = sgVisuals.add(new BoolSetting.Builder()
             .name("new-map-notifier")
             .description("Notify in chat/actionbar when nearby item frames show maps missing from the selected group.")
-            .defaultValue(true)
+            .defaultValue(false)
             .build());
 
     public final Setting<Integer> frameTrackingDistance = sgVisuals.add(new IntSetting.Builder()
@@ -376,14 +376,14 @@ public class MapartHelper extends Module {
     public final Setting<Boolean> cacheUnlocked = sgCache.add(new BoolSetting.Builder()
             .name("cache-unlocked")
             .description("Allow caching unlocked maps.")
-            .defaultValue(false)
+            .defaultValue(true)
             .onChanged(v -> applyCacheConfig())
             .build());
 
     public final Setting<Boolean> cacheById = sgCache.add(new BoolSetting.Builder()
             .name("cache-by-map-id")
             .description("Cache map states by numeric map ID (per server).")
-            .defaultValue(false)
+            .defaultValue(true)
             .onChanged(v -> applyCacheConfig())
             .build());
 
@@ -397,7 +397,7 @@ public class MapartHelper extends Module {
     public final Setting<Boolean> cacheByInvPos = sgCache.add(new BoolSetting.Builder()
             .name("cache-by-inventory-slot")
             .description("Cache map states by player inventory slot index.")
-            .defaultValue(false)
+            .defaultValue(true)
             .onChanged(v -> applyCacheConfig())
             .build());
 
@@ -411,7 +411,7 @@ public class MapartHelper extends Module {
     public final Setting<Boolean> cacheByContainerPos = sgCache.add(new BoolSetting.Builder()
             .name("cache-by-container-slot")
             .description("Cache map states by container block position and slot index.")
-            .defaultValue(false)
+            .defaultValue(true)
             .onChanged(v -> applyCacheConfig())
             .build());
 
@@ -556,7 +556,7 @@ public class MapartHelper extends Module {
     public final Setting<Integer> studioPlacerDelay = sgPlacement.add(new IntSetting.Builder()
             .name("arm-placer-delay")
             .description("Delay in ticks between MapArt Studio arm placer actions (placing, rotating, removing, and hotbar/bundle swaps) to prevent desync.")
-            .defaultValue(3)
+            .defaultValue(5)
             .min(0)
             .max(20)
             .sliderMin(0)
@@ -591,7 +591,7 @@ public class MapartHelper extends Module {
     public final Setting<Integer> canvasPlacerDelay = sgPlacement.add(new IntSetting.Builder()
             .name("canvas-placer-delay")
             .description("Delay in ticks between Place Canvas item frame placements.")
-            .defaultValue(2)
+            .defaultValue(1)
             .min(0)
             .max(20)
             .sliderMin(0)
@@ -601,7 +601,7 @@ public class MapartHelper extends Module {
     public final Setting<Integer> canvasPlacerMaxPerTick = sgPlacement.add(new IntSetting.Builder()
             .name("canvas-placer-max-per-tick")
             .description("Maximum item frames placed per tick by MapArt Studio Place Canvas.")
-            .defaultValue(1)
+            .defaultValue(3)
             .min(1)
             .max(8)
             .sliderMin(1)
@@ -611,7 +611,7 @@ public class MapartHelper extends Module {
     public final Setting<Integer> breakCanvasDelay = sgPlacement.add(new IntSetting.Builder()
             .name("break-canvas-delay")
             .description("Delay in ticks between Break Canvas item frame breaks.")
-            .defaultValue(2)
+            .defaultValue(1)
             .min(0)
             .max(20)
             .sliderMin(0)
@@ -621,7 +621,7 @@ public class MapartHelper extends Module {
     public final Setting<Integer> breakCanvasMaxPerTick = sgPlacement.add(new IntSetting.Builder()
             .name("break-canvas-max-per-tick")
             .description("Maximum item frames broken per tick by MapArt Studio Break Canvas.")
-            .defaultValue(1)
+            .defaultValue(3)
             .min(1)
             .max(8)
             .sliderMin(1)

@@ -62,8 +62,12 @@ public final class MapStudioCatalog {
             FrameRef frameRef) {
     }
 
+    private record PendingSourceRef(int mapId, String name, MapSource source) {
+    }
+
     private record LiveWorldSnapshot(String currentServer, List<LiveMapInput> liveInputs,
-            List<LiveMapInput> frameInputs, Map<Integer, String> observedByMapId,
+            List<LiveMapInput> frameInputs, List<PendingSourceRef> inventoryRefs,
+            Map<Integer, String> observedByMapId,
             Map<UUID, Set<String>> observedByColorsId, WallInfo selectedWall) {
     }
 
@@ -108,10 +112,11 @@ public final class MapStudioCatalog {
         String currentServer = InvUtils.getServerKey();
         List<LiveMapInput> liveInputs = new ArrayList<>();
         List<LiveMapInput> frameInputs = new ArrayList<>();
+        List<PendingSourceRef> inventoryRefs = new ArrayList<>();
         Map<Integer, String> observedByMapId = MapStateTracker.getObservedNamesByMapIdSnapshot();
         Map<UUID, Set<String>> observedByColorsId = MapStateTracker.getObservedNamesByColorsIdSnapshot();
         if (mc == null || mc.level == null) {
-            return new LiveWorldSnapshot(currentServer, liveInputs, frameInputs, observedByMapId,
+            return new LiveWorldSnapshot(currentServer, liveInputs, frameInputs, inventoryRefs, observedByMapId,
                     observedByColorsId, null);
         }
 
@@ -132,18 +137,19 @@ public final class MapStudioCatalog {
 
         if (mc.player != null) {
             for (ItemStack stack : MultiVersionCompat.getMainStacks(mc.player.getInventory())) {
-                captureItemStack(mc, stack, MapSource.INVENTORY, MapSource.NESTED_INVENTORY, liveInputs);
+                captureItemStack(mc, stack, MapSource.INVENTORY, MapSource.NESTED_INVENTORY, liveInputs, inventoryRefs);
             }
             captureItemStack(mc, mc.player.getOffhandItem(), MapSource.INVENTORY, MapSource.NESTED_INVENTORY,
-                    liveInputs);
+                    liveInputs, inventoryRefs);
             AbstractContainerMenu sh = mc.player.containerMenu;
             if (sh != null) {
-                captureItemStack(mc, sh.getCarried(), MapSource.INVENTORY, MapSource.NESTED_INVENTORY, liveInputs);
+                captureItemStack(mc, sh.getCarried(), MapSource.INVENTORY, MapSource.NESTED_INVENTORY, liveInputs,
+                        inventoryRefs);
                 if (sh.containerId != 0) {
                     int containerSlots = Math.max(0, sh.slots.size() - 36);
                     for (int i = 0; i < containerSlots; ++i) {
                         captureItemStack(mc, sh.slots.get(i).getItem(), MapSource.OPEN_CONTAINER,
-                                MapSource.OPEN_CONTAINER, liveInputs);
+                                MapSource.OPEN_CONTAINER, liveInputs, inventoryRefs);
                     }
                 }
             }
@@ -171,36 +177,38 @@ public final class MapStudioCatalog {
         }
 
         WallInfo selectedWall = MapFrameSelector.extractWallInfo(mc);
-        return new LiveWorldSnapshot(currentServer, liveInputs, frameInputs, observedByMapId, observedByColorsId,
-                selectedWall);
+        return new LiveWorldSnapshot(currentServer, liveInputs, frameInputs, inventoryRefs, observedByMapId,
+                observedByColorsId, selectedWall);
     }
 
     private static void captureItemStack(Minecraft mc, ItemStack root, MapSource directSource,
-            MapSource nestedSource, List<LiveMapInput> out) {
+            MapSource nestedSource, List<LiveMapInput> out, List<PendingSourceRef> pendingRefs) {
         if (root == null || root.isEmpty())
             return;
         if (root.is(Items.FILLED_MAP)) {
-            captureSingleStack(mc, root, directSource, out);
+            captureSingleStack(mc, root, directSource, out, pendingRefs);
             return;
         }
         InvUtils.getAllNestedItems(root)
                 .filter(s -> s.is(Items.FILLED_MAP))
-                .forEach(s -> captureSingleStack(mc, s, nestedSource, out));
+                .forEach(s -> captureSingleStack(mc, s, nestedSource, out, pendingRefs));
     }
 
     private static void captureSingleStack(Minecraft mc, ItemStack stack, MapSource source,
-            List<LiveMapInput> out) {
+            List<LiveMapInput> out, List<PendingSourceRef> pendingRefs) {
         MapId mapId = stack.get(DataComponents.MAP_ID);
         if (mapId == null)
             return;
+        Component custom = stack.get(DataComponents.CUSTOM_NAME);
+        String customName = custom == null ? null : custom.getString();
+        pendingRefs.add(new PendingSourceRef(mapId.id(), customName, source));
+
         MapItemSavedData state = MapItem.getSavedData(mapId, mc.level);
         if (state == null && MapStateCacher.loadMapStateByName(stack, mc.level)) {
             state = MapItem.getSavedData(mapId, mc.level);
         }
         if (state != null) {
-            Component custom = stack.get(DataComponents.CUSTOM_NAME);
-            out.add(new LiveMapInput(state, mapId.id(), custom == null ? null : custom.getString(), source, false,
-                    null));
+            out.add(new LiveMapInput(state, mapId.id(), customName, source, false, null));
         }
     }
 
@@ -225,6 +233,8 @@ public final class MapStudioCatalog {
         }
         scanCaches();
         if (isCurrentServer) {
+            Map<Integer, List<StudioMapEntry>> byMapId = new HashMap<>();
+            Map<String, List<StudioMapEntry>> byName = new HashMap<>();
             for (StudioMapEntry entry : byUuid.values()) {
                 Set<String> byColor = live.observedByColorsId().get(entry.colorsId);
                 if (byColor != null) {
@@ -234,6 +244,29 @@ public final class MapStudioCatalog {
                     String byIdName = live.observedByMapId().get(mid);
                     if (byIdName != null && !byIdName.isBlank()) {
                         entry.knownNames.add(byIdName);
+                    }
+                    byMapId.computeIfAbsent(mid, k -> new ArrayList<>()).add(entry);
+                }
+                for (String nm : entry.knownNames) {
+                    if (nm != null && !nm.isBlank()) {
+                        byName.computeIfAbsent(nm, k -> new ArrayList<>()).add(entry);
+                    }
+                }
+            }
+            // Tag maps currently inside player inventory / bundles / shulkers / open container
+            // even when the server hasn't sent their live MapItemSavedData yet (loaded from disk cache).
+            for (PendingSourceRef ref : live.inventoryRefs()) {
+                List<StudioMapEntry> matched = byMapId.get(ref.mapId());
+                if ((matched == null || matched.isEmpty()) && ref.name() != null && !ref.name().isBlank()) {
+                    matched = byName.get(ref.name());
+                }
+                if (matched != null) {
+                    for (StudioMapEntry entry : matched) {
+                        entry.sources.add(ref.source());
+                        entry.knownMapIds.add(ref.mapId());
+                        if (ref.name() != null && !ref.name().isBlank()) {
+                            entry.knownNames.add(ref.name());
+                        }
                     }
                 }
             }
