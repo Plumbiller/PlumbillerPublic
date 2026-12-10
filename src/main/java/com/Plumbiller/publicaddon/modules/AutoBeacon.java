@@ -139,7 +139,7 @@ public final class AutoBeacon extends Module {
     private int warningCooldown;
 
     public AutoBeacon() {
-        super(Main.CATEGORY, "auto-beacon", "Builds the beacon pyramid below the nearest beacon.");
+        super(Main.CATEGORY, "auto-beacon", "Builds the beacon pyramid below the nearest beacon. By _SYSTUMMM");
     }
 
     @Override
@@ -163,13 +163,17 @@ public final class AutoBeacon extends Module {
         if (!CoreUtils.canUpdate() || mc.player == null || mc.level == null || mc.gameMode == null)
             return;
 
-        if (scanCooldown > 0) scanCooldown--;
-        if (placeCooldown > 0) placeCooldown--;
-        if (warningCooldown > 0) warningCooldown--;
+        if (scanCooldown > 0)
+            scanCooldown--;
+        if (placeCooldown > 0)
+            placeCooldown--;
+        if (warningCooldown > 0)
+            warningCooldown--;
 
         if (scanCooldown <= 0 || !isBeaconUsable(beaconPos)) {
             BlockPos found = findNearestBeacon();
-            if (found != null && !found.equals(beaconPos)) info("Using beacon at " + formatPos(found) + ".");
+            if (found != null && !found.equals(beaconPos))
+                info("Using beacon at " + formatPos(found) + ".");
             beaconPos = found;
             scanCooldown = 10;
         }
@@ -197,7 +201,8 @@ public final class AutoBeacon extends Module {
         }
 
         currentTarget = findNextTarget(Set.of());
-        if (currentTarget == null || placeCooldown > 0) return;
+        if (currentTarget == null || placeCooldown > 0)
+            return;
         if (!ensureAllowedBlockSelected()) {
             warnOnce("No selected beacon base blocks are available in your inventory.");
             return;
@@ -207,25 +212,30 @@ public final class AutoBeacon extends Module {
         Set<BlockPos> attempted = new HashSet<>();
         while (placed < blocksPerTick.get()) {
             BlockPos target = findNextTarget(attempted);
-            if (target == null) break;
+            if (target == null)
+                break;
             if (!ensureAllowedBlockSelected()) {
                 warnOnce("No selected beacon base blocks are available in your inventory.");
                 break;
             }
             attempted.add(target);
             currentTarget = target;
-            if (place(target)) placed++;
+            if (place(target))
+                placed++;
         }
-        if (placed > 0) placeCooldown = placeDelay.get();
+        if (placed > 0)
+            placeCooldown = placeDelay.get();
     }
 
     @EventHandler
     private void onRender3D(Render3DEvent event) {
-        if (!renderPlan.get() || beaconPos == null || mc.level == null) return;
+        if (!renderPlan.get() || beaconPos == null || mc.level == null)
+            return;
         renderSideColor.set(sideColor.get());
         renderLineColor.set(lineColor.get());
         for (BlockPos pos : getPyramidPositions()) {
-            if (!isComplete(pos)) event.renderer.box(pos, renderSideColor, renderLineColor, shapeMode.get(), 0);
+            if (!isComplete(pos))
+                event.renderer.box(pos, renderSideColor, renderLineColor, shapeMode.get(), 0);
         }
     }
 
@@ -240,9 +250,11 @@ public final class AutoBeacon extends Module {
             for (int y = -radius; y <= radius; y++) {
                 for (int z = -radius; z <= radius; z++) {
                     mutable.set(center.getX() + x, center.getY() + y, center.getZ() + z);
-                    if (!mc.level.getBlockState(mutable).is(Blocks.BEACON) || completedBeacons.contains(mutable)) continue;
+                    if (!mc.level.getBlockState(mutable).is(Blocks.BEACON) || completedBeacons.contains(mutable))
+                        continue;
                     double distance = mc.player.distanceToSqr(Vec3.atCenterOf(mutable));
-                    if (distance > maxDistanceSquared || distance >= closestDistance) continue;
+                    if (distance > maxDistanceSquared || distance >= closestDistance)
+                        continue;
                     closestDistance = distance;
                     closest = mutable.immutable();
                 }
@@ -258,7 +270,8 @@ public final class AutoBeacon extends Module {
 
     private List<BlockPos> getPyramidPositions() {
         List<BlockPos> positions = new ArrayList<>();
-        if (beaconPos == null) return positions;
+        if (beaconPos == null)
+            return positions;
         for (int layer = 1; layer <= height.get(); layer++) {
             int y = beaconPos.getY() - layer;
             for (int x = -layer; x <= layer; x++) {
@@ -272,18 +285,24 @@ public final class AutoBeacon extends Module {
 
     private int countRemaining() {
         int count = 0;
-        for (BlockPos pos : getPyramidPositions()) if (!isComplete(pos)) count++;
+        for (BlockPos pos : getPyramidPositions())
+            if (!isComplete(pos))
+                count++;
         return count;
     }
 
     private BlockPos findNextTarget(Set<BlockPos> excluded) {
         List<BlockPos> candidates = new ArrayList<>();
         for (BlockPos pos : getPyramidPositions()) {
-            if (excluded.contains(pos) || isComplete(pos)) continue;
+            if (excluded.contains(pos) || isComplete(pos))
+                continue;
             BlockState state = mc.level.getBlockState(pos);
-            if (!state.isAir() && !state.canBeReplaced()) continue;
+            if (!state.isAir() && !state.canBeReplaced())
+                continue;
             PlaceContext context = findPlaceContext(pos);
-            if (context == null || mc.player.getEyePosition().distanceToSqr(context.hitPos) > placeRange.get() * placeRange.get()) continue;
+            if (context == null
+                    || mc.player.getEyePosition().distanceToSqr(context.hitPos) > placeRange.get() * placeRange.get())
+                continue;
             candidates.add(pos);
         }
         candidates.sort(Comparator.comparingInt((BlockPos pos) -> beaconPos.getY() - pos.getY())
@@ -293,7 +312,8 @@ public final class AutoBeacon extends Module {
 
     private boolean place(BlockPos pos) {
         PlaceContext context = findPlaceContext(pos);
-        if (context == null) return false;
+        if (context == null)
+            return false;
         if (rotate.get()) {
             CoreRotations.rotate(CoreRotations.getYaw(context.hitPos), CoreRotations.getPitch(context.hitPos),
                     () -> interact(context));
@@ -309,10 +329,13 @@ public final class AutoBeacon extends Module {
     }
 
     private boolean interact(PlaceContext context) {
-        if (mc.level.getBlockState(context.hitResult.getBlockPos()).is(Blocks.BEACON)) return false;
+        if (mc.level.getBlockState(context.hitResult.getBlockPos()).is(Blocks.BEACON))
+            return false;
         InteractionResult result = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, context.hitResult);
-        if (!result.consumesAction()) return false;
-        if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+        if (!result.consumesAction())
+            return false;
+        if (swing.get())
+            mc.player.swing(InteractionHand.MAIN_HAND);
         return true;
     }
 
@@ -320,7 +343,8 @@ public final class AutoBeacon extends Module {
         for (Direction direction : Direction.values()) {
             BlockPos neighbor = pos.relative(direction);
             BlockState state = mc.level.getBlockState(neighbor);
-            if (state.isAir() || state.canBeReplaced() || state.is(Blocks.BEACON)) continue;
+            if (state.isAir() || state.canBeReplaced() || state.is(Blocks.BEACON))
+                continue;
             Direction face = direction.getOpposite();
             Vec3 hitPos = Vec3.atCenterOf(neighbor).add(face.getStepX() * 0.5, face.getStepY() * 0.5,
                     face.getStepZ() * 0.5);
@@ -332,7 +356,8 @@ public final class AutoBeacon extends Module {
 
     private boolean ensureAllowedBlockSelected() {
         ItemStack selected = mc.player.getMainHandItem();
-        if (selected.getItem() instanceof BlockItem blockItem && blocks.get().contains(blockItem.getBlock())) return true;
+        if (selected.getItem() instanceof BlockItem blockItem && blocks.get().contains(blockItem.getBlock()))
+            return true;
         for (Block block : blocks.get()) {
             for (int slot = 0; slot < 9; slot++) {
                 if (mc.player.getInventory().getItem(slot).is(block.asItem())) {
@@ -343,7 +368,8 @@ public final class AutoBeacon extends Module {
         }
         for (Block block : blocks.get()) {
             for (int slot = 9; slot < 36; slot++) {
-                if (!mc.player.getInventory().getItem(slot).is(block.asItem())) continue;
+                if (!mc.player.getInventory().getItem(slot).is(block.asItem()))
+                    continue;
                 mc.gameMode.handleInventoryMouseClick(mc.player.containerMenu.containerId, slot,
                         mc.player.getInventory().getSelectedSlot(), ClickType.SWAP, mc.player);
                 return mc.player.getMainHandItem().is(block.asItem());
@@ -362,7 +388,8 @@ public final class AutoBeacon extends Module {
     }
 
     private void warnOnce(String message) {
-        if (warningCooldown > 0) return;
+        if (warningCooldown > 0)
+            return;
         warning(message);
         warningCooldown = 100;
     }
@@ -371,5 +398,6 @@ public final class AutoBeacon extends Module {
         return pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
     }
 
-    private record PlaceContext(BlockHitResult hitResult, Vec3 hitPos) {}
+    private record PlaceContext(BlockHitResult hitResult, Vec3 hitPos) {
+    }
 }
