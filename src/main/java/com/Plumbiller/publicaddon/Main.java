@@ -50,6 +50,7 @@ public class Main implements ClientModInitializer {
         Modules.get().add(new PlumbillerChat());
         Modules.get().add(new DisplayFutureItems());
         Modules.get().add(new Spleef());
+        Modules.get().add(new AutoBeacon());
         Modules.get().add(new ChatHighlight());
         FutureItemRegistry.ensureInitialized();
 

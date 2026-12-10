@@ -51,6 +51,7 @@ public final class MeteorBridgeAddon extends MeteorAddon {
         registerBridged(new PlumbillerChatMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.PlumbillerChat.class)));
         registerBridged(new DisplayFutureItemsMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.DisplayFutureItems.class)));
         registerBridged(new SpleefMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.Spleef.class)));
+        registerBridged(new AutoBeaconMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.AutoBeacon.class)));
         registerBridged(new ChatHighlightMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.ChatHighlight.class)));
 
         for (Command coreCmd : Commands.getAll()) {
@@ -216,6 +217,10 @@ public final class MeteorBridgeAddon extends MeteorAddon {
 
     public static final class SpleefMeteor extends BridgedMeteorModule {
         public SpleefMeteor(Module core) { super(CATEGORY, core); }
+    }
+
+    public static final class AutoBeaconMeteor extends BridgedMeteorModule {
+        public AutoBeaconMeteor(Module core) { super(CATEGORY, core); }
     }
 
     public static final class ChatHighlightMeteor extends BridgedMeteorModule {
