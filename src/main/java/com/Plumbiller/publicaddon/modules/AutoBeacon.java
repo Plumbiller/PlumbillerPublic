@@ -398,6 +398,10 @@ public final class AutoBeacon extends Module {
         return pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
     }
 
+    public String getInfoString() {
+        return beaconPos == null ? "No beacon" : height.get() + " | " + remaining;
+    }
+
     private record PlaceContext(BlockHitResult hitResult, Vec3 hitPos) {
     }
 }
