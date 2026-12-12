@@ -49,5 +49,7 @@ public interface StudioContext {
 
     void checkMissingPieces();
 
+    void openAutoRenameModal();
+
     void showToast(String message);
 }

@@ -70,7 +70,8 @@ public class MapArtStudioScreen extends CompatScreen
         ASK_ARRANGE_DIMENSIONS,
         ARRANGE_LAYOUT,
         SHARE_CHAT,
-        ADD_CUSTOM_TAG
+        ADD_CUSTOM_TAG,
+        AUTO_RENAME
     }
 
     private record ShareScopeOption(String label, String kind, String groupName) {
@@ -185,6 +186,7 @@ public class MapArtStudioScreen extends CompatScreen
         @Override public boolean isBreakCanvasActive() { return MapArtStudioScreen.this.isBreakCanvasActive(); }
         @Override public void toggleBreakCanvas() { MapArtStudioScreen.this.toggleBreakCanvas(); }
         @Override public void checkMissingPieces() { MapArtStudioScreen.this.checkMissingPieces(); }
+        @Override public void openAutoRenameModal() { MapArtStudioScreen.this.openAutoRenameModal(); }
         @Override public void showToast(String message) { onShowToast(message); }
     };
     private final List<TopBtn> modalButtons = new ArrayList<>();
@@ -839,12 +841,14 @@ public class MapArtStudioScreen extends CompatScreen
             case ARRANGE_LAYOUT -> Math.min(468, Math.max(364, width - 24));
             case ASK_ARRANGE_DIMENSIONS -> 376;
             case SHARE_CHAT -> 364;
+            case AUTO_RENAME -> 380;
             default -> 300;
         };
         int mh = switch (modalMode) {
             case LOAD_LAYOUT, COMPARE_GROUP -> 210;
             case SHARE_CHAT -> 262;
             case ASK_ARRANGE_DIMENSIONS -> 148;
+            case AUTO_RENAME -> 164;
             case ARRANGE_LAYOUT -> Math.min(344, Math.max(252, height - 24));
             default -> 108;
         };
@@ -867,6 +871,7 @@ public class MapArtStudioScreen extends CompatScreen
             case ADD_CUSTOM_TAG -> pendingCustomTagGroup != null
                     ? ("Add Tag to Group '" + pendingCustomTagGroup.name() + "'")
                     : "Add Custom Tag";
+            case AUTO_RENAME -> "AutoRename Grid Maps";
             default -> "";
         };
         ctx.drawString(font, title, mx + 10, my + 8, 0xFFF1F5F9, false);
@@ -941,6 +946,8 @@ public class MapArtStudioScreen extends CompatScreen
             renderCompareModalBody(ctx, mx, my, mw, mh, mouseX, mouseY);
         } else if (modalMode == ModalMode.SHARE_CHAT) {
             renderShareChatModalBody(ctx, mx, my, mw, mh, mouseX, mouseY, delta);
+        } else if (modalMode == ModalMode.AUTO_RENAME) {
+            renderAutoRenameModalBody(ctx, mx, my, mw, mh, mouseX, mouseY, delta);
         }
     }
 
@@ -2795,5 +2802,91 @@ public class MapArtStudioScreen extends CompatScreen
                 minecraft.execute(() -> onShowToast(res.ok ? ("Shared MapArt to " + targetTitle + "!") : ("Share failed: " + res.message)));
             }
         });
+    }
+
+    private void openAutoRenameModal() {
+        int count = 0;
+        for (int r = 0; r < canvas.gridH; r++) {
+            for (int c = 0; c < canvas.gridW; c++) {
+                if (canvas.grid[r][c] != null) {
+                    count++;
+                }
+            }
+        }
+        if (count == 0) {
+            onShowToast("Place maps on the grid first.");
+            return;
+        }
+        modalMode = ModalMode.AUTO_RENAME;
+        if (modalField != null) {
+            String baseName = MapGroupUtils.getCurrentGroupName();
+            if (baseName == null || baseName.isBlank()) {
+                baseName = "Map";
+            }
+            modalField.setValue(baseName + " {X}-{Y}");
+            modalField.setFocused(true);
+            setFocused(modalField);
+        }
+    }
+
+    private void renderAutoRenameModalBody(CompatGraphics ctx, int mx, int my, int mw, int mh,
+            int mouseX, int mouseY, float delta) {
+        int curY = my + 26;
+        ctx.drawString(font, "Name Format:", mx + 10, curY + 5, 0xFFCBD5E1, false);
+        int fieldX = mx + 82;
+        int fieldW = mw - 92;
+        if (modalField != null) {
+            modalField.setPosition(fieldX, curY);
+            modalField.setWidth(fieldW);
+            ctx.renderWidget(modalField, mouseX, mouseY, delta);
+        }
+        curY += 24;
+        ctx.drawString(font,
+                font.plainSubstrByWidth("Tokens: {X},{Y} (col,row)  {N} (row-major)  {N_COL} (col-major)", mw - 20),
+                mx + 10, curY, 0xFF94A3B8, false);
+        curY += 16;
+
+        String pattern = modalField != null ? modalField.getValue() : "{X}-{Y}";
+        String p1 = formatAutoRenamePattern(pattern, 0, 0, canvas.gridW, canvas.gridH);
+        String p2 = canvas.gridW > 1
+                ? formatAutoRenamePattern(pattern, 1, 0, canvas.gridW, canvas.gridH)
+                : (canvas.gridH > 1 ? formatAutoRenamePattern(pattern, 0, 1, canvas.gridW, canvas.gridH) : "");
+        String preview = p2.isEmpty() ? ("Preview: " + p1) : ("Preview: " + p1 + "  |  " + p2);
+        ctx.drawString(font, font.plainSubstrByWidth(preview, mw - 20), mx + 10, curY, 0xFF38BDF8, false);
+
+        addModalBtn(ctx, mx + mw - 160, my + mh - 28, 84, 18, "Start Rename", true, mouseX, mouseY,
+                this::confirmAutoRename);
+        addModalBtn(ctx, mx + mw - 68, my + mh - 28, 58, 18, "Cancel", false, mouseX, mouseY,
+                this::closeModal);
+    }
+
+    private static String formatAutoRenamePattern(String pattern, int x, int y, int w, int h) {
+        int nRow = y * w + x + 1;
+        int nCol = x * h + y + 1;
+        return pattern
+                .replace("{X}", String.valueOf(x + 1))
+                .replace("{Y}", String.valueOf(y + 1))
+                .replace("{N}", String.valueOf(nRow))
+                .replace("{N_COL}", String.valueOf(nCol));
+    }
+
+    private void confirmAutoRename() {
+        String pattern = modalField != null ? modalField.getValue() : "";
+        if (pattern.isBlank()) {
+            onShowToast("Enter a name format.");
+            return;
+        }
+        java.util.Map<java.util.UUID, String> renameMap = new java.util.LinkedHashMap<>();
+        for (int r = 0; r < canvas.gridH; r++) {
+            for (int c = 0; c < canvas.gridW; c++) {
+                GridCell cell = canvas.grid[r][c];
+                if (cell != null && cell.colorsId() != null) {
+                    renameMap.put(cell.colorsId(), formatAutoRenamePattern(pattern, c, r, canvas.gridW, canvas.gridH));
+                }
+            }
+        }
+        closeModal();
+        onClose();
+        com.Plumbiller.publicaddon.mapart.studio.MapAutoRenameManager.start(minecraft, renameMap);
     }
 }

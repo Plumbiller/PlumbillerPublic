@@ -1,6 +1,7 @@
 package com.Plumbiller.publicaddon.modules;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.core.event.EventHandler;
 import com.Plumbiller.publicaddon.core.event.Render3DEvent;
 import com.Plumbiller.publicaddon.core.event.TickEvent;
@@ -22,8 +23,12 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -173,7 +178,7 @@ public final class AutoBeacon extends Module {
         if (scanCooldown <= 0 || !isBeaconUsable(beaconPos)) {
             BlockPos found = findNearestBeacon();
             if (found != null && !found.equals(beaconPos))
-                info("Using beacon at " + formatPos(found) + ".");
+                sendCoordsInfo("Using beacon at ", found, ".");
             beaconPos = found;
             scanCooldown = 10;
         }
@@ -186,7 +191,7 @@ public final class AutoBeacon extends Module {
 
         remaining = countRemaining();
         if (remaining == 0) {
-            info("Beacon at " + formatPos(beaconPos) + " finished; searching for another.");
+            sendCoordsInfo("Beacon at ", beaconPos, " finished; searching for another.");
             completedBeacons.add(beaconPos.immutable());
             beaconPos = null;
             currentTarget = null;
@@ -392,6 +397,21 @@ public final class AutoBeacon extends Module {
             return;
         warning(message);
         warningCooldown = 100;
+    }
+
+    private void sendCoordsInfo(String prefix, BlockPos pos, String suffix) {
+        if (mc.player == null)
+            return;
+        MutableComponent chatMsg = Component.literal(prefix)
+                .append(makeCoordsChip(formatPos(pos)))
+                .append(Component.literal(suffix));
+        MultiVersionCompat.displayClientMessage(mc.player, chatMsg, false);
+    }
+
+    private static MutableComponent makeCoordsChip(String coordsHoverText) {
+        MutableComponent chip = Component.literal("[Coords]").withStyle(ChatFormatting.YELLOW, ChatFormatting.UNDERLINE);
+        return chip.withStyle(style -> style
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal(coordsHoverText))));
     }
 
     private String formatPos(BlockPos pos) {

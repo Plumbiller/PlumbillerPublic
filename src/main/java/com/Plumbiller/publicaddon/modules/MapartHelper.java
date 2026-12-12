@@ -1295,6 +1295,7 @@ public class MapartHelper extends Module {
             return;
 
         MapStateTracker.tickInventory(mc, countNestedInventory.get());
+        com.Plumbiller.publicaddon.mapart.studio.MapAutoRenameManager.tick(mc);
         MapStateTracker.tickContainer(
                 mc,
                 highlightContainerTitle.get(),
