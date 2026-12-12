@@ -13,6 +13,7 @@ import com.Plumbiller.publicaddon.core.systems.Modules;
 import com.Plumbiller.publicaddon.core.util.Color;
 import com.Plumbiller.publicaddon.core.util.MeteorPresence;
 import com.Plumbiller.publicaddon.core.util.ShapeMode;
+import com.Plumbiller.publicaddon.modules.AutoBeacon;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -53,6 +54,8 @@ public final class MeteorBridgeAddon extends MeteorAddon {
         registerBridged(new SpleefMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.Spleef.class)));
         registerBridged(new AutoBeaconMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.AutoBeacon.class)));
         registerBridged(new ChatHighlightMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.ChatHighlight.class)));
+        meteordevelopment.meteorclient.systems.modules.Modules.get().add(new TargetShooter());
+        meteordevelopment.meteorclient.systems.modules.Modules.get().add(new FeetLicker());
 
         for (Command coreCmd : Commands.getAll()) {
             meteordevelopment.meteorclient.commands.Commands.add(new BridgedMeteorCommand(coreCmd));
@@ -221,6 +224,11 @@ public final class MeteorBridgeAddon extends MeteorAddon {
 
     public static final class AutoBeaconMeteor extends BridgedMeteorModule {
         public AutoBeaconMeteor(Module core) { super(CATEGORY, core); }
+
+        @Override
+        public String getInfoString() {
+            return ((AutoBeacon) core).getInfoString();
+        }
     }
 
     public static final class ChatHighlightMeteor extends BridgedMeteorModule {

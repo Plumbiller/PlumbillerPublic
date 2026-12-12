@@ -11,6 +11,7 @@ import com.Plumbiller.publicaddon.core.systems.Module;
 import com.Plumbiller.publicaddon.core.systems.Modules;
 import com.Plumbiller.publicaddon.core.util.Keybind;
 import com.Plumbiller.publicaddon.core.util.KeyAction;
+import com.Plumbiller.publicaddon.core.util.MeteorPresence;
 import com.Plumbiller.publicaddon.core.util.SettingColor;
 import net.minecraft.client.gui.Font;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -25,8 +26,10 @@ import net.minecraft.world.level.block.Blocks;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -121,6 +124,7 @@ public final class InfoConfigRenderer {
     private final Host host;
 
     private final Set<String> collapsedGroups = new HashSet<>();
+    private final Map<meteordevelopment.meteorclient.systems.modules.Module, MeteorModuleConfigProxy> meteorModuleProxies = new IdentityHashMap<>();
     private final List<HitRect> contentHits = new ArrayList<>();
     private final List<HitRect> overlayHits = new ArrayList<>();
 
@@ -226,7 +230,19 @@ public final class InfoConfigRenderer {
                 }
             }
         }
-        return titleMatch != null ? titleMatch : normMatch;
+        if (titleMatch != null || normMatch != null) return titleMatch != null ? titleMatch : normMatch;
+        if (!MeteorPresence.isMeteorLoaded()) return null;
+
+        for (meteordevelopment.meteorclient.systems.modules.Module module
+                : meteordevelopment.meteorclient.systems.modules.Modules.get().getAll()) {
+            if (!module.getClass().getName().startsWith("com.Plumbiller.publicaddon.meteor.")) continue;
+            if (module.name.equalsIgnoreCase(clean) || module.title.equalsIgnoreCase(clean)
+                    || normalizeKey(module.name).equals(normQuery) || normalizeKey(module.title).equals(normQuery)
+                    || normalizeKey(module.getClass().getSimpleName()).equals(normQuery)) {
+                return meteorModuleProxies.computeIfAbsent(module, MeteorModuleConfigProxy::new);
+            }
+        }
+        return null;
     }
 
     private static String normalizeKey(String s) {
@@ -252,6 +268,8 @@ public final class InfoConfigRenderer {
             }
             return h;
         }
+
+        if (module instanceof MeteorModuleConfigProxy proxy) proxy.syncFromDelegate();
 
         int totalH = measureModuleCard(module);
         boolean cardVisible = isVisible(y, totalH, clipTop, clipBottom);
