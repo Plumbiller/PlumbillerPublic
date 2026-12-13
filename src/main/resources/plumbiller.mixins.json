@@ -21,7 +21,10 @@
     "MapNetworkMixin",
     "ClientInteractionMapMixin",
     "FutureItemRenderMixin",
-    "ViaVersionPacketMixin"
+    "ViaVersionPacketMixin",
+    "AntiSkinFlickerMixin",
+    "NakedMixin",
+    "PlumbillerModuleOrderMixin"
   ],
   "injectors": {
     "defaultRequire": 0

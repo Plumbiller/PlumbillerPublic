@@ -44,6 +44,8 @@ public class Main implements ClientModInitializer {
         Modules.get().add(new RestrictedAreas());
         Modules.get().add(new BetterTabFix());
         Modules.get().add(new SkinFlicker());
+        Modules.get().add(new AntiSkinFlicker());
+        Modules.get().add(new Naked());
         Modules.get().add(new WhisperLogger());
         Modules.get().add(new Ignore());
         Modules.get().add(new MapartHelper());

@@ -46,6 +46,8 @@ public final class MeteorBridgeAddon extends MeteorAddon {
         registerBridged(new RestrictedAreasMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.RestrictedAreas.class)));
         registerBridged(new BetterTabFixMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.BetterTabFix.class)));
         registerBridged(new SkinFlickerMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.SkinFlicker.class)));
+        registerBridged(new AntiSkinFlickerMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.AntiSkinFlicker.class)));
+        registerBridged(new NakedMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.Naked.class)));
         registerBridged(new WhisperLoggerMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.WhisperLogger.class)));
         registerBridged(new IgnoreMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.Ignore.class)));
         registerBridged(new MapartHelperMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.MapartHelper.class)));
@@ -196,6 +198,14 @@ public final class MeteorBridgeAddon extends MeteorAddon {
 
     public static final class SkinFlickerMeteor extends BridgedMeteorModule {
         public SkinFlickerMeteor(Module core) { super(CATEGORY, core); }
+    }
+
+    public static final class AntiSkinFlickerMeteor extends BridgedMeteorModule {
+        public AntiSkinFlickerMeteor(Module core) { super(CATEGORY, core); }
+    }
+
+    public static final class NakedMeteor extends BridgedMeteorModule {
+        public NakedMeteor(Module core) { super(CATEGORY, core); }
     }
 
     public static final class WhisperLoggerMeteor extends BridgedMeteorModule {
