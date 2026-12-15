@@ -21,6 +21,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
@@ -50,6 +52,8 @@ public final class UpdateManager {
     public static final String RELEASES_LATEST_URL = "https://github.com/Plumbiller/PlumbillerPublic/releases/latest";
     private static final String GITHUB_API_LATEST_URL = "https://api.github.com/repos/Plumbiller/PlumbillerPublic/releases/latest";
     private static final String GITHUB_EXPANDED_ASSETS_PREFIX = "https://github.com/Plumbiller/PlumbillerPublic/releases/expanded_assets/";
+    private static final String DOWNLOAD_URL_PREFIX = "https://github.com/Plumbiller/PlumbillerPublic/releases/download/";
+    private static final long MAX_DOWNLOAD_BYTES = 64L * 1024 * 1024;
     private static final String USER_AGENT = "PlumbillerPublic-Updater";
 
     private static final Pattern MC_PREFIXED_VERSION_PATTERN = Pattern.compile("^(\\d+\\.\\d+(?:\\.\\d+)?)-(.+)$");
@@ -73,9 +77,11 @@ public final class UpdateManager {
         public final String filename;
         public final String downloadUrl;
         public final String releaseUrl;
+        /** SHA-256 of the file as GitHub lists it, or null when the check had to do without the API. */
+        public final String sha256;
 
         public UpdateInfo(boolean hasUpdate, String currentVersion, String latestVersion, String mcVersion,
-                          String filename, String downloadUrl, String releaseUrl) {
+                          String filename, String downloadUrl, String releaseUrl, String sha256) {
             this.hasUpdate = hasUpdate;
             this.currentVersion = currentVersion;
             this.latestVersion = latestVersion;
@@ -83,10 +89,11 @@ public final class UpdateManager {
             this.filename = filename;
             this.downloadUrl = downloadUrl;
             this.releaseUrl = releaseUrl;
+            this.sha256 = sha256;
         }
     }
 
-    private record ReleaseAsset(String name, String downloadUrl) {
+    private record ReleaseAsset(String name, String downloadUrl, String sha256) {
     }
 
     private record MatchedRelease(String addonVersion, String mcVersion, ReleaseAsset asset) {
@@ -242,7 +249,8 @@ public final class UpdateManager {
                             best.mcVersion(),
                             best.asset().name(),
                             best.asset().downloadUrl(),
-                            RELEASES_LATEST_URL
+                            RELEASES_LATEST_URL,
+                            best.asset().sha256()
                     );
                     updateInfo = info;
                     Main.LOG.info("[UpdateManager] Update available for MC {}: v{} -> v{} ({})",
@@ -300,7 +308,10 @@ public final class UpdateManager {
                     String name = obj.get("name").getAsString();
                     String url = obj.get("browser_download_url").getAsString();
                     if (name != null && url != null && !name.isBlank() && !url.isBlank()) {
-                        result.add(new ReleaseAsset(name.trim(), url.trim()));
+                        String digest = obj.has("digest") && obj.get("digest").isJsonPrimitive()
+                                ? obj.get("digest").getAsString().trim().toLowerCase(Locale.ROOT) : "";
+                        result.add(new ReleaseAsset(name.trim(), url.trim(),
+                                digest.matches("sha256:[0-9a-f]{64}") ? digest.substring(7) : null));
                     }
                 }
             }
@@ -359,7 +370,7 @@ public final class UpdateManager {
             String path = matcher.group(1);
             String filename = matcher.group(2);
             if (seen.add(filename)) {
-                out.add(new ReleaseAsset(filename, "https://github.com" + path));
+                out.add(new ReleaseAsset(filename, "https://github.com" + path, null));
             }
         }
     }
@@ -489,6 +500,15 @@ public final class UpdateManager {
             return;
         }
 
+        if (info.sha256 == null || !info.downloadUrl.startsWith(DOWNLOAD_URL_PREFIX)) {
+            downloadFailed = true;
+            statusText = "This update could not be checked. Please download it from the release page.";
+            if (onComplete != null) {
+                onComplete.accept(false);
+            }
+            return;
+        }
+
         downloading = true;
         updateComplete = false;
         downloadFailed = false;
@@ -509,7 +529,11 @@ public final class UpdateManager {
                 statusText = "Downloading PlumbillerPublic v" + info.latestVersion + "...";
             }
         }).thenAccept(success -> {
-            if (success && isValidJarFile(pendingFile)) {
+            boolean genuine = success && info.sha256.equals(sha256Of(pendingFile));
+            if (success && !genuine) {
+                Main.LOG.error("[UpdateManager] {} is not the file GitHub lists; deleted.", info.filename);
+            }
+            if (genuine && isValidJarFile(pendingFile)) {
                 try {
                     Files.move(pendingFile.toPath(), targetJar.toPath(), StandardCopyOption.REPLACE_EXISTING);
                     deactivateOldAddonJars(modsDir, targetJar, info.mcVersion);
@@ -538,7 +562,9 @@ public final class UpdateManager {
             updateComplete = false;
             downloadFailed = true;
             downloadProgress = 0.0f;
-            statusText = "Download failed! Please check your connection and try again.";
+            statusText = success && !genuine
+                    ? "The downloaded file is not the one GitHub lists, so it was not installed."
+                    : "Download failed! Please check your connection and try again.";
             if (onComplete != null) {
                 onComplete.accept(false);
             }
@@ -562,6 +588,14 @@ public final class UpdateManager {
                     return false;
                 }
 
+                String host = response.uri().getHost();
+                if (!"https".equals(response.uri().getScheme()) || host == null
+                        || !(host.equals("github.com") || host.endsWith(".githubusercontent.com"))) {
+                    Main.LOG.error("[UpdateManager] Download was sent to another site: {}", host);
+                    response.body().close();
+                    return false;
+                }
+
                 long contentLength = response.headers().firstValueAsLong("Content-Length").orElse(-1L);
                 File parent = destFile.getParentFile();
                 if (parent != null && !parent.exists()) {
@@ -577,6 +611,10 @@ public final class UpdateManager {
                     while ((bytesRead = in.read(buffer)) != -1) {
                         out.write(buffer, 0, bytesRead);
                         totalRead += bytesRead;
+                        if (totalRead > MAX_DOWNLOAD_BYTES) {
+                            Main.LOG.error("[UpdateManager] Download is larger than {} bytes", MAX_DOWNLOAD_BYTES);
+                            return false;
+                        }
                         if (progressCallback != null) {
                             if (contentLength > 0) {
                                 float progress = Math.min((float) totalRead / contentLength, 1.0f);
@@ -597,6 +635,20 @@ public final class UpdateManager {
                 return false;
             }
         });
+    }
+
+    private static String sha256Of(File file) {
+        try (InputStream in = new FileInputStream(file)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private static boolean isValidJarFile(File file) {
