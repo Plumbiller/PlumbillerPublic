@@ -4,6 +4,7 @@ import com.Plumbiller.publicaddon.mapart.studio.MapGridAutoArranger.ArrangeResul
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GridCell;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -286,6 +287,48 @@ public final class MapNamePatternMatcher {
             return out.replace("{N1}", "{N1_COL}").replace("{n1}", "{N1_COL}");
         }
         return out;
+    }
+
+    /**
+     * applyPattern, plus the shared pictures the selection lacks. A picture several artworks use (a plain black tile)
+     * is listed under one name only, so a selection of "all the earth_ maps" easily misses it. Any known picture with
+     * several names whose name fits the pattern fills the cells it is named for. It never moves or drops a selected map.
+     */
+    public static ArrangeResult applyPattern(List<StudioMapEntry> entries, int width, int height, String rawPattern,
+            Collection<StudioMapEntry> known) {
+        ArrangeResult selectedOnly = applyPattern(entries, width, height, rawPattern);
+        if (known == null || selectedOnly.placedCount() == 0 || rawPattern.contains("*"))
+            return selectedOnly;
+        Set<UUID> selected = new HashSet<>();
+        for (StudioMapEntry e : entries) {
+            if (e != null)
+                selected.add(e.colorsId);
+        }
+        List<StudioMapEntry> all = new ArrayList<>(entries);
+        for (StudioMapEntry e : known) {
+            if (e.knownNames.size() > 1 && !selected.contains(e.colorsId))
+                all.add(e);
+        }
+        if (all.size() == entries.size())
+            return selectedOnly;
+        Set<UUID> used = new HashSet<>();
+        for (GridCell[] row : applyPattern(all, width, height, rawPattern).grid()) {
+            for (GridCell cell : row) {
+                if (cell != null)
+                    used.add(cell.colorsId());
+            }
+        }
+        all.removeIf(e -> e != null && !selected.contains(e.colorsId) && !used.contains(e.colorsId));
+        ArrangeResult filled = applyPattern(all, width, height, rawPattern);
+        for (int r = 0; r < selectedOnly.grid().length; ++r) {
+            for (int c = 0; c < selectedOnly.grid()[r].length; ++c) {
+                GridCell before = selectedOnly.grid()[r][c];
+                GridCell after = filled.grid()[r][c];
+                if (before != null && (after == null || !before.colorsId().equals(after.colorsId())))
+                    return selectedOnly;
+            }
+        }
+        return filled;
     }
 
     public static ArrangeResult applyPattern(List<StudioMapEntry> entries, int width, int height, String rawPattern) {

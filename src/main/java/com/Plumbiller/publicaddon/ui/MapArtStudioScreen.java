@@ -2118,7 +2118,7 @@ public class MapArtStudioScreen extends CompatScreen
         }
         suppressPatternCallback = false;
         pendingArrangeResult = MapNamePatternMatcher.applyPattern(pendingArrangeSource, arrangeTargetW, arrangeTargetH,
-                det.pattern());
+                det.pattern(), catalog != null ? catalog.allEntries : null);
         if (pendingArrangeResult.summary().contains(" empty: ")) {
             arrangeLayoutStatus = pendingArrangeResult.summary();
         }
@@ -2133,7 +2133,7 @@ public class MapArtStudioScreen extends CompatScreen
         pendingArrangeFuture = null;
         arrangeUsingPixels = false;
         pendingArrangeResult = MapNamePatternMatcher.applyPattern(pendingArrangeSource, arrangeTargetW, arrangeTargetH,
-                newPattern);
+                newPattern, catalog != null ? catalog.allEntries : null);
         arrangeLayoutStatus = pendingArrangeResult.summary();
     }
 
@@ -2240,10 +2240,10 @@ public class MapArtStudioScreen extends CompatScreen
             statusColor = 0xFF38BDF8;
         } else if (pendingArrangeResult != null) {
             ArrangeResult res = pendingArrangeResult;
-            statusColor = res.placedCount() >= pendingArrangeSource.size() ? 0xFF4ADE80
+            statusColor = res.placedCount() >= res.width() * res.height() ? 0xFF4ADE80
                     : (res.placedCount() > 0 ? 0xFFFACC15 : 0xFFF97316);
-            statusTxt = String.format("Matched %d/%d maps%s",
-                    res.placedCount(), pendingArrangeSource.size(),
+            statusTxt = String.format("Filled %d/%d cells%s",
+                    res.placedCount(), res.width() * res.height(),
                     arrangeLayoutStatus != null && !arrangeLayoutStatus.isBlank()
                             ? ("  |  " + arrangeLayoutStatus) : "");
         }
