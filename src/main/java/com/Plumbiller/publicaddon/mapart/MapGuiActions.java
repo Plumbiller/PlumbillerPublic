@@ -271,8 +271,9 @@ public final class MapGuiActions {
         ItemStack[] slots = handler.slots.stream().map(Slot::getItem).toArray(ItemStack[]::new);
         int invStart = hs instanceof InventoryScreen ? 9 : Math.max(0, slots.length - 36);
         int invEnd = hs instanceof InventoryScreen ? 45 : slots.length;
+        int scanStart = hs instanceof InventoryScreen ? 9 : 0;
 
-        int[] slotsWithMapArtBundles = IntStream.range(invStart, invEnd).filter(i -> {
+        int[] slotsWithMapArtBundles = IntStream.range(scanStart, invEnd).filter(i -> {
             BundleContents content = slots[i].get(DataComponents.BUNDLE_CONTENTS);
             return content != null && !content.isEmpty() && InvUtils.bundleItems(content).allMatch(s -> s.is(Items.FILLED_MAP));
         }).toArray();
@@ -282,7 +283,7 @@ public final class MapGuiActions {
         int emptyBundleSlot = -1;
         boolean useBundlePacket = cfg.useBundlePacket.get();
         if (!useBundlePacket) {
-            OptionalInt opt = IntStream.range(invStart, invEnd).filter(i -> {
+            OptionalInt opt = IntStream.range(scanStart, invEnd).filter(i -> {
                 BundleContents c = slots[i].get(DataComponents.BUNDLE_CONTENTS);
                 return c != null && c.isEmpty();
             }).findAny();

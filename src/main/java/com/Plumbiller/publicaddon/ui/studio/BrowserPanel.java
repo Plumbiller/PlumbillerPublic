@@ -105,6 +105,9 @@ public final class BrowserPanel {
         void onOpenGroupContextMenu(GroupInfo group, int mx, int my);
 
         void onShowToast(String message);
+
+        default void onSourceFilterChanged(SourceFilter filter) {
+        }
     }
 
     private record HitRect(int x, int y, int w, int h, Runnable action) {
@@ -398,6 +401,7 @@ public final class BrowserPanel {
                     sourceFilter = sourceFilter.next();
                     scrollY = 0;
                     rebuildFiltered();
+                    host.onSourceFilterChanged(sourceFilter);
                 }, "Cycle source filter (All, Inv, Frames, Cache, Unplaced)");
 
         drawChip(ctx, tr, x + pad + third + 2, curY, third, 14,

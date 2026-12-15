@@ -136,9 +136,13 @@ public final class MapStudioCatalog {
         }
 
         if (mc.player != null) {
+            int slotIndex = 0;
             for (ItemStack stack : MultiVersionCompat.getMainStacks(mc.player.getInventory())) {
+                logIfShulkerDebug(mc, slotIndex, stack);
                 captureItemStack(mc, stack, MapSource.INVENTORY, MapSource.NESTED_INVENTORY, liveInputs, inventoryRefs);
+                slotIndex++;
             }
+            logIfShulkerDebug(mc, 40, mc.player.getOffhandItem());
             captureItemStack(mc, mc.player.getOffhandItem(), MapSource.INVENTORY, MapSource.NESTED_INVENTORY,
                     liveInputs, inventoryRefs);
             AbstractContainerMenu sh = mc.player.containerMenu;
@@ -179,6 +183,48 @@ public final class MapStudioCatalog {
         WallInfo selectedWall = MapFrameSelector.extractWallInfo(mc);
         return new LiveWorldSnapshot(currentServer, liveInputs, frameInputs, inventoryRefs, observedByMapId,
                 observedByColorsId, selectedWall);
+    }
+
+    private static void logIfShulkerDebug(Minecraft mc, int invSlot, ItemStack stack) {
+        if (stack == null || stack.isEmpty())
+            return;
+        if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem bi
+                && bi.getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock)) {
+            return;
+        }
+        var container = stack.get(DataComponents.CONTAINER);
+        String sName = stack.getHoverName().getString();
+        if (container == null) {
+            com.Plumbiller.publicaddon.Main.LOG.info(
+                    "[StudioInvDebug] InvSlot {} shulker='{}': CONTAINER component is NULL", invSlot, sName);
+            return;
+        }
+        List<ItemStack> direct = InvUtils.containerNonEmptyItems(container).toList();
+        int bundles = 0;
+        int directMaps = 0;
+        int totalBundleItems = 0;
+        int totalBundleMaps = 0;
+        StringBuilder bundleSizes = new StringBuilder();
+        for (ItemStack inner : direct) {
+            var bc = inner.get(DataComponents.BUNDLE_CONTENTS);
+            if (bc != null) {
+                bundles++;
+                int bCount = bc.size();
+                totalBundleItems += bCount;
+                int bMaps = (int) InvUtils.bundleItems(bc).filter(s -> s.is(Items.FILLED_MAP)).count();
+                totalBundleMaps += bMaps;
+                if (bundles <= 8) {
+                    if (!bundleSizes.isEmpty())
+                        bundleSizes.append(", ");
+                    bundleSizes.append(bMaps).append("/").append(bCount);
+                }
+            } else if (inner.is(Items.FILLED_MAP)) {
+                directMaps++;
+            }
+        }
+        com.Plumbiller.publicaddon.Main.LOG.info(
+                "[StudioInvDebug] InvSlot {} shulker='{}': directItems={}, bundles={}, directMaps={}, bundleMaps={} (totalBundleItems={}, firstBundles=[{}])",
+                invSlot, sName, direct.size(), bundles, directMaps, totalBundleMaps, totalBundleItems, bundleSizes);
     }
 
     private static void captureItemStack(Minecraft mc, ItemStack root, MapSource directSource,
@@ -255,12 +301,20 @@ public final class MapStudioCatalog {
             }
             // Tag maps currently inside player inventory / bundles / shulkers / open container
             // even when the server hasn't sent their live MapItemSavedData yet (loaded from disk cache).
+            int matchedById = 0;
+            int matchedByName = 0;
+            int unmatched = 0;
             for (PendingSourceRef ref : live.inventoryRefs()) {
                 List<StudioMapEntry> matched = byMapId.get(ref.mapId());
-                if ((matched == null || matched.isEmpty()) && ref.name() != null && !ref.name().isBlank()) {
+                if (matched != null && !matched.isEmpty()) {
+                    matchedById++;
+                } else if (ref.name() != null && !ref.name().isBlank()) {
                     matched = byName.get(ref.name());
+                    if (matched != null && !matched.isEmpty()) {
+                        matchedByName++;
+                    }
                 }
-                if (matched != null) {
+                if (matched != null && !matched.isEmpty()) {
                     for (StudioMapEntry entry : matched) {
                         entry.sources.add(ref.source());
                         entry.knownMapIds.add(ref.mapId());
@@ -268,8 +322,18 @@ public final class MapStudioCatalog {
                             entry.knownNames.add(ref.name());
                         }
                     }
+                } else {
+                    unmatched++;
+                    if (unmatched <= 10) {
+                        com.Plumbiller.publicaddon.Main.LOG.info(
+                                "[StudioInvDebug] Unmatched inventory ref: mapId=#{} name='{}' source={} (no live state & not in disk cache)",
+                                ref.mapId(), ref.name() == null ? "" : ref.name(), ref.source());
+                    }
                 }
             }
+            com.Plumbiller.publicaddon.Main.LOG.info(
+                    "[StudioInvDebug] Catalog inventoryRefs total={} -> matchedById={}, matchedByName={}, unmatched={} (catalog total entries={})",
+                    live.inventoryRefs().size(), matchedById, matchedByName, unmatched, byUuid.size());
         }
         allEntries.addAll(byUuid.values());
         allEntries.sort(Comparator.comparing(StudioMapEntry::getPrimaryName, String.CASE_INSENSITIVE_ORDER));

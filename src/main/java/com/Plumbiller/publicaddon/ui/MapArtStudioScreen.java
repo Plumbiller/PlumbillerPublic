@@ -29,15 +29,18 @@ import com.Plumbiller.publicaddon.mapart.studio.MapStudioSession;
 import com.Plumbiller.publicaddon.mapart.studio.StudioBlueprint;
 import com.Plumbiller.publicaddon.modules.MapartHelper;
 import com.Plumbiller.publicaddon.ui.studio.BrowserPanel;
+import com.Plumbiller.publicaddon.ui.studio.BrowserPanel.SourceFilter;
 import com.Plumbiller.publicaddon.ui.studio.BrowserPanel.Tab;
 import com.Plumbiller.publicaddon.ui.studio.CanvasViewport;
 import com.Plumbiller.publicaddon.ui.studio.CanvasViewport.Tool;
 import com.Plumbiller.publicaddon.ui.studio.InspectorPanel;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
+import com.Plumbiller.publicaddon.util.inv.ClickUtils;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
 import com.Plumbiller.publicaddon.compat.CompatGraphics;
 import com.Plumbiller.publicaddon.compat.CompatKeyHandler;
 import com.Plumbiller.publicaddon.compat.CompatScreen;
+import com.Plumbiller.publicaddon.compat.VersionCompat;
 import com.Plumbiller.publicaddon.core.util.KeyAction;
 import com.Plumbiller.publicaddon.ui.studio.tools.StudioContext;
 import com.Plumbiller.publicaddon.ui.studio.tools.StudioTool;
@@ -45,10 +48,15 @@ import com.Plumbiller.publicaddon.ui.studio.tools.StudioToolRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -275,8 +283,21 @@ public class MapArtStudioScreen extends CompatScreen
         return false;
     }
 
+    private final Deque<Integer> shulkerSyncQueue = new ArrayDeque<>();
+    private int shulkerProbingSlot = -1;
+    private int shulkerSyncTickCooldown = 0;
+    private int shulkerSyncPostWait = -1;
+    private int shulkerSyncedCount = 0;
+
+    @Override
+    public void tick() {
+        super.tick();
+        tickShulkerInventorySync();
+    }
+
     @Override
     public void removed() {
+        abortShulkerSync();
         saveToSession();
         keyHandler.unregister();
         super.removed();
@@ -284,6 +305,7 @@ public class MapArtStudioScreen extends CompatScreen
 
     @Override
     public void onClose() {
+        abortShulkerSync();
         saveToSession();
         keyHandler.unregister();
         super.onClose();
@@ -325,8 +347,213 @@ public class MapArtStudioScreen extends CompatScreen
     }
 
     private void refreshCatalog() {
+        if (browser != null && browser.sourceFilter == SourceFilter.INV && startShulkerInventorySync()) {
+            return;
+        }
+        refreshCatalogNow();
+    }
+
+    private void refreshCatalogNow() {
         browser.setLoading(true);
         pendingCatalogFuture = MapStudioCatalog.buildSnapshotAsync(Minecraft.getInstance(), selectedServerKey);
+    }
+
+    @Override
+    public void onSourceFilterChanged(SourceFilter filter) {
+        if (filter == SourceFilter.INV) {
+            startShulkerInventorySync();
+        }
+    }
+
+    private static boolean isShulkerBoxStack(ItemStack stack) {
+        return stack != null && !stack.isEmpty()
+                && stack.getItem() instanceof BlockItem bi
+                && bi.getBlock() instanceof ShulkerBoxBlock;
+    }
+
+    private boolean startShulkerInventorySync() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.gameMode == null
+                || mc.player.inventoryMenu == null
+                || mc.player.containerMenu != mc.player.inventoryMenu
+                || !mc.player.inventoryMenu.getCarried().isEmpty()
+                || ClickUtils.hasOngoingClicks()) {
+            return false;
+        }
+        if (!shulkerSyncQueue.isEmpty() || shulkerProbingSlot != -1 || shulkerSyncPostWait >= 0) {
+            return true;
+        }
+
+        int maxSlot = Math.min(45, mc.player.inventoryMenu.slots.size() - 1);
+        for (int slotIdx = 9; slotIdx <= maxSlot; ++slotIdx) {
+            ItemStack st = mc.player.inventoryMenu.slots.get(slotIdx).getItem();
+            if (isShulkerBoxStack(st)) {
+                shulkerSyncQueue.addLast(slotIdx);
+            }
+        }
+        if (shulkerSyncQueue.isEmpty()) {
+            return false;
+        }
+
+        shulkerProbingSlot = -1;
+        shulkerSyncTickCooldown = 0;
+        shulkerSyncPostWait = -1;
+        shulkerSyncedCount = shulkerSyncQueue.size();
+        browser.setLoading(true);
+        onShowToast("Syncing " + shulkerSyncedCount + " inventory shulker(s)...");
+        return true;
+    }
+
+    private void tickShulkerInventorySync() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.gameMode == null || mc.player.inventoryMenu == null) {
+            shulkerSyncQueue.clear();
+            shulkerProbingSlot = -1;
+            shulkerSyncPostWait = -1;
+            return;
+        }
+        if (shulkerSyncPostWait >= 0) {
+            if (--shulkerSyncPostWait < 0) {
+                int count = shulkerSyncedCount;
+                shulkerSyncedCount = 0;
+                logInventoryShulkerDebug(mc);
+                refreshCatalogNow();
+                if (count > 0) {
+                    onShowToast("Synced " + count + " shulker(s) from inventory.");
+                }
+            }
+            return;
+        }
+        if (shulkerProbingSlot == -1 && shulkerSyncQueue.isEmpty()) {
+            return;
+        }
+        if (shulkerSyncTickCooldown > 0) {
+            --shulkerSyncTickCooldown;
+            return;
+        }
+        if (mc.player.containerMenu != mc.player.inventoryMenu) {
+            abortShulkerSync();
+            return;
+        }
+
+        if (shulkerProbingSlot != -1) {
+            int putBackSlot = shulkerProbingSlot;
+            shulkerProbingSlot = -1;
+            if (!mc.player.inventoryMenu.getCarried().isEmpty()) {
+                VersionCompat.clickSlot(mc, 0, putBackSlot, 0, ClickUtils.ActionType.CLICK, mc.player);
+            }
+            shulkerSyncTickCooldown = 3;
+            if (shulkerSyncQueue.isEmpty()) {
+                shulkerSyncPostWait = 15;
+            }
+            return;
+        }
+
+        while (!shulkerSyncQueue.isEmpty()) {
+            int slotIdx = shulkerSyncQueue.pollFirst();
+            if (slotIdx < 0 || slotIdx >= mc.player.inventoryMenu.slots.size())
+                continue;
+            ItemStack st = mc.player.inventoryMenu.slots.get(slotIdx).getItem();
+            if (!isShulkerBoxStack(st))
+                continue;
+            if (!mc.player.inventoryMenu.getCarried().isEmpty()) {
+                abortShulkerSync();
+                return;
+            }
+            VersionCompat.clickSlot(mc, 0, slotIdx, 0, ClickUtils.ActionType.CLICK, mc.player);
+            shulkerProbingSlot = slotIdx;
+            shulkerSyncTickCooldown = 3;
+            return;
+        }
+
+        shulkerSyncPostWait = 15;
+    }
+
+    private void abortShulkerSync() {
+        shulkerSyncQueue.clear();
+        shulkerSyncPostWait = -1;
+        shulkerSyncedCount = 0;
+        if (shulkerProbingSlot != -1) {
+            int putBack = shulkerProbingSlot;
+            shulkerProbingSlot = -1;
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.player != null && mc.gameMode != null
+                    && mc.player.inventoryMenu != null
+                    && mc.player.containerMenu == mc.player.inventoryMenu
+                    && !mc.player.inventoryMenu.getCarried().isEmpty()) {
+                VersionCompat.clickSlot(mc, 0, putBack, 0, ClickUtils.ActionType.CLICK, mc.player);
+            }
+        }
+    }
+
+    private static void logInventoryShulkerDebug(Minecraft mc) {
+        if (mc == null || mc.player == null || mc.player.inventoryMenu == null)
+            return;
+        int maxSlot = Math.min(45, mc.player.inventoryMenu.slots.size() - 1);
+        com.Plumbiller.publicaddon.Main.LOG.info("[StudioInvDebug] === Scanning inventoryMenu slots 9..{} ===", maxSlot);
+        for (int slotIdx = 9; slotIdx <= maxSlot; ++slotIdx) {
+            ItemStack st = mc.player.inventoryMenu.slots.get(slotIdx).getItem();
+            if (!isShulkerBoxStack(st))
+                continue;
+            var container = st.get(net.minecraft.core.component.DataComponents.CONTAINER);
+            String shulkerName = st.getHoverName().getString();
+            if (container == null) {
+                com.Plumbiller.publicaddon.Main.LOG.info(
+                        "[StudioInvDebug] Slot {} shulker='{}': CONTAINER component is NULL (server did not send NBT)",
+                        slotIdx, shulkerName);
+                continue;
+            }
+            List<ItemStack> directItems = InvUtils.containerNonEmptyItems(container).toList();
+            com.Plumbiller.publicaddon.Main.LOG.info(
+                    "[StudioInvDebug] Slot {} shulker='{}': {} direct non-empty item(s) inside",
+                    slotIdx, shulkerName, directItems.size());
+            int bundleCount = 0;
+            int directMapCount = 0;
+            int bundleMapCount = 0;
+            for (ItemStack inner : directItems) {
+                var bundle = inner.get(net.minecraft.core.component.DataComponents.BUNDLE_CONTENTS);
+                if (bundle != null) {
+                    bundleCount++;
+                    List<ItemStack> bItems = InvUtils.bundleItems(bundle).toList();
+                    int mapsInThisBundle = 0;
+                    StringBuilder sample = new StringBuilder();
+                    for (ItemStack bi : bItems) {
+                        if (bi.is(net.minecraft.world.item.Items.FILLED_MAP)) {
+                            mapsInThisBundle++;
+                            bundleMapCount++;
+                            if (mapsInThisBundle <= 5) {
+                                var mid = bi.get(net.minecraft.core.component.DataComponents.MAP_ID);
+                                var cname = bi.get(net.minecraft.core.component.DataComponents.CUSTOM_NAME);
+                                boolean loaded = mid != null && mc.level != null
+                                        && net.minecraft.world.item.MapItem.getSavedData(mid, mc.level) != null;
+                                if (!sample.isEmpty())
+                                    sample.append(", ");
+                                sample.append("#").append(mid == null ? "null" : mid.id())
+                                        .append("('").append(cname == null ? "" : cname.getString())
+                                        .append("',live=").append(loaded).append(")");
+                            }
+                        }
+                    }
+                    com.Plumbiller.publicaddon.Main.LOG.info(
+                            "[StudioInvDebug]   Bundle '{}' -> {} items, {} filled maps [{}]",
+                            inner.getHoverName().getString(), bItems.size(), mapsInThisBundle, sample);
+                } else if (inner.is(net.minecraft.world.item.Items.FILLED_MAP)) {
+                    directMapCount++;
+                    if (directMapCount <= 8) {
+                        var mid = inner.get(net.minecraft.core.component.DataComponents.MAP_ID);
+                        var cname = inner.get(net.minecraft.core.component.DataComponents.CUSTOM_NAME);
+                        boolean loaded = mid != null && mc.level != null
+                                && net.minecraft.world.item.MapItem.getSavedData(mid, mc.level) != null;
+                        com.Plumbiller.publicaddon.Main.LOG.info(
+                                "[StudioInvDebug]   Direct Map #{} name='{}' live={}",
+                                mid == null ? "null" : mid.id(), cname == null ? "" : cname.getString(), loaded);
+                    }
+                }
+            }
+            com.Plumbiller.publicaddon.Main.LOG.info(
+                    "[StudioInvDebug] Slot {} summary: {} bundle(s), {} direct map(s), {} bundle map(s)",
+                    slotIdx, bundleCount, directMapCount, bundleMapCount);
+        }
     }
 
     private void applyCatalog(MapStudioCatalog loaded) {
