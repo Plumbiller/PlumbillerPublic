@@ -251,6 +251,8 @@ public abstract class BridgedMeteorModule extends Module {
                     });
             if (cs.wide)
                 b.wide();
+            if (!cs.placeholder.isEmpty())
+                b.placeholder(cs.placeholder);
             var ms = mGroup.add(b.build());
             coreToMeteor.put(cs, ms);
             pushCoreToMeteor.put(cs, () -> ms.set(cs.get()));

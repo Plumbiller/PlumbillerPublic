@@ -3,6 +3,7 @@ package com.Plumbiller.publicaddon.modules;
 import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.core.event.Render3DEvent;
 import com.Plumbiller.publicaddon.core.event.TickEvent;
+import com.Plumbiller.publicaddon.core.util.ChatUtils;
 import com.Plumbiller.publicaddon.core.util.ShapeMode;
 import com.Plumbiller.publicaddon.core.settings.*;
 import com.Plumbiller.publicaddon.core.util.Friends;
@@ -23,8 +24,11 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -149,23 +153,25 @@ public class Spleef extends Module {
 
     private final Setting<String> targetPlayer = sgTargeting.add(new StringSetting.Builder()
             .name("target-player")
-            .description("Only target the player with this name (not case sensitive). Empty = any player.")
+            .description("Who to target. Type one name or several with commas or spaces between, like: Steve, Alex. "
+                    + "Every named player in range gets targeted at once. Capital letters do not matter. "
+                    + "Empty = any player.")
             .defaultValue("")
-            .placeholder("any player")
+            .placeholder("any player, or: Steve, Alex")
             .build());
 
     private final Setting<TargetPriority> targetPriority = sgTargeting.add(new EnumSetting.Builder<TargetPriority>()
             .name("target-priority")
             .description("How to pick the target when multiple players are in range.")
             .defaultValue(TargetPriority.Closest)
-            .visible(() -> targetName().isEmpty())
+            .visible(() -> targetNames().isEmpty())
             .build());
 
     private final Setting<Boolean> multiTarget = sgTargeting.add(new BoolSetting.Builder()
             .name("multi-target")
             .description("Target all valid players within range instead of only one.")
             .defaultValue(false)
-            .visible(() -> targetName().isEmpty())
+            .visible(() -> targetNames().isEmpty())
             .build());
 
     private final Setting<Boolean> ignoreFriends = sgTargeting.add(new BoolSetting.Builder()
@@ -511,6 +517,7 @@ public class Spleef extends Module {
         renderUnderBlocks.clear();
         renderPredictBlocks.clear();
         resetDelayState();
+        showTargetHint();
     }
 
     @Override
@@ -683,9 +690,38 @@ public class Spleef extends Module {
         return false;
     }
 
-    private String targetName() {
-        String name = targetPlayer.get();
-        return name == null ? "" : name.trim();
+    /** The names typed into target-player, lower case, with the spelling the user typed. */
+    private Map<String, String> targetNames() {
+        Map<String, String> names = new LinkedHashMap<>();
+        String typed = targetPlayer.get();
+        if (typed != null) {
+            for (String name : typed.split("[,;\\s]+")) {
+                if (!name.isEmpty()) {
+                    names.putIfAbsent(name.toLowerCase(Locale.ROOT), name);
+                }
+            }
+        }
+        return names;
+    }
+
+    /** Says in chat who Spleef goes for and which of the typed names are not on the server. */
+    private void showTargetHint() {
+        if (!isActive() || mc.player == null || mc.getConnection() == null) {
+            return;
+        }
+        Map<String, String> names = targetNames();
+        if (names.isEmpty()) {
+            return;
+        }
+        Set<String> missing = new LinkedHashSet<>(names.keySet());
+        mc.getConnection().getOnlinePlayers()
+                .forEach(p -> missing.remove(p.getProfile().name().toLowerCase(Locale.ROOT)));
+        String text = "Targeting only: (highlight)" + String.join(", ", names.values()) + "(default).";
+        if (!missing.isEmpty()) {
+            text += " Not online: (highlight)" + String.join(", ", missing.stream().map(names::get).toList())
+                    + "(default).";
+        }
+        ChatUtils.info("Spleef", "%s", text);
     }
 
     private void findTargets() {
@@ -695,14 +731,15 @@ public class Spleef extends Module {
         }
 
         double maxDistSq = range.get() * range.get();
-        String wantedName = targetName();
+        Map<String, String> wanted = targetNames();
         List<Player> valid = new ArrayList<>();
 
         for (Player player : mc.level.players()) {
             if (player == mc.player || !player.isAlive() || player.isSpectator()) {
                 continue;
             }
-            if (!wantedName.isEmpty() && !wantedName.equalsIgnoreCase(player.getGameProfile().name())) {
+            if (!wanted.isEmpty()
+                    && !wanted.containsKey(player.getGameProfile().name().toLowerCase(Locale.ROOT))) {
                 continue;
             }
             if (ignoreCreative.get() && player.isCreative()) {
@@ -730,7 +767,7 @@ public class Spleef extends Module {
             }
         }
 
-        if (multiTarget.get()) {
+        if (multiTarget.get() || !wanted.isEmpty()) {
             targets.addAll(valid);
         } else {
             targets.add(valid.get(0));
