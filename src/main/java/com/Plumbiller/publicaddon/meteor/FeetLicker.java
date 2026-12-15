@@ -2,7 +2,6 @@ package com.Plumbiller.publicaddon.meteor;
 
 import meteordevelopment.meteorclient.events.entity.player.PlayerMoveEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
-import meteordevelopment.meteorclient.mixininterface.IVec3d;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.entity.SortPriority;
 import meteordevelopment.meteorclient.utils.entity.TargetUtils;
@@ -13,6 +12,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
@@ -152,10 +152,10 @@ public final class FeetLicker extends Module {
 
         int chunkX = (int) Math.floor((player.getX() + x) / 16);
         int chunkZ = (int) Math.floor((player.getZ() + z) / 16);
-        if (!mc.level.hasChunkAt(new BlockPos(chunkX * 16, player.getBlockY(), chunkZ * 16))) {
+        if (!mc.level.hasChunk(chunkX, chunkZ)) {
             x = 0;
             z = 0;
         }
-        ((IVec3d) event.movement).meteor$set(x, y, z);
+        event.movement = new Vec3(x, y, z);
     }
 }

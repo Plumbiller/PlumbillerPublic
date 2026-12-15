@@ -130,7 +130,7 @@ public final class TargetShooter extends Module {
             for (int y = center.getY() - radius; y <= center.getY() + radius; y++) {
                 for (int z = center.getZ() - radius; z <= center.getZ() + radius; z++) {
                     BlockPos pos = new BlockPos(x, y, z);
-                    if (!mc.level.hasChunkAt(pos) || !mc.level.getBlockState(pos).is(Blocks.TARGET)) continue;
+                    if (!mc.level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4) || !mc.level.getBlockState(pos).is(Blocks.TARGET)) continue;
                     var lamp = mc.level.getBlockState(pos.above());
                     if (!lamp.is(Blocks.REDSTONE_LAMP) || !lamp.getValue(RedstoneLampBlock.LIT)) continue;
                     double distance = mc.player.distanceToSqr(Vec3.atCenterOf(pos));
@@ -144,7 +144,7 @@ public final class TargetShooter extends Module {
     }
 
     private boolean isActiveTarget(BlockPos pos) {
-        if (pos == null || mc.level == null || !mc.level.hasChunkAt(pos)) return false;
+        if (pos == null || mc.level == null || !mc.level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) return false;
         if (!mc.level.getBlockState(pos).is(Blocks.TARGET)) return false;
         var lamp = mc.level.getBlockState(pos.above());
         return lamp.is(Blocks.REDSTONE_LAMP) && lamp.getValue(RedstoneLampBlock.LIT);
