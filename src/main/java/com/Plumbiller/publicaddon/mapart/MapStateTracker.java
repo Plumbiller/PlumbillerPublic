@@ -144,7 +144,7 @@ public final class MapStateTracker {
                 observedNamesByMapId.put(mapId.id(), nameStr);
             }
         }
-        if (state != null && state.colors != null && !MapStateCacher.hasCacheMarker(state)) {
+        if (MapStateCacher.isConfirmedState(mapId, state)) {
             UUID colorsId = MapGroupUtils.getIdForMapState(state, false);
             if (colorsId != null) {
                 synchronized (observedNamesByColorsId) {
@@ -507,7 +507,7 @@ public final class MapStateTracker {
             if (st == null && MapStateCacher.loadMapStateByName(s, mc.level)) {
                 st = MapItem.getSavedData(s, mc.level);
             }
-            if (st != null && !MapStateCacher.hasCacheMarker(st)) {
+            if (MapStateCacher.isConfirmedState(s.get(DataComponents.MAP_ID), st)) {
                 recordObservedMap(s, st);
                 if (s.get(DataComponents.CUSTOM_NAME) != null) {
                     MapStateCacher.addMapStateByName(s, st);

@@ -227,7 +227,9 @@ public class MapArtStudioScreen extends CompatScreen
         if (catalog == null && pendingCatalogFuture == null) {
             MapStudioCatalog cached = session.cachedCatalog;
             if (cached != null && java.util.Objects.equals(cached.serverKey, selectedServerKey)) {
+                // Show the last list at once and rescan behind it, so maps loaded since then appear.
                 applyCatalog(cached);
+                pendingCatalogFuture = MapStudioCatalog.buildSnapshotAsync(Minecraft.getInstance(), selectedServerKey);
             } else {
                 refreshCatalog();
             }

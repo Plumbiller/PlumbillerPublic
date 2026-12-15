@@ -593,6 +593,25 @@ public final class MapStateCacher {
         }
     }
 
+    /**
+     * Whether this picture really belongs to the map id: the server sent it, or it was cached under this id.
+     * Pictures filled in by item name or container position are only a guess.
+     */
+    @SuppressWarnings("unchecked")
+    public static boolean isConfirmedState(MapId mapId, MapItemSavedData state) {
+        if (state == null || state.colors == null)
+            return false;
+        if (!hasCacheMarker(state))
+            return true;
+        if (mapId == null || !isByIdEnabled())
+            return false;
+        synchronized (MEM_CACHE_LOCK) {
+            HashMap<Integer, MapStateSerializable> cache = (HashMap<Integer, MapStateSerializable>) commonCacheLoad(BY_ID);
+            MapStateSerializable cached = cache == null ? null : cache.get(mapId.id());
+            return cached != null && Arrays.equals(cached.colors(), state.colors);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     public static boolean loadMapStatesById() {
         if (!isByIdEnabled())
@@ -627,7 +646,7 @@ public final class MapStateCacher {
             return false;
         if (stack.get(DataComponents.CUSTOM_NAME) == null)
             return false;
-        if (hasCacheMarker(state))
+        if (!isConfirmedState(stack.get(DataComponents.MAP_ID), state))
             return false;
         if (!state.locked && !cacheUnlocked)
             return false;

@@ -101,14 +101,16 @@ public final class MapGuiActions {
         if (!stack.is(Items.FILLED_MAP))
             return false;
         MapItemSavedData state = MapItem.getSavedData(stack.get(DataComponents.MAP_ID), world);
-        return state == null || state.colors == null || state.colors.length != 128 * 128;
+        return state == null || state.colors == null || state.colors.length != 128 * 128
+                || !MapStateCacher.isConfirmedState(stack.get(DataComponents.MAP_ID), state);
     }
 
     private static boolean isLoadedMapArt(Level world, ItemStack stack) {
         if (!stack.is(Items.FILLED_MAP))
             return false;
         MapItemSavedData state = MapItem.getSavedData(stack.get(DataComponents.MAP_ID), world);
-        return state != null && state.colors != null && state.colors.length == 128 * 128;
+        return state != null && state.colors != null && state.colors.length == 128 * 128
+                && MapStateCacher.isConfirmedState(stack.get(DataComponents.MAP_ID), state);
     }
 
     private static void requestTextureUpdate(Minecraft mc, ItemStack stack) {
@@ -121,12 +123,16 @@ public final class MapGuiActions {
         if (state == null)
             return;
         mc.getMapTextureManager().prepareMapTexture(mapId, state);
-        if (!MapStateCacher.hasCacheMarker(state)) {
+        if (MapStateCacher.isConfirmedState(mapId, state)) {
             MapStateTracker.recordObservedMap(stack, state);
             if (stack.get(DataComponents.CUSTOM_NAME) != null) {
                 MapStateCacher.addMapStateByName(stack, state);
             }
         }
+    }
+
+    private static void bundleLoadMessage(Minecraft mc, String text) {
+        MultiVersionCompat.displayClientMessage(mc.player, Component.literal("BundleLoad: " + text), true);
     }
 
     private static void cacheLoadedScreenMaps(Minecraft mc) {
@@ -138,7 +144,7 @@ public final class MapGuiActions {
                     .forEach(s -> {
                         MapId id = s.get(DataComponents.MAP_ID);
                         MapItemSavedData state = id == null ? null : mc.level.getMapData(id);
-                        if (state != null && !MapStateCacher.hasCacheMarker(state)) {
+                        if (MapStateCacher.isConfirmedState(id, state)) {
                             MapStateTracker.recordObservedMap(s, state);
                             if (s.get(DataComponents.CUSTOM_NAME) != null) {
                                 MapStateCacher.addMapStateByName(s, state);
@@ -179,6 +185,8 @@ public final class MapGuiActions {
             return;
         }
 
+        // Maps that are already loaded may carry a new name.
+        cacheLoadedScreenMaps(mc);
         NonNullList<Slot> slots = hs.getMenu().slots;
         if (slots.stream().noneMatch(s -> isUnloadedMapArt(mc.level, s.getItem()))) {
             MultiVersionCompat.displayClientMessage(mc.player, Component.literal("MapLoad: all maps in this screen are already loaded."), true);
@@ -267,6 +275,9 @@ public final class MapGuiActions {
         if (!(MultiVersionCompat.getScreen(mc) instanceof AbstractContainerScreen<?> hs) || mc.player == null || mc.level == null)
             return;
 
+        // Maps that are already loaded may carry a new name.
+        cacheLoadedScreenMaps(mc);
+
         AbstractContainerMenu handler = hs.getMenu();
         ItemStack[] slots = handler.slots.stream().map(Slot::getItem).toArray(ItemStack[]::new);
         int invStart = hs instanceof InventoryScreen ? 9 : Math.max(0, slots.length - 36);
@@ -277,8 +288,10 @@ public final class MapGuiActions {
             BundleContents content = slots[i].get(DataComponents.BUNDLE_CONTENTS);
             return content != null && !content.isEmpty() && InvUtils.bundleItems(content).allMatch(s -> s.is(Items.FILLED_MAP));
         }).toArray();
-        if (slotsWithMapArtBundles.length == 0)
+        if (slotsWithMapArtBundles.length == 0) {
+            bundleLoadMessage(mc, "no bundles of maps in this screen.");
             return;
+        }
 
         int emptyBundleSlot = -1;
         boolean useBundlePacket = cfg.useBundlePacket.get();
@@ -287,15 +300,23 @@ public final class MapGuiActions {
                 BundleContents c = slots[i].get(DataComponents.BUNDLE_CONTENTS);
                 return c != null && c.isEmpty();
             }).findAny();
-            if (opt.isEmpty())
+            if (opt.isEmpty()) {
+                bundleLoadMessage(mc, "need an empty bundle, or turn on use-bundle-packet.");
                 return;
+            }
             emptyBundleSlot = opt.getAsInt();
         }
 
         int[] emptySlots = IntStream.range(invStart, invEnd - (hs instanceof InventoryScreen ? 1 : 0))
                 .filter(i -> slots[i].isEmpty()).toArray();
-        if (emptySlots.length == 0)
+        if (emptySlots.length == 0) {
+            boolean allLoaded = Arrays.stream(slotsWithMapArtBundles)
+                    .mapToObj(i -> slots[i].get(DataComponents.BUNDLE_CONTENTS))
+                    .allMatch(c -> InvUtils.bundleItems(c).noneMatch(s -> isUnloadedMapArt(mc.level, s)));
+            bundleLoadMessage(mc, allLoaded ? "all maps in these bundles are already loaded."
+                    : "need at least one empty inventory slot.");
             return;
+        }
 
         boolean bundlesReversed = cfg.bundlesAreReversed.get();
         ArrayDeque<InvAction> clicks = new ArrayDeque<>();
@@ -383,8 +404,10 @@ public final class MapGuiActions {
             clicks.addAll(subClicks);
         }
 
-        if (clicks.isEmpty())
+        if (clicks.isEmpty()) {
+            bundleLoadMessage(mc, "all maps in these bundles are already loaded.");
             return;
+        }
 
         stateLoadWaitStart = stateUpdateWaitStart = 0;
         ClickUtils.executeClicks(c -> {
