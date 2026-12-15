@@ -13,6 +13,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Minecraft.class)
 public abstract class CoreMinecraftMixin {
+    @Inject(method = "tick", at = @At("HEAD"))
+    private void plumbiller$onTickPre(CallbackInfo ci) {
+        CoreBus.EVENT_BUS.post(TickEvent.Pre.get());
+    }
+
     @Inject(method = "tick", at = @At("TAIL"))
     private void plumbiller$onTickPost(CallbackInfo ci) {
         ConfigStorage.tickSave();

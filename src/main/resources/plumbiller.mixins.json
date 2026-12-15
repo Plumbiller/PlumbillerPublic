@@ -18,6 +18,8 @@
     "HandledScreenAccessor",
     "HandledScreenMapButtonsMixin",
     "MouseScrollMixin",
+    "FeetLickerMovementMixin",
+    "AutoShootInputMixin",
     "MapNetworkMixin",
     "ClientInteractionMapMixin",
     "FutureItemRenderMixin",

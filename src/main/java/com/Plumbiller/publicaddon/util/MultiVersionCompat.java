@@ -198,6 +198,10 @@ public final class MultiVersionCompat {
         VersionCompat.clickSlot(mc, syncId, slotId, button, actionType, player);
     }
 
+    public static void swingHand(LocalPlayer player, InteractionHand hand) {
+        VersionCompat.swingHand(player, hand);
+    }
+
     public static boolean isKeyDown(int keyCode) {
         return VersionCompat.isKeyDown(keyCode);
     }

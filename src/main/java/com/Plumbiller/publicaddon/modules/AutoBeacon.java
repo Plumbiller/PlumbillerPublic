@@ -32,7 +32,6 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -346,7 +345,7 @@ public final class AutoBeacon extends Module {
         if (!result.consumesAction())
             return false;
         if (swing.get())
-            mc.player.swing(InteractionHand.MAIN_HAND);
+            MultiVersionCompat.swingHand(mc.player, InteractionHand.MAIN_HAND);
         return true;
     }
 
@@ -381,8 +380,9 @@ public final class AutoBeacon extends Module {
             for (int slot = 9; slot < 36; slot++) {
                 if (!mc.player.getInventory().getItem(slot).is(block.asItem()))
                     continue;
-                mc.gameMode.handleInventoryMouseClick(mc.player.containerMenu.containerId, slot,
-                        mc.player.getInventory().getSelectedSlot(), ClickType.SWAP, mc.player);
+                MultiVersionCompat.clickSlot(mc, mc.player.containerMenu.containerId, slot,
+                        mc.player.getInventory().getSelectedSlot(),
+                        com.Plumbiller.publicaddon.util.inv.ClickUtils.ActionType.HOTBAR_SWAP, mc.player);
                 return mc.player.getMainHandItem().is(block.asItem());
             }
         }
