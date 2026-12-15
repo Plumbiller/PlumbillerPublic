@@ -6,10 +6,13 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 
+import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.*;
 
 
@@ -50,6 +53,8 @@ public final class ChatStorage {
         public String replyToSender;
         public String replyToPreview;
         public boolean signatureVerified = true;
+        /** Hash of the sender's signature: the same message sent again under a new id is dropped. */
+        public String signatureHash;
         public boolean fromMe;
         public transient MapShareCodec.MapSharePayload cachedSharePayload;
         public transient boolean sharePayloadChecked;
@@ -116,17 +121,30 @@ public final class ChatStorage {
 
     public static synchronized void saveIdentity(LocalIdentity identity) {
         try {
-            Files.writeString(getIdentityFile(), GSON.toJson(identity), StandardCharsets.UTF_8);
+            writePrivate(getIdentityFile(), GSON.toJson(identity));
         } catch (Exception e) {
             Main.LOG.error("Failed to save PlumbillerChat identity", e);
         }
+    }
+
+    /** Writes a file with the private key: on Linux and macOS only the owner can read it. */
+    private static void writePrivate(Path file, String content) throws IOException {
+        if (file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Set<PosixFilePermission> owner = PosixFilePermissions.fromString("rw-------");
+            if (!Files.exists(file)) {
+                Files.createFile(file, PosixFilePermissions.asFileAttribute(owner));
+            } else {
+                Files.setPosixFilePermissions(file, owner);
+            }
+        }
+        Files.writeString(file, content, StandardCharsets.UTF_8);
     }
 
     public static synchronized Path exportIdentityBackup(LocalIdentity identity) {
         try {
             String fileName = "plumbillerchat-key-" + identity.usernameLower + "-" + System.currentTimeMillis() + ".json";
             Path out = getBackupsDir().resolve(fileName);
-            Files.writeString(out, GSON.toJson(identity), StandardCharsets.UTF_8);
+            writePrivate(out, GSON.toJson(identity));
             return out;
         } catch (Exception e) {
             Main.LOG.error("Failed to export identity backup", e);

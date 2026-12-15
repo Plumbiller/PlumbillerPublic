@@ -26,6 +26,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -73,8 +74,20 @@ public final class PlumbillerChatManager {
     private static final Map<String, ShareChunkBuffer> incomingShareChunks = new ConcurrentHashMap<>();
     private static final Set<String> blockedUsers = ConcurrentHashMap.newKeySet();
 
+    private static final int MAX_HELD_MESSAGES = 200;
+    private static final int MAX_SHARE_PARTS = 6_000;
+    private static final int MAX_SHARE_PART_CHARS = 131_072;
+    private static final long MAX_SHARE_CHARS = 24_000_000L;
+    private static final long MAX_ALL_SHARE_CHARS = 64_000_000L;
+    private static final int MAX_SHARES_PER_SENDER = 4;
+    private static final long SHARE_IDLE_MS = 30 * 60_000L;
+    private static volatile long lastMessageWarningMs = 0L;
+
     private static final class ShareChunkBuffer {
         final int total;
+        String senderLower;
+        long chars;
+        long lastPartMs;
         final Map<Integer, String> parts = new ConcurrentHashMap<>();
         String captionText;
 
@@ -215,6 +228,8 @@ public final class PlumbillerChatManager {
 
             trustedKeys.clear();
             trustedKeys.putAll(ChatStorage.loadTrustedKeys());
+            trustedKeys.values().removeIf(e -> e.publicKey == null);
+            trustedKeys.values().forEach(e -> e.fingerprint = ChatCrypto.fingerprint(e.publicKey));
 
             chats.clear();
             chats.putAll(ChatStorage.loadHistory());
@@ -244,6 +259,11 @@ public final class PlumbillerChatManager {
         raw = raw.trim();
         while (raw.endsWith("/")) {
             raw = raw.substring(0, raw.length() - 1);
+        }
+        if (!raw.isEmpty() && !ChatSafety.isRelayUrl(raw)) {
+            relayConnected = false;
+            lastRelayError = "The relay URL must start with https://";
+            return "";
         }
         return raw;
     }
@@ -542,7 +562,7 @@ public final class PlumbillerChatManager {
     private static ActionResult registerOnRelayBlocking(String username, String publicKeyB64, PrivateKey privKey) {
         String base = getRelayBaseUrl();
         if (base.isEmpty()) {
-            return new ActionResult(false, "Relay URL is empty.");
+            return new ActionResult(false, "Relay URL is empty or does not start with https://");
         }
         try {
             PlumbillerChat mod = getModule();
@@ -550,10 +570,11 @@ public final class PlumbillerChatManager {
             body.addProperty("username", username);
             body.addProperty("publicKey", publicKeyB64);
             body.addProperty("showOnline", mod == null || mod.showOnlineStatus.get());
-            body.addProperty("showServer", mod == null || mod.showCurrentServer.get());
+            boolean showServer = mod != null && mod.showOnlineStatus.get() && mod.showCurrentServer.get();
+            body.addProperty("showServer", showServer);
             body.addProperty("acceptFriendRequests", mod == null || mod.acceptFriendRequests.get());
             body.addProperty("allowNonFriendDms", mod != null && mod.allowNonFriendDms.get());
-            String serverStr = resolveCurrentServerLabel(mod);
+            String serverStr = showServer ? resolveCurrentServerLabel(mod) : null;
             if (serverStr != null) {
                 body.addProperty("currentServer", serverStr);
             }
@@ -587,7 +608,7 @@ public final class PlumbillerChatManager {
             JsonObject presence = new JsonObject();
             String statusApi = mod != null ? mod.presenceState.get().getApiValue() : "ONLINE";
             boolean showOnline = (mod == null || mod.showOnlineStatus.get()) && !"INVISIBLE".equals(statusApi);
-            boolean showServer = mod == null || mod.showCurrentServer.get();
+            boolean showServer = mod != null && mod.showCurrentServer.get();
             presence.addProperty("presenceState", statusApi);
             presence.addProperty("showOnline", mod == null || mod.showOnlineStatus.get());
             presence.addProperty("showServer", showServer);
@@ -659,39 +680,20 @@ public final class PlumbillerChatManager {
 
 
             boolean keyStoreDirty = false;
-            for (DirectoryUser u : newDir) {
-                if (u.usernameLower == null || u.publicKey == null) continue;
-                ChatStorage.TrustedKeyEntry prev = trustedKeys.get(u.usernameLower);
-                if (prev == null) {
-                    ChatStorage.TrustedKeyEntry entry = new ChatStorage.TrustedKeyEntry();
-                    entry.usernameLower = u.usernameLower;
-                    entry.publicKey = u.publicKey;
-                    entry.fingerprint = u.fingerprint;
-                    entry.firstSeen = System.currentTimeMillis();
-                    entry.keyChangedWarning = false;
-                    trustedKeys.put(u.usernameLower, entry);
-                    keyStoreDirty = true;
-                } else if (!Objects.equals(prev.publicKey, u.publicKey)) {
-                    if (!prev.keyChangedWarning) {
-                        prev.keyChangedWarning = true;
-                        keyStoreDirty = true;
-                        String uname = u.username;
-                        Minecraft mc = Minecraft.getInstance();
-                        if (mc != null) {
-                            mc.execute(() -> ChatUtils.warning(
-                                    "PlumbillerChat",
-                                    "Security Notice: %s's RSA public key changed! Verify fingerprint in profile.",
-                                    uname));
-                        }
-                    }
-                    u.keyChangedWarning = true;
-                } else {
-                    u.keyChangedWarning = prev.keyChangedWarning;
-                }
+            for (DirectoryUser u : newDir) keyStoreDirty |= pinKey(u);
+            for (DirectoryUser u : newFriends) keyStoreDirty |= pinKey(u);
+            for (GroupInfo g : newGroups) {
+                for (DirectoryUser u : g.members) keyStoreDirty |= pinKey(u);
             }
             if (keyStoreDirty) {
                 ChatStorage.saveTrustedKeys(new HashMap<>(trustedKeys));
             }
+
+            Set<String> groupSenders = new HashSet<>();
+            synchronized (groups) {
+                for (GroupInfo g : groups) addGroupSenders(g, groupSenders);
+            }
+            for (GroupInfo g : newGroups) addGroupSenders(g, groupSenders);
 
             synchronized (directory) {
                 directory.clear();
@@ -793,6 +795,8 @@ public final class PlumbillerChatManager {
 
 
             List<String> ackIds = new ArrayList<>();
+            int heldMessages = 0;
+            int droppedMessages = 0;
             JsonArray msgArr = root.getAsJsonArray("messages");
             if (msgArr != null && !msgArr.isEmpty()) {
                 for (JsonElement el : msgArr) {
@@ -811,26 +815,35 @@ public final class PlumbillerChatManager {
                             ? obj.get("created_at").getAsLong()
                             : Math.min(timestamp, serverNow);
 
-                    ackIds.add(msgId);
-
                     DirectoryUser senderUser = byLower.get(senderLower);
-                    String senderDisplay = senderUser != null ? senderUser.username : senderLower;
+                    String senderDisplay = senderUser != null ? senderUser.username : ChatSafety.line(senderLower);
 
                     if (isBlocked(senderLower)
                             || (mod != null && mod.respectIgnoreList.get() && Ignore.isIgnored(senderDisplay))) {
+                        ackIds.add(msgId);
                         continue;
                     }
 
                     try {
-                        PublicKey senderPub = senderUser != null && senderUser.publicKey != null
-                                ? ChatCrypto.decodePublicKey(senderUser.publicKey)
-                                : null;
-
-                        String plainJson = ChatCrypto.decryptMessage(
-                                chatType, chatId, senderLower, recipientLower, timestamp,
-                                encKey, iv, ciphertext, signature,
-                                myPrivateKey, senderPub
-                        );
+                        if (!isForMe(chatType, chatId, senderLower, recipientLower, groupSenders)) {
+                            throw new SecurityException("Sender, recipient and chat do not fit together");
+                        }
+                        String plainJson;
+                        try {
+                            plainJson = ChatCrypto.decryptMessage(
+                                    chatType, chatId, senderLower, recipientLower, timestamp,
+                                    encKey, iv, ciphertext, signature,
+                                    myPrivateKey, pinnedKey(senderLower)
+                            );
+                        } catch (SecurityException e) {
+                            if (hasChangedKey(senderLower) && heldMessages < MAX_HELD_MESSAGES) {
+                                // Signed with a key the user has not trusted yet: it stays on the relay until then.
+                                heldMessages++;
+                                continue;
+                            }
+                            throw e;
+                        }
+                        ackIds.add(msgId);
 
                         String msgText = plainJson;
                         String replySender = null;
@@ -855,11 +868,13 @@ public final class PlumbillerChatManager {
                                 String transferId = getStr(chk, "transferId");
                                 int idx = chk.has("index") ? chk.get("index").getAsInt() : 0;
                                 int total = chk.has("total") ? chk.get("total").getAsInt() : 1;
+                                waitingMoreChunks = true;
                                 String partData = getStr(chk, "data");
                                 String key = senderLower + "|" + chatId + "|" + transferId;
-                                ShareChunkBuffer buf = incomingShareChunks.computeIfAbsent(key,
-                                        k -> new ShareChunkBuffer(Math.max(1, total)));
-                                buf.parts.put(idx, partData);
+                                ShareChunkBuffer buf = addShareChunk(key, senderLower, idx, total, partData);
+                                if (buf == null) {
+                                    continue;
+                                }
                                 if (msgText != null && !msgText.isBlank()) {
                                     buf.captionText = msgText;
                                 }
@@ -870,11 +885,10 @@ public final class PlumbillerChatManager {
                                         joined.append(buf.parts.getOrDefault(ci, ""));
                                     }
                                     mapShareJson = MapShareCodec.gunzipFromB64(joined.toString());
+                                    waitingMoreChunks = false;
                                     if (buf.captionText != null && !buf.captionText.isBlank()) {
                                         msgText = buf.captionText;
                                     }
-                                } else {
-                                    waitingMoreChunks = true;
                                 }
                             }
                         } catch (Exception ignored) {
@@ -890,13 +904,14 @@ public final class PlumbillerChatManager {
                         stored.chatType = chatType;
                         stored.sender = senderDisplay;
                         stored.senderLower = senderLower;
-                        stored.content = msgText;
+                        stored.content = ChatSafety.text(msgText);
                         stored.mapShareJson = mapShareJson;
                         stored.timestamp = serverCreatedAt > 0L ? serverCreatedAt : timestamp;
                         stored.displayOrder = stored.timestamp;
-                        stored.replyToSender = replySender;
-                        stored.replyToPreview = replyPreview;
-                        stored.signatureVerified = senderPub != null;
+                        stored.replyToSender = ChatSafety.line(replySender);
+                        stored.replyToPreview = ChatSafety.line(replyPreview);
+                        stored.signatureVerified = true;
+                        stored.signatureHash = ChatCrypto.sha256Hex(Base64.getDecoder().decode(signature));
                         stored.fromMe = senderLower.equals(identity.usernameLower);
 
                         boolean inserted = insertMessageIntoChat(stored, senderDisplay, senderLower);
@@ -907,10 +922,13 @@ public final class PlumbillerChatManager {
                             }
                         }
                     } catch (Exception e) {
-                        Main.LOG.warn("Failed to decrypt PlumbillerChat message {}: {}", msgId, e.getMessage());
+                        if (!ackIds.contains(msgId)) ackIds.add(msgId);
+                        droppedMessages++;
+                        Main.LOG.warn("Dropped a PlumbillerChat message: {}", ChatSafety.line(e.getMessage()));
                     }
                 }
             }
+            warnAboutMessages(heldMessages, droppedMessages);
 
             if (!ackIds.isEmpty()) {
                 JsonObject ack = new JsonObject();
@@ -935,7 +953,7 @@ public final class PlumbillerChatManager {
                         List<String> names = new ArrayList<>();
                         for (JsonElement n : entry.getValue().getAsJsonArray()) {
                             if (n.isJsonPrimitive()) {
-                                String nameStr = n.getAsString();
+                                String nameStr = ChatSafety.line(n.getAsString());
                                 if (!isBlocked(nameStr)) {
                                     names.add(nameStr);
                                 }
@@ -1004,7 +1022,8 @@ public final class PlumbillerChatManager {
             }
 
             for (ChatStorage.StoredMessage existing : chat.messages) {
-                if (Objects.equals(existing.id, msg.id)) {
+                if (Objects.equals(existing.id, msg.id)
+                        || msg.signatureHash != null && msg.signatureHash.equals(existing.signatureHash)) {
                     return false;
                 }
             }
@@ -1328,6 +1347,9 @@ public final class PlumbillerChatManager {
                 recipients.add(target);
             }
 
+            ActionResult refused = leaveOutChangedKeys(recipients);
+            if (refused != null) return refused;
+
 
             ChatStorage.StoredMessage localMsg = new ChatStorage.StoredMessage();
             localMsg.id = UUID.randomUUID().toString();
@@ -1362,7 +1384,7 @@ public final class PlumbillerChatManager {
                 JsonArray envelopes = new JsonArray();
 
                 for (DirectoryUser recipient : recipients) {
-                    PublicKey recPub = ChatCrypto.decodePublicKey(recipient.publicKey);
+                    PublicKey recPub = pinnedKey(recipient.usernameLower);
                     ChatCrypto.EncryptedPayload enc = ChatCrypto.encryptMessage(
                             chat.chatType,
                             chat.chatId,
@@ -1448,6 +1470,9 @@ public final class PlumbillerChatManager {
                 recipients.add(target);
             }
 
+            ActionResult refused = leaveOutChangedKeys(recipients);
+            if (refused != null) return refused;
+
             ChatStorage.StoredMessage localMsg = new ChatStorage.StoredMessage();
             localMsg.id = UUID.randomUUID().toString();
             localMsg.chatId = chat.chatId;
@@ -1509,7 +1534,7 @@ public final class PlumbillerChatManager {
                         JsonArray envelopes = new JsonArray();
 
                         for (DirectoryUser recipient : recipients) {
-                            PublicKey recPub = ChatCrypto.decodePublicKey(recipient.publicKey);
+                            PublicKey recPub = pinnedKey(recipient.usernameLower);
                             ChatCrypto.EncryptedPayload enc = ChatCrypto.encryptMessage(
                                     chat.chatType,
                                     chat.chatId,
@@ -1717,6 +1742,145 @@ public final class PlumbillerChatManager {
             }
         }
         notifyListeners();
+    }
+
+    /**
+     * Remembers a user's key the first time it is seen. A different key later only raises the warning:
+     * messages keep using the remembered key until the user presses Trust.
+     */
+    private static boolean pinKey(DirectoryUser u) {
+        if (u.publicKey == null || u.usernameLower.equals(identity.usernameLower)) return false;
+        ChatStorage.TrustedKeyEntry prev = trustedKeys.get(u.usernameLower);
+        if (prev == null) {
+            try {
+                ChatCrypto.decodePublicKey(u.publicKey);
+            } catch (Exception e) {
+                return false;
+            }
+            ChatStorage.TrustedKeyEntry entry = new ChatStorage.TrustedKeyEntry();
+            entry.usernameLower = u.usernameLower;
+            entry.publicKey = u.publicKey;
+            entry.fingerprint = u.fingerprint;
+            entry.firstSeen = System.currentTimeMillis();
+            trustedKeys.put(u.usernameLower, entry);
+            return true;
+        }
+        boolean changed = !prev.publicKey.equals(u.publicKey);
+        u.keyChangedWarning = changed;
+        if (prev.keyChangedWarning == changed) return false;
+        prev.keyChangedWarning = changed;
+        if (changed) {
+            warnInChat("Security Notice: %s's RSA public key changed! Messages to and from them wait until you"
+                    + " compare the fingerprint in their profile and press Trust.", u.username);
+        }
+        return true;
+    }
+
+    private static boolean hasChangedKey(String usernameLower) {
+        ChatStorage.TrustedKeyEntry entry = trustedKeys.get(usernameLower);
+        return entry != null && entry.keyChangedWarning;
+    }
+
+    private static PublicKey pinnedKey(String usernameLower) throws GeneralSecurityException {
+        if (usernameLower.equals(identity.usernameLower)) return myPublicKey;
+        ChatStorage.TrustedKeyEntry entry = trustedKeys.get(usernameLower);
+        if (entry == null) throw new SecurityException("No known key for " + usernameLower);
+        return ChatCrypto.decodePublicKey(entry.publicKey);
+    }
+
+    /** Takes recipients without a trusted key off the list; returns the error when nobody is left. */
+    private static ActionResult leaveOutChangedKeys(List<DirectoryUser> recipients) {
+        List<String> left = new ArrayList<>();
+        recipients.removeIf(u -> {
+            boolean out = !trustedKeys.containsKey(u.usernameLower) || hasChangedKey(u.usernameLower);
+            if (out) left.add(u.username);
+            return out;
+        });
+        if (left.isEmpty()) return null;
+        String names = String.join(", ", left);
+        if (recipients.isEmpty()) {
+            return new ActionResult(false, "Not sent: the key of " + names
+                    + " changed or is unknown. Check the fingerprint in the profile and press Trust.");
+        }
+        warnInChat("Not sent to %s: their key changed or is unknown. Check the fingerprint in the profile"
+                + " and press Trust.", names);
+        return null;
+    }
+
+    private static void addGroupSenders(GroupInfo g, Set<String> out) {
+        for (DirectoryUser u : g.members) {
+            out.add(g.id + "|" + u.usernameLower);
+        }
+    }
+
+    private static boolean isForMe(String chatType, String chatId, String senderLower, String recipientLower,
+            Set<String> groupSenders) {
+        if (!identity.usernameLower.equals(recipientLower)) return false;
+        if ("GROUP".equals(chatType)) return groupSenders.contains(chatId + "|" + senderLower);
+        return "DIRECT".equals(chatType) && chatId.equals(canonicalDirectChatId(identity.usernameLower, senderLower));
+    }
+
+    /** Files a part of a shared artwork. Null when the part breaks the limits. */
+    private static ShareChunkBuffer addShareChunk(String key, String senderLower, int index, int total, String data) {
+        long now = System.currentTimeMillis();
+        incomingShareChunks.values().removeIf(b -> now - b.lastPartMs > SHARE_IDLE_MS);
+        if (total < 1 || total > MAX_SHARE_PARTS || index < 0 || index >= total
+                || data.length() > MAX_SHARE_PART_CHARS) {
+            return null;
+        }
+        ShareChunkBuffer buf = incomingShareChunks.get(key);
+        if (buf == null) {
+            if (incomingShareChunks.values().stream().filter(b -> b.senderLower.equals(senderLower)).count()
+                    >= MAX_SHARES_PER_SENDER) {
+                dropOldestShare(senderLower);
+            }
+            buf = new ShareChunkBuffer(total);
+            buf.senderLower = senderLower;
+            buf.lastPartMs = now;
+            incomingShareChunks.put(key, buf);
+        }
+        if (buf.total != total) return null;
+        String before = buf.parts.put(index, data);
+        buf.chars += data.length() - (before != null ? before.length() : 0);
+        buf.lastPartMs = now;
+        if (buf.chars > MAX_SHARE_CHARS) {
+            incomingShareChunks.remove(key);
+            return null;
+        }
+        while (incomingShareChunks.size() > 1
+                && incomingShareChunks.values().stream().mapToLong(b -> b.chars).sum() > MAX_ALL_SHARE_CHARS) {
+            dropOldestShare(null);
+        }
+        return buf;
+    }
+
+    private static void dropOldestShare(String senderLower) {
+        incomingShareChunks.entrySet().stream()
+                .filter(e -> senderLower == null || e.getValue().senderLower.equals(senderLower))
+                .min(Comparator.comparingLong(e -> e.getValue().lastPartMs))
+                .ifPresent(e -> incomingShareChunks.remove(e.getKey()));
+    }
+
+    private static void warnAboutMessages(int held, int dropped) {
+        long now = System.currentTimeMillis();
+        if (held + dropped == 0 || now - lastMessageWarningMs < 60_000L) return;
+        lastMessageWarningMs = now;
+        if (held > 0) {
+            warnInChat("%s message(s) wait for you: the sender's key changed. Check the fingerprint in their profile"
+                    + " and press Trust to read them.", String.valueOf(held));
+        }
+        if (dropped > 0) {
+            warnInChat("%s message(s) thrown away: the sender could not be verified.", String.valueOf(dropped));
+        }
+    }
+
+    private static void warnInChat(String message, String arg) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) {
+            mc.execute(() -> {
+                if (mc.player != null) ChatUtils.warning("PlumbillerChat", message, ChatUtils.plain(arg));
+            });
+        }
     }
 
     public static void acknowledgeKeyChange(String usernameLower) {
@@ -2006,13 +2170,15 @@ public final class PlumbillerChatManager {
             if (mc.player == null) return;
             if (mod.toastNotifications.get()) {
                 if (mod.privacyHidePreview.get()) {
-                    ChatUtils.info("PlumbillerChat", "New encrypted message from (highlight)%s(default).", msg.sender);
+                    ChatUtils.info("PlumbillerChat", "New encrypted message from (highlight)%s(default).",
+                            ChatUtils.plain(msg.sender));
                 } else {
-                    String rawPreview = msg.mapShareJson != null
+                    String fullPreview = msg.mapShareJson != null
                             ? ("[MapArt] " + (msg.content != null ? msg.content : "Shared MapArt"))
                             : (msg.content != null ? msg.content : "");
+                    String rawPreview = ChatUtils.plain(fullPreview);
                     String snippet = rawPreview.length() > 70 ? rawPreview.substring(0, 67) + "..." : rawPreview;
-                    ChatUtils.info("PlumbillerChat", "(highlight)%s(default): %s", msg.sender, snippet);
+                    ChatUtils.info("PlumbillerChat", "(highlight)%s(default): %s", ChatUtils.plain(msg.sender), snippet);
                 }
             }
             if (mod.soundNotifications.get() && mc.level != null) {
@@ -2037,7 +2203,8 @@ public final class PlumbillerChatManager {
         mc.execute(() -> {
             if (mc.player == null) return;
             if (mod.friendRequestAlerts.get()) {
-                ChatUtils.info("PlumbillerChat", "New friend request from (highlight)%s(default)! Open PlumbillerChat to accept.", fromUser);
+                ChatUtils.info("PlumbillerChat", "New friend request from (highlight)%s(default)! Open PlumbillerChat to accept.",
+                        ChatUtils.plain(fromUser));
             }
             if (mod.soundNotifications.get() && mc.level != null) {
                 mc.level.playSound(
@@ -2065,7 +2232,7 @@ public final class PlumbillerChatManager {
         }
         ServerData entry = mc.getCurrentServer();
         if (entry != null && entry.ip != null && !entry.ip.isBlank()) {
-            return entry.ip;
+            return entry.isLan() || ChatSafety.isPrivateServer(entry.ip) ? "Private server" : entry.ip;
         }
         return null;
     }
@@ -2105,14 +2272,41 @@ public final class PlumbillerChatManager {
         if (arr == null) return list;
         for (JsonElement el : arr) {
             DirectoryUser u = GSON.fromJson(el, DirectoryUser.class);
-            if (u != null && u.usernameLower != null) {
+            if (cleanUser(u)) {
                 list.add(u);
                 if (mapOut != null) {
                     mapOut.put(u.usernameLower, u);
                 }
             }
         }
+        if (mapOut != null) {
+            // Nobody goes by the name of another user.
+            for (DirectoryUser u : list) {
+                if (u.displayName == null) continue;
+                String shown = u.displayName.toLowerCase(Locale.ROOT);
+                if (!shown.equals(u.usernameLower) && mapOut.containsKey(shown)) {
+                    u.displayName = null;
+                }
+            }
+        }
         return list;
+    }
+
+    /** Takes formatting out of what a user wrote about themselves. False when the entry has no usable name. */
+    private static boolean cleanUser(DirectoryUser u) {
+        if (u == null || !ChatSafety.isName(u.usernameLower)) return false;
+        if (!u.usernameLower.equals(u.usernameLower.toLowerCase(Locale.ROOT))) return false;
+        if (u.username == null || !u.username.toLowerCase(Locale.ROOT).equals(u.usernameLower)) {
+            u.username = u.usernameLower;
+        }
+        u.displayName = ChatSafety.line(u.displayName);
+        u.customStatus = ChatSafety.line(u.customStatus);
+        u.bio = ChatSafety.text(u.bio);
+        u.pronouns = ChatSafety.line(u.pronouns);
+        u.currentServer = ChatSafety.line(u.currentServer);
+        u.fingerprint = u.publicKey != null ? ChatCrypto.fingerprint(u.publicKey) : null;
+        u.keyChangedWarning = false;
+        return true;
     }
 
     private static List<GroupInfo> parseGroupArray(JsonArray arr) {
@@ -2121,6 +2315,9 @@ public final class PlumbillerChatManager {
         for (JsonElement el : arr) {
             GroupInfo g = GSON.fromJson(el, GroupInfo.class);
             if (g != null && g.id != null) {
+                g.name = ChatSafety.line(g.name);
+                if (g.members == null) g.members = new ArrayList<>();
+                g.members.removeIf(u -> !cleanUser(u));
                 list.add(g);
             }
         }

@@ -225,12 +225,13 @@ public final class ChatCrypto {
             PrivateKey myPrivateKey,
             PublicKey senderPublicKey
     ) throws GeneralSecurityException {
-        if (senderPublicKey != null) {
-            String canonical = buildMessageSignCanonical(chatType, chatId, senderLower, recipientLower,
-                    encryptedKeyB64, ivB64, ciphertextB64, timestamp);
-            if (!verifySignature(canonical, signatureB64, senderPublicKey)) {
-                throw new SecurityException("Invalid RSA message signature from " + senderLower);
-            }
+        if (senderPublicKey == null) {
+            throw new SecurityException("No known key to check the signature of " + senderLower);
+        }
+        String canonical = buildMessageSignCanonical(chatType, chatId, senderLower, recipientLower,
+                encryptedKeyB64, ivB64, ciphertextB64, timestamp);
+        if (!verifySignature(canonical, signatureB64, senderPublicKey)) {
+            throw new SecurityException("Invalid RSA message signature from " + senderLower);
         }
 
         byte[] wrappedKey = Base64.getDecoder().decode(encryptedKeyB64);

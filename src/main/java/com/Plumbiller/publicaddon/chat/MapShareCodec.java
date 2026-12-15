@@ -57,6 +57,8 @@ import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 public final class MapShareCodec {
     private static final Gson GSON = new GsonBuilder().create();
     private static final int MAX_PARSED_CACHE = 256;
+    private static final int MAX_SHARE_SIDE = 512;
+    private static final int MAX_SHARE_TILES = 16_384;
     private static final int MAX_SHARE_TEXTURES = 4096;
 
     private static final Map<String, MapSharePayload> parsedCache = new LinkedHashMap<>(64, 0.75f, true) {
@@ -151,11 +153,7 @@ public final class MapShareCodec {
         }
         try {
             MapSharePayload parsed = GSON.fromJson(json, MapSharePayload.class);
-            if (parsed != null && parsed.tiles != null && !parsed.tiles.isEmpty()) {
-                if (parsed.width <= 0)
-                    parsed.width = 1;
-                if (parsed.height <= 0)
-                    parsed.height = 1;
+            if (parsed != null && clean(parsed)) {
                 synchronized (parsedCache) {
                     parsedCache.put(json, parsed);
                 }
@@ -165,6 +163,27 @@ public final class MapShareCodec {
             Main.LOG.debug("MapShareCodec: Failed parsing mapShareJson: {}", e.getMessage());
         }
         return null;
+    }
+
+    /** Repairs a received share. False when it has no maps or is larger than Studio's biggest grid. */
+    private static boolean clean(MapSharePayload p) {
+        if (p.tiles == null || p.tiles.size() > MAX_SHARE_TILES || p.width > MAX_SHARE_SIDE
+                || p.height > MAX_SHARE_SIDE)
+            return false;
+        p.width = Math.max(1, p.width);
+        p.height = Math.max(1, p.height);
+        if (p.cells == null)
+            p.cells = new ArrayList<>();
+        if (p.cells.size() > p.width * p.height)
+            return false;
+        p.tiles.removeIf(t -> t == null || t.uuid == null);
+        p.cells.removeIf(c -> c == null || c.col < 0 || c.row < 0 || c.col >= p.width || c.row >= p.height);
+        p.title = p.title == null || p.title.isBlank() ? "MapArt" : ChatSafety.line(p.title);
+        for (SharedMapTile t : p.tiles) {
+            if (t.meta == null)
+                t.meta = new SharedMapMeta();
+        }
+        return !p.tiles.isEmpty();
     }
 
     public static MapSharePayload buildSingle(StudioMapEntry entry) {
@@ -682,7 +701,7 @@ public final class MapShareCodec {
         }
 
         if (payload.isGroup() && !groupUuids.isEmpty()) {
-            String grpName = MapStudioRenderUtils.sanitizeFileName(payload.title);
+            String grpName = freeGroupName(MapStudioRenderUtils.sanitizeFileName(payload.title), groupUuids);
             MapGroupUtils.saveGroupBytes(grpName, MapGroupUtils.encodeGroupSet(groupUuids));
 
             GridCell[][] grid = new GridCell[payload.height][payload.width];
@@ -706,6 +725,18 @@ public final class MapShareCodec {
             return "Saved group '" + grpName + "' (" + savedTiles + " maps) to Studio!";
         }
         return "Saved '" + payload.title + "' (" + savedTiles + " map) to Studio cache!";
+    }
+
+    /** A share never replaces a saved group of the same name that holds other maps. */
+    private static String freeGroupName(String name, Set<UUID> uuids) {
+        String free = name;
+        for (int i = 2; i < 1000; ++i) {
+            byte[] saved = MapGroupUtils.loadGroupBytes(free);
+            if (saved == null || uuids.equals(MapGroupUtils.decodeGroupBytes(saved)))
+                return free;
+            free = name + "_" + i;
+        }
+        return free;
     }
 
     public static byte[] gzipBytes(byte[] raw) {

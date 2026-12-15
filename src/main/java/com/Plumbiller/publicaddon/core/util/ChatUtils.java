@@ -103,6 +103,16 @@ public final class ChatUtils {
         return root;
     }
 
+    /** Text from somebody else, safe to put into a message: no colour codes, line breaks or format tokens. */
+    public static String plain(String text) {
+        if (text == null)
+            return "";
+        String out = text.replaceAll("\u00A7.?", "").replaceAll("\\p{Cntrl}", " ");
+        while (FORMAT_TOKEN.matcher(out).find())
+            out = FORMAT_TOKEN.matcher(out).replaceAll("");
+        return out;
+    }
+
     private static String format(String fmt, Object... args) {
         if (fmt == null)
             return "";

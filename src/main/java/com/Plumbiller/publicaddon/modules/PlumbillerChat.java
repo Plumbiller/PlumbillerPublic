@@ -202,8 +202,8 @@ public class PlumbillerChat extends Module {
 
         public final Setting<Boolean> showCurrentServer = sgPrivacy.add(new BoolSetting.Builder()
                         .name("show-current-server")
-                        .description("Allow other users to see which Minecraft server you are currently playing on.")
-                        .defaultValue(true)
+                        .description("Allow every PlumbillerChat user to see which Minecraft server you are currently playing on. Addresses in your own network are never shown.")
+                        .defaultValue(false)
                         .visible(showOnlineStatus::get)
                         .build());
 
