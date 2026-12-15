@@ -147,16 +147,25 @@ public class Spleef extends Module {
             .sliderRange(1.0, 12.0)
             .build());
 
+    private final Setting<String> targetPlayer = sgTargeting.add(new StringSetting.Builder()
+            .name("target-player")
+            .description("Only target the player with this name (not case sensitive). Empty = any player.")
+            .defaultValue("")
+            .placeholder("any player")
+            .build());
+
     private final Setting<TargetPriority> targetPriority = sgTargeting.add(new EnumSetting.Builder<TargetPriority>()
             .name("target-priority")
             .description("How to pick the target when multiple players are in range.")
             .defaultValue(TargetPriority.Closest)
+            .visible(() -> targetName().isEmpty())
             .build());
 
     private final Setting<Boolean> multiTarget = sgTargeting.add(new BoolSetting.Builder()
             .name("multi-target")
             .description("Target all valid players within range instead of only one.")
             .defaultValue(false)
+            .visible(() -> targetName().isEmpty())
             .build());
 
     private final Setting<Boolean> ignoreFriends = sgTargeting.add(new BoolSetting.Builder()
@@ -674,6 +683,11 @@ public class Spleef extends Module {
         return false;
     }
 
+    private String targetName() {
+        String name = targetPlayer.get();
+        return name == null ? "" : name.trim();
+    }
+
     private void findTargets() {
         targets.clear();
         if (mc.level == null || mc.player == null) {
@@ -681,10 +695,14 @@ public class Spleef extends Module {
         }
 
         double maxDistSq = range.get() * range.get();
+        String wantedName = targetName();
         List<Player> valid = new ArrayList<>();
 
         for (Player player : mc.level.players()) {
             if (player == mc.player || !player.isAlive() || player.isSpectator()) {
+                continue;
+            }
+            if (!wantedName.isEmpty() && !wantedName.equalsIgnoreCase(player.getGameProfile().name())) {
                 continue;
             }
             if (ignoreCreative.get() && player.isCreative()) {

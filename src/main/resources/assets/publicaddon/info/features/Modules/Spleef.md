@@ -5,6 +5,7 @@ If you're reading this you must be really dedicated to this mod and to cheat on 
 [[Spleef]]
 
 ## &eTargeting & Breaking
+- Type a name into `Target Player` to spleef only that player (empty = anyone in range). `Ignore Friends` and `Ignore Creative` still apply.
 - Choose target priority (`Closest`, `Lowest Health`, or `First Found`) and optionally enable `Multi Target` to spleef multiple players at once.
 - Supports ignoring Meteor friends and players in Creative mode.
 - Configure `Break Radius` (1x1 up to 5x5), `Under Depth`, `Break Order` (`Under Enemy First`, `Closest to Enemy`, `Closest to Self`, or `Random`), `Blocks Per Cycle`, and optional block reach limiting.
