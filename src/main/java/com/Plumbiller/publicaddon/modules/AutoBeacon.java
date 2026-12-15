@@ -106,6 +106,12 @@ public final class AutoBeacon extends Module {
             .defaultValue(true)
             .build());
 
+    private final Setting<Boolean> hideCoordinates = sgGeneral.add(new BoolSetting.Builder()
+            .name("hide-coordinates")
+            .description("Show beacon coordinates only when hovering over [Coords] in chat.")
+            .defaultValue(true)
+            .build());
+
     private final Setting<Boolean> renderPlan = sgRender.add(new BoolSetting.Builder()
             .name("render-plan")
             .description("Renders missing positions in the selected beacon pyramid.")
@@ -402,8 +408,13 @@ public final class AutoBeacon extends Module {
     private void sendCoordsInfo(String prefix, BlockPos pos, String suffix) {
         if (mc.player == null)
             return;
+        String coordinates = formatPos(pos);
+        if (!hideCoordinates.get()) {
+            info(prefix + coordinates + suffix);
+            return;
+        }
         MutableComponent chatMsg = Component.literal(prefix)
-                .append(makeCoordsChip(formatPos(pos)))
+                .append(makeCoordsChip(coordinates))
                 .append(Component.literal(suffix));
         MultiVersionCompat.displayClientMessage(mc.player, chatMsg, false);
     }

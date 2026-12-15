@@ -57,8 +57,9 @@ public final class FeetLicker extends Module {
 
         if (!player.isFallFlying()) takeoff(player);
         if (target == null || target.isRemoved() || !target.isAlive() || player.distanceTo(target) > RANGE) {
-            target = TargetUtils.getPlayerTarget(RANGE, SortPriority.LowestDistance);
-            if (TargetUtils.isBadTarget(target, RANGE)) target = null;
+            target = (Player) TargetUtils.get(
+    e -> e instanceof Player p && p != player && !TargetUtils.isBadTarget(p, RANGE),
+    SortPriority.LowestDistance);
         }
         if (target == null) {
             if (++lostTicks >= LOST_TIMEOUT) {

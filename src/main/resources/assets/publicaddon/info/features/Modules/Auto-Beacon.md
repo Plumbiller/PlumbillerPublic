@@ -18,6 +18,9 @@ Automatically builds the beacon pyramid below the nearest beacon using selected 
 - `Swing` controls whether the hand swings after a successful placement.
 - After finishing one beacon, Auto-Beacon continues looking for another nearby beacon. Completed beacons are skipped until the module is toggled off and on again.
 
+## &eChat
+- `Hide Coordinates` replaces the coordinates in the beacon found and finished messages with a hover-only `[Coords]` label. On by default. Turn it off to show coordinates directly in chat.
+
 ## &eRendering
 - `Render Plan` draws the missing pyramid positions.
 - `Shape Mode` chooses `Lines`, `Sides`, or `Both` (default `Lines`); `Side Color` and `Line Color` customize the preview.
