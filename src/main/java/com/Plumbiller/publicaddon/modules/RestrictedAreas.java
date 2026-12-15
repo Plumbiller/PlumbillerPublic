@@ -1,6 +1,7 @@
 package com.Plumbiller.publicaddon.modules;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.util.ChatMessageUtil;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.util.RestrictedAreaManager;
 import com.Plumbiller.publicaddon.core.event.Render3DEvent;
@@ -27,6 +28,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Queue;
 import java.util.LinkedList;
+import java.util.regex.Pattern;
 
 enum RenderStyle {
     Solid,
@@ -40,6 +42,9 @@ enum RequestState {
 }
 
 public class RestrictedAreas extends Module {
+    private static final Pattern PLAYER_CHAT = Pattern.compile("^(?:\\[[^\\]]{0,32}\\]\\s*)*"
+            + "(?:<[^<>\\s]{1,40}>|[.*]?[A-Za-z0-9_]{1,16}\\s*(?:\u00BB|whispers|whispered)|(?:You whisper to|To) )");
+
     private final Map<String, Boolean> playerInArea = new HashMap<>();
     private final Queue<String> commandBuffer = new LinkedList<>();
     private long lastCommandTime = 0;
@@ -245,12 +250,20 @@ public class RestrictedAreas extends Module {
         }
     }
 
+    /** Lines a player wrote: they can name any command, so they never answer a teleport request. */
+    static boolean isPlayerChat(String message) {
+        String text = ChatMessageUtil.normalizeChatMessage(message);
+        return text != null && PLAYER_CHAT.matcher(text.trim()).find();
+    }
+
     @EventHandler
     private void onReceiveMessage(ReceiveMessageEvent event) {
         if (!autoToggleTp.get() && !autoDenyTp.get() && !autoAcceptTp.get())
             return;
 
         String message = event.getMessage().getString();
+        if (isPlayerChat(message))
+            return;
         String toggleMsg = toggleMessage.get();
 
         if (autoToggleTp.get()) {
@@ -323,6 +336,7 @@ public class RestrictedAreas extends Module {
                                 playerZ >= minZ && playerZ <= maxZ;
 
                         if (isInside && area.getAllowedPlayers().contains(playerName)) {
+                            cancelAccept = false;
                             pendingAcceptCommand = acceptCmd + " " + playerName;
                             pendingAcceptTime = System.currentTimeMillis();
 

@@ -2,6 +2,7 @@ package com.Plumbiller.publicaddon.mapart.studio;
 
 import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.GridCell;
+import com.Plumbiller.publicaddon.ui.studio.CanvasViewport;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.LayoutCellDto;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioLayoutDto;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioModels.StudioMapEntry;
@@ -284,7 +285,10 @@ public final class MapStudioRenderUtils {
         Path file = FileManager.getMapLayoutsDir().resolve(sanitizeFileName(name) + ".json");
         if (!Files.isRegularFile(file))
             return null;
-        return GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), StudioLayoutDto.class);
+        StudioLayoutDto dto = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), StudioLayoutDto.class);
+        if (dto != null && (dto.width > CanvasViewport.MAX_GRID_DIM || dto.height > CanvasViewport.MAX_GRID_DIM))
+            throw new IOException("the layout is larger than " + CanvasViewport.MAX_GRID_DIM + " maps on a side");
+        return dto;
     }
 
     public static boolean deleteLayout(String name) {

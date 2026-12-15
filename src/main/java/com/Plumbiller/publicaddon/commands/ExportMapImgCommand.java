@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -453,6 +454,8 @@ public class ExportMapImgCommand extends CompatCommand {
         return SINGLE_SUCCESS;
     }
 
+    private static final int MAX_WALL_MAPS = 4096;
+
     private int exportWallFrames(List<ItemFrame> frames, Shape shape, String prefix) {
         if (frames.isEmpty() || mc.level == null)
             return 0;
@@ -546,6 +549,10 @@ public class ExportMapImgCommand extends CompatCommand {
             return count;
         }
 
+        if ((long) w * h > MAX_WALL_MAPS) {
+            error("Map wall (%dx%d) is too large for one picture. Export it in parts.", w, h);
+            return 0;
+        }
         buildWallImage(lookup, mapWall, w, h, prefix);
         return 1;
     }
@@ -663,15 +670,19 @@ public class ExportMapImgCommand extends CompatCommand {
 
     private static void collectConnected(Map<Vec3i, ItemFrame> lookup, Axis axis, Vec3i pos,
             HashSet<Vec3i> visited) {
-        if (!visited.add(pos))
-            return;
-        for (Direction d : Direction.values()) {
-            if (d.getAxis() == axis)
-                continue;
-            Vec3i next = new Vec3i(pos.getX() + d.getStepX(), pos.getY() + d.getStepY(),
-                    pos.getZ() + d.getStepZ());
-            if (!visited.contains(next) && lookup.containsKey(next)) {
-                collectConnected(lookup, axis, next, visited);
+        ArrayDeque<Vec3i> open = new ArrayDeque<>();
+        visited.add(pos);
+        open.add(pos);
+        while (!open.isEmpty()) {
+            Vec3i at = open.poll();
+            for (Direction d : Direction.values()) {
+                if (d.getAxis() == axis)
+                    continue;
+                Vec3i next = new Vec3i(at.getX() + d.getStepX(), at.getY() + d.getStepY(),
+                        at.getZ() + d.getStepZ());
+                if (lookup.containsKey(next) && visited.add(next)) {
+                    open.add(next);
+                }
             }
         }
     }

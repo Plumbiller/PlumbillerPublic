@@ -12,6 +12,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -79,6 +80,11 @@ public final class MapStateCacher {
     public static final String BY_PLAYER_INV = "player_invs";
     public static final String BY_PLAYER_EC = "player_ecs";
     public static final String BY_CONTAINER = "containers";
+    private static final ObjectInputFilter CACHE_FILTER = ObjectInputFilter.Config.createFilter(
+            "maxdepth=20;java.util.HashMap;java.util.Map$Entry;java.util.ArrayList;java.util.Arrays$ArrayList;"
+                    + "java.util.ImmutableCollections$*;java.util.CollSer;java.util.Collections$*;java.util.UUID;"
+                    + "java.lang.Object;java.lang.String;java.lang.Integer;java.lang.Number;java.lang.Record;"
+                    + MapStateCacher.class.getName() + "$MapStateSerializable;!*");
 
     private static volatile CacheMode cacheMode = CacheMode.OFF;
     private static volatile boolean cacheUnlocked = false;
@@ -349,12 +355,19 @@ public final class MapStateCacher {
         return writeCacheFile(server, cache, perServerCache, () -> false);
     }
 
+    /** A cache file can come from somebody else: only the classes a cache is made of are loaded from it. */
+    private static ObjectInputStream openCache(File file) throws IOException {
+        ObjectInputStream in = new ObjectInputStream(new BufferedInputStream(new FileInputStream(file)));
+        in.setObjectInputFilter(CACHE_FILTER);
+        return in;
+    }
+
     @SuppressWarnings("unchecked")
     private static HashMap<?, ?> createInMemCacheFromFile(String server, String cache) {
         File file = cacheFile(server, cache);
         HashMap<?, ?> loadedCache = null;
         if (file.exists() && file.length() > 0) {
-            try (ObjectInputStream ois = new ObjectInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+            try (ObjectInputStream ois = openCache(file)) {
                 Object obj = ois.readObject();
                 if (obj instanceof HashMap<?, ?> map) {
                     loadedCache = map;
@@ -732,7 +745,7 @@ public final class MapStateCacher {
         }
         File file = cacheFile(server, cache);
         if (file.exists() && file.length() > 0) {
-            try (ObjectInputStream ois = new ObjectInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+            try (ObjectInputStream ois = openCache(file)) {
                 Object obj = ois.readObject();
                 if (obj instanceof HashMap<?, ?> map) {
                     return new HashMap<>((Map<K, V>) map);

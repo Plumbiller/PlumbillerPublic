@@ -82,6 +82,8 @@ public class WhisperLogger extends Module {
         checkAndLog(message, sendFormat.get(), false);
     }
 
+    private static final Pattern PLAYER_WITH_RANK = Pattern.compile("(?:\\[[^\\]]*\\]\\s*)*[.*]?[A-Za-z0-9_]{1,16}");
+
     private boolean checkAndLog(String content, String format, boolean isReceive) {
         try {
             String regex = "^" + Pattern.quote(format)
@@ -92,7 +94,12 @@ public class WhisperLogger extends Module {
             Matcher matcher = pattern.matcher(content);
 
             if (matcher.find()) {
-                String otherPlayer = ChatMessageUtil.cleanPlayerName(matcher.group("player"));
+                // "<Somebody> Name whispers: ..." is public chat, not a whisper from Name.
+                if (!PLAYER_WITH_RANK.matcher(matcher.group("player").trim()).matches()) {
+                    return false;
+                }
+                String otherPlayer = ChatMessageUtil.cleanPlayerName(
+                        matcher.group("player").trim().replaceFirst("^(?:\\[[^\\]]*\\]\\s*)+", ""));
                 if (otherPlayer.isEmpty()) {
                     return false;
                 }
@@ -145,6 +152,7 @@ public class WhisperLogger extends Module {
                         "<h2 style=\"color: #fff; text-align: center; margin-bottom: 20px;\">PlumbillerPublic Meteor Addon. Whisper Logger.</h2>\n");
             }
 
+            sender = ChatMessageUtil.cleanPlayerName(sender);
             String avatarUrl = "https://mc-heads.net/avatar/" + sender + "/32";
             content.append("<div class=\"msg\">\n");
             content.append(String.format("<img class=\"avatar\" src=\"%s\">\n", avatarUrl));

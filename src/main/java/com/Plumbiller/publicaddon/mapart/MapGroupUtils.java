@@ -1,11 +1,13 @@
 package com.Plumbiller.publicaddon.mapart;
 
 import com.Plumbiller.publicaddon.Main;
+import com.Plumbiller.publicaddon.mapart.studio.MapStudioRenderUtils;
 import com.Plumbiller.publicaddon.util.FileManager;
 import com.Plumbiller.publicaddon.util.inv.InvUtils;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -204,8 +206,21 @@ public final class MapGroupUtils {
         return !currentMapGroup.contains(toggled);
     }
 
-    public static Path resolveGroupPath(String name) {
+    /** A group name can come from a shared config: it never leads out of the groups folder. */
+    private static String cleanGroupName(String name) {
         String clean = name.replace('\\', '/').trim();
+        Path dir = FileManager.getMapGroupsDir().toAbsolutePath().normalize();
+        try {
+            Path p = dir.resolve(clean).normalize();
+            if (p.startsWith(dir) && !p.equals(dir))
+                return clean;
+        } catch (InvalidPathException ignored) {
+        }
+        return MapStudioRenderUtils.sanitizeFileName(clean);
+    }
+
+    public static Path resolveGroupPath(String name) {
+        String clean = cleanGroupName(name);
         Path dir = FileManager.getMapGroupsDir();
         Path withExt = dir.resolve(clean.endsWith(".group") ? clean : clean + ".group");
         if (Files.exists(withExt))
@@ -229,7 +244,7 @@ public final class MapGroupUtils {
     }
 
     public static boolean saveGroupBytes(String name, byte[] data) {
-        String clean = name.replace('\\', '/').trim();
+        String clean = cleanGroupName(name);
         if (!clean.endsWith(".group"))
             clean += ".group";
         Path p = FileManager.getMapGroupsDir().resolve(clean);

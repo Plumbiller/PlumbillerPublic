@@ -80,7 +80,8 @@ public final class InvUtils {
     public static String sanitizeFileSegment(String input) {
         if (input == null || input.isBlank())
             return "unknown";
-        return input.replaceAll("[\\\\/:*?\"<>|]", "_");
+        String clean = input.replaceAll("[\\\\/:*?\"<>|]", "_");
+        return clean.matches("[. ]+") ? "unknown" : clean;
     }
 
     public static String formatDuration(long millis) {
