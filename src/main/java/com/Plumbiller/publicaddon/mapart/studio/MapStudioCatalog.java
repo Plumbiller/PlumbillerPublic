@@ -610,21 +610,28 @@ public final class MapStudioCatalog {
     }
 
     private void buildArtworkClusters() {
-        Map<String, List<StudioMapEntry>> buckets = new LinkedHashMap<>();
+        // A picture used by several artworks (e.g. a plain black tile) is one entry with a name from each of them,
+        // so it joins the bucket of every artwork it is named for, not just the one of its first name.
+        record NamedEntry(StudioMapEntry entry, String name) {
+        }
+        Map<String, Map<UUID, NamedEntry>> buckets = new LinkedHashMap<>();
         for (StudioMapEntry e : allEntries) {
-            if (e.knownNames.isEmpty())
-                continue;
-            String bucketKey = coarseClusterKey(e.getPrimaryName());
-            buckets.computeIfAbsent(bucketKey, k -> new ArrayList<>()).add(e);
+            for (String name : e.knownNames) {
+                if (name == null || name.isBlank())
+                    continue;
+                buckets.computeIfAbsent(coarseClusterKey(name), k -> new LinkedHashMap<>())
+                        .putIfAbsent(e.colorsId, new NamedEntry(e, name));
+            }
         }
 
-        for (List<StudioMapEntry> bucket : buckets.values()) {
+        for (Map<UUID, NamedEntry> byId : buckets.values()) {
+            List<NamedEntry> bucket = new ArrayList<>(byId.values());
             if (bucket.size() < 2)
                 continue;
             List<ItemStack> syntheticStacks = new ArrayList<>(bucket.size());
-            for (StudioMapEntry e : bucket) {
+            for (NamedEntry e : bucket) {
                 ItemStack st = new ItemStack(Items.FILLED_MAP);
-                st.set(DataComponents.CUSTOM_NAME, Component.literal(e.getPrimaryName()));
+                st.set(DataComponents.CUSTOM_NAME, Component.literal(e.name()));
                 syntheticStacks.add(st);
             }
 
@@ -632,7 +639,7 @@ public final class MapStudioCatalog {
             for (int i = 0; i < bucket.size(); ++i) {
                 if (used[i])
                     continue;
-                String sourceName = bucket.get(i).getPrimaryName();
+                String sourceName = bucket.get(i).name();
                 RelatedMapsData rel = MapRelationUtils.getRelatedMapsByName(syntheticStacks, sourceName, 1, null, null);
                 List<Integer> matchedIndices = new ArrayList<>();
                 for (int idx : rel.slots()) {
@@ -644,7 +651,7 @@ public final class MapStudioCatalog {
                     List<StudioMapEntry> group = new ArrayList<>(matchedIndices.size());
                     for (int idx : matchedIndices) {
                         used[idx] = true;
-                        group.add(bucket.get(idx));
+                        group.add(bucket.get(idx).entry());
                     }
                     String title = MapRelationUtils.getCleanedName(sourceName, rel, false, true);
                     if (title == null || title.isBlank()) {

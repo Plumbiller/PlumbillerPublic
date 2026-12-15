@@ -482,7 +482,30 @@ public final class MapNamePatternMatcher {
         int unplaced = Math.max(0, targetCells - placed);
         int pct = targetCells > 0 ? Math.min(100, (int) Math.round(placed * 100.0 / targetCells)) : 0;
         String summary = String.format("%dx%d by name pattern (%d/%d placed)", w, h, placed, targetCells);
+        if (placed > 0 && groupTokens.size() == 2 && !hasWildcard) {
+            summary += describeEmptyCells(grid, rawPattern, baseX, baseY);
+        }
         return new ArrangeResult(w, h, grid, placed, unplaced, pct, summary);
+    }
+
+    /** Names the cells no known map fits, e.g. ", 10 empty: art_29_17, art_29_18, ..."; "" when the grid is full. */
+    private static String describeEmptyCells(GridCell[][] grid, String pattern, int baseX, int baseY) {
+        int empty = 0;
+        StringBuilder names = new StringBuilder();
+        for (int c = 0; c < grid[0].length; ++c) {
+            for (int r = 0; r < grid.length; ++r) {
+                if (grid[r][c] != null)
+                    continue;
+                if (++empty <= 3) {
+                    names.append(empty == 1 ? "" : ", ").append(pattern
+                            .replaceAll("(?i)\\{X0?}", String.valueOf(c + (pattern.matches("(?i).*\\{X0}.*") ? 0 : baseX)))
+                            .replaceAll("(?i)\\{Y0?}", String.valueOf(r + (pattern.matches("(?i).*\\{Y0}.*") ? 0 : baseY)))
+                            .replaceAll("(?i)\\{X1}", String.valueOf(c + 1))
+                            .replaceAll("(?i)\\{Y1}", String.valueOf(r + 1)));
+                }
+            }
+        }
+        return empty == 0 ? "" : ", " + empty + " empty: " + names + (empty > 3 ? ", ..." : "");
     }
 
     private static int[] resolveRowCol(Integer rawX, String tokX, Integer rawY, String tokY,

@@ -2119,6 +2119,9 @@ public class MapArtStudioScreen extends CompatScreen
         suppressPatternCallback = false;
         pendingArrangeResult = MapNamePatternMatcher.applyPattern(pendingArrangeSource, arrangeTargetW, arrangeTargetH,
                 det.pattern());
+        if (pendingArrangeResult.summary().contains(" empty: ")) {
+            arrangeLayoutStatus = pendingArrangeResult.summary();
+        }
         modalMode = ModalMode.ARRANGE_LAYOUT;
         syncTextFieldVisibility();
         setFocused(null);
