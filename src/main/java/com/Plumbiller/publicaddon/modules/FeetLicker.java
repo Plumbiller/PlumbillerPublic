@@ -95,7 +95,7 @@ public final class FeetLicker extends Module {
         double horizontal = Math.hypot(x, z);
         if (horizontal > MAX_HORIZONTAL_SPEED) { x = x / horizontal * MAX_HORIZONTAL_SPEED; z = z / horizontal * MAX_HORIZONTAL_SPEED; }
         int chunkX = (int)Math.floor((player.getX() + x) / 16), chunkZ = (int)Math.floor((player.getZ() + z) / 16);
-        if (!mc.level.hasChunkAt(new BlockPos(chunkX * 16, player.getBlockY(), chunkZ * 16))) { x = 0; z = 0; }
+        if (!mc.level.hasChunk(chunkX, chunkZ)) { x = 0; z = 0; }
         event.movement = new Vec3(x, y, z);
     }
 }

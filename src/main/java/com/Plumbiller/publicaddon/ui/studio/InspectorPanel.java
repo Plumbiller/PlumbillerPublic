@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.ui.studio;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.Plumbiller.publicaddon.mapart.MapColorUtils.MapColorData;
 import com.Plumbiller.publicaddon.mapart.MapColorUtils.Palette;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
@@ -460,7 +461,7 @@ public final class InspectorPanel {
     }
 
     public boolean mouseClicked(double mx, double my, int button) {
-        if (!contains(mx, my) || button != 0)
+        if (!contains(mx, my) || button != InputConstants.MOUSE_BUTTON_LEFT)
             return false;
         for (int i = hitRects.size() - 1; i >= 0; --i) {
             HitRect hr = hitRects.get(i);

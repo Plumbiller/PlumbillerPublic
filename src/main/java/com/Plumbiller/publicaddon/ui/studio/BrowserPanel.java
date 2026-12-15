@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.ui.studio;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.Plumbiller.publicaddon.mapart.MapColorUtils.Palette;
 import com.Plumbiller.publicaddon.mapart.MapGroupUtils;
 import com.Plumbiller.publicaddon.mapart.MapStateCacher;
@@ -942,7 +943,7 @@ public final class BrowserPanel {
     public boolean mouseClicked(double mx, double my, int button, boolean ctrlDown, boolean shiftDown) {
         if (!contains(mx, my))
             return false;
-        if (button == 0) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT) {
             for (int i = hitRects.size() - 1; i >= 0; --i) {
                 HitRect hr = hitRects.get(i);
                 if (hr.contains(mx, my)) {
@@ -955,12 +956,12 @@ public final class BrowserPanel {
                 return true;
             }
         }
-        if (currentTab == Tab.MAPS && hoveredEntry != null && button == 0) {
+        if (currentTab == Tab.MAPS && hoveredEntry != null && button == InputConstants.MOUSE_BUTTON_LEFT) {
             handleEntryClick(hoveredEntry, ctrlDown, shiftDown);
             host.onStartDragEntry(hoveredEntry);
             return true;
         }
-        if (currentTab == Tab.MAPS && hoveredEntry != null && button == 1) {
+        if (currentTab == Tab.MAPS && hoveredEntry != null && button == InputConstants.MOUSE_BUTTON_RIGHT) {
             if (!multiSelection.contains(hoveredEntry.colorsId)) {
                 multiSelection.clear();
                 multiSelection.add(hoveredEntry.colorsId);
@@ -970,7 +971,7 @@ public final class BrowserPanel {
             host.onOpenEntryContextMenu(hoveredEntry, (int) mx, (int) my);
             return true;
         }
-        if (currentTab == Tab.GROUPS && hoveredGroup != null && button == 1) {
+        if (currentTab == Tab.GROUPS && hoveredGroup != null && button == InputConstants.MOUSE_BUTTON_RIGHT) {
             host.onOpenGroupContextMenu(hoveredGroup, (int) mx, (int) my);
             return true;
         }
@@ -1013,7 +1014,7 @@ public final class BrowserPanel {
     }
 
     public boolean mouseDragged(double mx, double my, int button) {
-        if (draggingScrollbar && button == 0) {
+        if (draggingScrollbar && button == InputConstants.MOUSE_BUTTON_LEFT) {
             int top = y + 48;
             int bottom = y + h - 20;
             int viewH = Math.max(1, bottom - top);

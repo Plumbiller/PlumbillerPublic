@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.ui.studio;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.Plumbiller.publicaddon.mapart.studio.CanvasHistory;
 import com.Plumbiller.publicaddon.mapart.studio.MapGridAutoArranger;
 import com.Plumbiller.publicaddon.mapart.studio.MapStudioCatalog;
@@ -866,7 +867,7 @@ public final class CanvasViewport {
             return false;
 
 
-        if (button == 0) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT) {
             if (mmW > 0 && mx >= mmX - 2 && mx <= mmX + mmW + 2 && my >= mmY - 2 && my <= mmY + mmH + 2) {
                 draggingMinimap = true;
                 centerViewAtMinimapPoint(mx, my);
@@ -887,9 +888,9 @@ public final class CanvasViewport {
         updateHoverCell(mx, my);
 
 
-        if (button == 2 || (button == 0 && (spaceDown || currentTool == Tool.PAN || hoverCol == -1 || hoverRow == -1))) {
+        if (button == InputConstants.MOUSE_BUTTON_MIDDLE || (button == InputConstants.MOUSE_BUTTON_LEFT && (spaceDown || currentTool == Tool.PAN || hoverCol == -1 || hoverRow == -1))) {
             panning = true;
-            if (button == 0 && !spaceDown && hoverCol >= 0 && hoverRow >= 0) {
+            if (button == InputConstants.MOUSE_BUTTON_LEFT && !spaceDown && hoverCol >= 0 && hoverRow >= 0) {
                 panClickCol = hoverCol;
                 panClickRow = hoverRow;
                 panDragAccum = 0;
@@ -901,7 +902,7 @@ public final class CanvasViewport {
         }
 
 
-        if (button == 1) {
+        if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
             panning = true;
             rightClickClearCol = hoverCol;
             rightClickClearRow = hoverRow;
@@ -909,7 +910,7 @@ public final class CanvasViewport {
             return true;
         }
 
-        if (button != 0)
+        if (button != InputConstants.MOUSE_BUTTON_LEFT)
             return false;
 
         if (altDown || currentTool == Tool.PICK) {

@@ -206,7 +206,7 @@ public class MapArtStudioScreen extends CompatScreen
 
     private boolean fittedOnce = false;
     private final CompatKeyHandler keyHandler = new CompatKeyHandler(this::handleCompatKey);
-    private final boolean[] prevMouseDown = new boolean[3];
+    private final boolean[] prevMouseDown = new boolean[4];
     private double prevMouseX = -1;
     private double prevMouseY = -1;
 
@@ -1446,7 +1446,7 @@ public class MapArtStudioScreen extends CompatScreen
 
     @Override
     protected boolean onMouseClickedCompat(double mouseX, double mouseY, int button, boolean doubled) {
-        if (button >= 0 && button < 3) {
+        if (button >= 0 && button < prevMouseDown.length) {
             prevMouseDown[button] = true;
             prevMouseX = mouseX;
             prevMouseY = mouseY;
@@ -1457,7 +1457,7 @@ public class MapArtStudioScreen extends CompatScreen
 
     @Override
     protected boolean onMouseReleasedCompat(double mouseX, double mouseY, int button) {
-        if (button >= 0 && button < 3) {
+        if (button >= 0 && button < prevMouseDown.length) {
             prevMouseDown[button] = false;
         }
         handleMouseUp(mouseX, mouseY, button);
@@ -1474,7 +1474,7 @@ public class MapArtStudioScreen extends CompatScreen
         double dx = mouseX - prevMouseX;
         double dy = mouseY - prevMouseY;
 
-        for (int button = 0; button < 3; ++button) {
+        for (int button = 0; button < prevMouseDown.length; ++button) {
             if (!prevMouseDown[button])
                 continue;
             boolean down = MultiVersionCompat.isMouseButtonDown(button);
@@ -1491,7 +1491,7 @@ public class MapArtStudioScreen extends CompatScreen
 
     private void handleMouseDown(double mouseX, double mouseY, int button) {
         if (modalMode == ModalMode.NONE && entryContextMenu != null) {
-            if (button == 0) {
+            if (button == InputConstants.MOUSE_BUTTON_LEFT) {
                 for (TopBtn btn : contextMenuButtons) {
                     if (btn.contains(mouseX, mouseY)) {
                         btn.action().run();
@@ -1504,7 +1504,7 @@ public class MapArtStudioScreen extends CompatScreen
 
         if (modalMode != ModalMode.NONE) {
             for (TopBtn btn : modalButtons) {
-                if (btn.contains(mouseX, mouseY) && button == 0) {
+                if (btn.contains(mouseX, mouseY) && button == InputConstants.MOUSE_BUTTON_LEFT) {
                     btn.action().run();
                     return;
                 }
@@ -1562,7 +1562,7 @@ public class MapArtStudioScreen extends CompatScreen
         }
 
         if (openDropdownKey != null) {
-            if (button == 0) {
+            if (button == InputConstants.MOUSE_BUTTON_LEFT) {
                 for (DropdownItemHit hit : openDropdownHits) {
                     if (hit.contains(mouseX, mouseY)) {
                         if (hit.tool().isEnabled(studioContext)) {
@@ -1579,7 +1579,7 @@ public class MapArtStudioScreen extends CompatScreen
             }
         }
 
-        if (button == 0 && mouseY < topBarH) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && mouseY < topBarH) {
             for (TopBtn btn : topButtons) {
                 if (btn.contains(mouseX, mouseY)) {
                     btn.action().run();

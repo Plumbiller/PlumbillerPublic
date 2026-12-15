@@ -1924,11 +1924,11 @@ public class PlumbillerChatScreen extends CompatScreen {
         if (this.minecraft == null) return false;
         int mx = (int) Math.round(mouseX);
         int my = (int) Math.round(mouseY);
-        if (button == 0) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT) {
             onLeftClick(mx, my);
             return true;
         }
-        if (button == 1) {
+        if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
             onRightClick(mx, my);
             return true;
         }
@@ -1937,7 +1937,7 @@ public class PlumbillerChatScreen extends CompatScreen {
 
     @Override
     protected boolean onMouseReleasedCompat(double mouseX, double mouseY, int button) {
-        if (button == 0 && isDraggingScrollbar) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && isDraggingScrollbar) {
             isDraggingScrollbar = false;
             return true;
         }
