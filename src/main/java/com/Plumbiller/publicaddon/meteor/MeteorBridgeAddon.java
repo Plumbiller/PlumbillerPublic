@@ -14,6 +14,8 @@ import com.Plumbiller.publicaddon.core.util.Color;
 import com.Plumbiller.publicaddon.core.util.MeteorPresence;
 import com.Plumbiller.publicaddon.core.util.ShapeMode;
 import com.Plumbiller.publicaddon.modules.AutoBeacon;
+import com.Plumbiller.publicaddon.modules.AutoShoot;
+import com.Plumbiller.publicaddon.modules.FeetLicker;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -56,8 +58,8 @@ public final class MeteorBridgeAddon extends MeteorAddon {
         registerBridged(new SpleefMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.Spleef.class)));
         registerBridged(new AutoBeaconMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.AutoBeacon.class)));
         registerBridged(new ChatHighlightMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.ChatHighlight.class)));
-        meteordevelopment.meteorclient.systems.modules.Modules.get().add(new TargetShooter());
-        meteordevelopment.meteorclient.systems.modules.Modules.get().add(new FeetLicker());
+        registerBridged(new AutoShootMeteor(Modules.get().get(AutoShoot.class)));
+        registerBridged(new FeetLickerMeteor(Modules.get().get(FeetLicker.class)));
 
         for (Command coreCmd : Commands.getAll()) {
             meteordevelopment.meteorclient.commands.Commands.add(new BridgedMeteorCommand(coreCmd));
@@ -243,5 +245,14 @@ public final class MeteorBridgeAddon extends MeteorAddon {
 
     public static final class ChatHighlightMeteor extends BridgedMeteorModule {
         public ChatHighlightMeteor(Module core) { super(CATEGORY, core); }
+    }
+
+    public static final class AutoShootMeteor extends BridgedMeteorModule {
+        public AutoShootMeteor(Module core) { super(CATEGORY, core); }
+        @Override public String getInfoString() { return ((AutoShoot) core).infoString(); }
+    }
+
+    public static final class FeetLickerMeteor extends BridgedMeteorModule {
+        public FeetLickerMeteor(Module core) { super(CATEGORY, core); }
     }
 }

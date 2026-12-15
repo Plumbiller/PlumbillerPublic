@@ -30,7 +30,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.tags.BlockTags;
-import meteordevelopment.meteorclient.utils.player.InvUtils;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.BlockItem;
@@ -345,12 +344,8 @@ public final class AutoBeacon extends Module {
         InteractionResult result = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, context.hitResult);
         if (!result.consumesAction())
             return false;
-        if (swing.get()) {
-            try {
-                mc.player.getClass().getMethod("swing", InteractionHand.class).invoke(mc.player, InteractionHand.MAIN_HAND);
-            } catch (Exception ignored) {
-            }
-        }
+        if (swing.get())
+            MultiVersionCompat.swingHand(mc.player, InteractionHand.MAIN_HAND);
         return true;
     }
 
@@ -385,7 +380,9 @@ public final class AutoBeacon extends Module {
             for (int slot = 9; slot < 36; slot++) {
                 if (!mc.player.getInventory().getItem(slot).is(block.asItem()))
                     continue;
-                InvUtils.move().from(slot).toHotbar(mc.player.getInventory().getSelectedSlot());
+                MultiVersionCompat.clickSlot(mc, mc.player.containerMenu.containerId, slot,
+                        mc.player.getInventory().getSelectedSlot(),
+                        com.Plumbiller.publicaddon.util.inv.ClickUtils.ActionType.HOTBAR_SWAP, mc.player);
                 return mc.player.getMainHandItem().is(block.asItem());
             }
         }

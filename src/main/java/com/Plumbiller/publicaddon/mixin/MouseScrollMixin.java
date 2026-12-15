@@ -3,9 +3,9 @@ package com.Plumbiller.publicaddon.mixin;
 import com.Plumbiller.publicaddon.core.event.CoreBus;
 import com.Plumbiller.publicaddon.core.event.MouseScrollEvent;
 import com.Plumbiller.publicaddon.mapart.MapGuiOverlay;
-import com.Plumbiller.publicaddon.meteor.TargetShooter;
+import com.Plumbiller.publicaddon.modules.AutoShoot;
+import com.Plumbiller.publicaddon.core.systems.Modules;
 import net.minecraft.client.MouseHandler;
-import meteordevelopment.meteorclient.systems.modules.Modules;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -16,8 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MouseScrollMixin {
     @Inject(method = "turnPlayer", at = @At("HEAD"), cancellable = true)
     private void plumbiller$blockTargetShooterMouseLook(double timeDelta, CallbackInfo ci) {
-        Modules modules = Modules.get();
-        TargetShooter targetShooter = modules == null ? null : modules.get(TargetShooter.class);
+        AutoShoot targetShooter = Modules.get().get(AutoShoot.class);
         if (targetShooter != null && targetShooter.shouldBlockMouseInput()) ci.cancel();
     }
 
