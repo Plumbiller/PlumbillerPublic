@@ -87,6 +87,7 @@ public final class CanvasViewport {
     private boolean draggingMinimap = false;
     private boolean draggingHScroll = false;
     private boolean draggingVScroll = false;
+    private double scrollbarGrab = 0.0;
     private int rightClickClearCol = -1, rightClickClearRow = -1;
     private double rightDragAccum = 0;
     private int panClickCol = -1, panClickRow = -1;
@@ -747,7 +748,7 @@ public final class CanvasViewport {
         int hBarY = y + h - 7;
         ctx.fill(x + 2, hBarY, x + 2 + hBarW, hBarY + 5, 0x88111319);
         double fracX = Math.clamp((maxX - panX) / (maxX - minX), 0.0, 1.0);
-        int thumbW = Math.clamp((int) Math.round(hBarW * (w / (double) (totalW + w))), 24, hBarW);
+        int thumbW = scrollThumb(hBarW, w, totalW);
         int thumbX = x + 2 + (int) Math.round(fracX * (hBarW - thumbW));
         ctx.fill(thumbX, hBarY, thumbX + thumbW, hBarY + 5, draggingHScroll ? 0xFF38BDF8 : 0xFF475569);
 
@@ -756,7 +757,7 @@ public final class CanvasViewport {
         int vBarX = x + w - 7;
         ctx.fill(vBarX, y + 2, vBarX + 5, y + 2 + vBarH, 0x88111319);
         double fracY = Math.clamp((maxY - panY) / (maxY - minY), 0.0, 1.0);
-        int thumbH = Math.clamp((int) Math.round(vBarH * (h / (double) (totalH + h))), 24, vBarH);
+        int thumbH = scrollThumb(vBarH, h, totalH);
         int thumbY = y + 2 + (int) Math.round(fracY * (vBarH - thumbH));
         ctx.fill(vBarX, thumbY, vBarX + 5, thumbY + thumbH, draggingVScroll ? 0xFF38BDF8 : 0xFF475569);
     }
@@ -821,12 +822,45 @@ public final class CanvasViewport {
         clampPan();
     }
 
+    private static int scrollThumb(int bar, int view, double total) {
+        return Math.clamp((int) Math.round(bar * (view / (total + view))), Math.min(24, bar), bar);
+    }
+
+    /** Where in the bar the mouse took hold; beside the bar its middle jumps to the mouse. */
+    private static double grabOffset(double pos, int bar, int thumb, double frac) {
+        double off = pos - frac * (bar - thumb);
+        return off >= -1.0 && off <= thumb ? off : thumb / 2.0;
+    }
+
+    private void startHScroll(double mx) {
+        double totalW = gridW * tilePixels();
+        double minX = -totalW + 40.0;
+        double maxX = Math.max(minX + 1.0, w - 40.0);
+        int hBarW = Math.max(20, w - 12);
+        scrollbarGrab = grabOffset(mx - (x + 2), hBarW, scrollThumb(hBarW, w, totalW),
+                Math.clamp((maxX - panX) / (maxX - minX), 0.0, 1.0));
+        draggingHScroll = true;
+        jumpHScroll(mx);
+    }
+
+    private void startVScroll(double my) {
+        double totalH = gridH * tilePixels();
+        double minY = -totalH + 40.0;
+        double maxY = Math.max(minY + 1.0, h - 40.0);
+        int vBarH = Math.max(20, h - 12);
+        scrollbarGrab = grabOffset(my - (y + 2), vBarH, scrollThumb(vBarH, h, totalH),
+                Math.clamp((maxY - panY) / (maxY - minY), 0.0, 1.0));
+        draggingVScroll = true;
+        jumpVScroll(my);
+    }
+
     private void jumpHScroll(double mx) {
         double totalW = gridW * tilePixels();
         double minX = -totalW + 40.0;
         double maxX = Math.max(minX + 1.0, w - 40.0);
         int hBarW = Math.max(20, w - 12);
-        double frac = Math.clamp((mx - (x + 2)) / hBarW, 0.0, 1.0);
+        double frac = Math.clamp((mx - (x + 2) - scrollbarGrab)
+                / Math.max(1, hBarW - scrollThumb(hBarW, w, totalW)), 0.0, 1.0);
         panX = maxX - frac * (maxX - minX);
         clampPan();
     }
@@ -836,7 +870,8 @@ public final class CanvasViewport {
         double minY = -totalH + 40.0;
         double maxY = Math.max(minY + 1.0, h - 40.0);
         int vBarH = Math.max(20, h - 12);
-        double frac = Math.clamp((my - (y + 2)) / vBarH, 0.0, 1.0);
+        double frac = Math.clamp((my - (y + 2) - scrollbarGrab)
+                / Math.max(1, vBarH - scrollThumb(vBarH, h, totalH)), 0.0, 1.0);
         panY = maxY - frac * (maxY - minY);
         clampPan();
     }
@@ -874,13 +909,11 @@ public final class CanvasViewport {
                 return true;
             }
             if (my >= y + h - 9 && mx < x + w - 9) {
-                draggingHScroll = true;
-                jumpHScroll(mx);
+                startHScroll(mx);
                 return true;
             }
             if (mx >= x + w - 9 && my < y + h - 9) {
-                draggingVScroll = true;
-                jumpVScroll(my);
+                startVScroll(my);
                 return true;
             }
         }

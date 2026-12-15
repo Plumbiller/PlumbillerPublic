@@ -219,7 +219,10 @@ public class MapArtStudioScreen extends CompatScreen
         super.init();
         keyHandler.register();
         MapStudioSession session = MapStudioSession.get();
-        if (session.initialized) {
+        if (catalog != null) {
+            // Only the window size changed: keep what is on screen.
+            saveToSession();
+        } else if (session.initialized) {
             restoreFromSession(session);
         } else {
             selectedServerKey = InvUtils.getServerKey();
@@ -1610,12 +1613,15 @@ public class MapArtStudioScreen extends CompatScreen
             return;
         if (browserOpen && browser.mouseDragged(mouseX, mouseY, button))
             return;
+        if (inspectorOpen && inspector.mouseDragged(mouseY, button))
+            return;
         canvas.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
     }
 
     private void handleMouseUp(double mouseX, double mouseY, int button) {
         if (browserOpen)
             browser.mouseReleased();
+        inspector.mouseReleased();
         canvas.mouseReleased(mouseX, mouseY, draggingEntry);
         draggingEntry = null;
     }

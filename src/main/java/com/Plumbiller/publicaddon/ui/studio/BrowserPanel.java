@@ -141,6 +141,10 @@ public final class BrowserPanel {
     private int scrollY = 0;
     private int contentHeight = 0;
     private boolean draggingScrollbar = false;
+    private double scrollbarGrab = 0.0;
+    private int listTop = 0;
+    private int listBottom = 0;
+    private boolean inList = false;
 
     private int x, y, w, h;
     private boolean loading = false;
@@ -303,7 +307,6 @@ public final class BrowserPanel {
         };
         out.sort(cmp);
         filteredEntries = out;
-        clampScroll();
     }
 
     private boolean matchesSourceFilter(StudioMapEntry e) {
@@ -475,7 +478,7 @@ public final class BrowserPanel {
         }
         int listX = x + 4;
         int listW = w - 12;
-        ctx.enableScissor(x + 1, top, x + w - 1, bottom);
+        beginList(ctx, top, bottom);
 
         if (clusterByArtwork && filterGroupName == null && catalog != null && !catalog.clusters.isEmpty()) {
             contentHeight = renderClusteredGrid(ctx, mc, tr, mouseX, mouseY, listX, listW, top, bottom, activeEntry);
@@ -483,7 +486,7 @@ public final class BrowserPanel {
             contentHeight = renderFlatGrid(ctx, mc, tr, mouseX, mouseY, listX, listW, top, bottom, activeEntry);
         }
 
-        ctx.disableScissor();
+        endList(ctx);
         renderScrollbar(ctx, top, bottom);
     }
 
@@ -557,16 +560,16 @@ public final class BrowserPanel {
                 drawCenteredText(ctx, tr, "Sel", sx + selW / 2, hdrY + 4, 0xFFE2E8F0);
                 ctx.fill(fx, hdrY + 1, fx + fillW, hdrY + 14, fillHov ? 0xFF0369A1 : 0xFF075985);
                 drawCenteredText(ctx, tr, "Grid", fx + fillW / 2, hdrY + 4, 0xFFFFFFFF);
-                hitRects.add(new HitRect(sx, hdrY + 1, selW, 13, () -> {
+                addHitRect(sx, hdrY + 1, selW, 13, () -> {
                     selectEntries(members);
                     host.onShowToast("Selected " + members.size() + " maps in '" + cluster.title() + "'");
-                }));
-                hitRects.add(new HitRect(fx, hdrY + 1, fillW, 13, () -> host.onAutoFillFromEntries(members)));
-                hitRects.add(new HitRect(listX, hdrY, listW - selW - fillW - 6, 15, () -> {
+                });
+                addHitRect(fx, hdrY + 1, fillW, 13, () -> host.onAutoFillFromEntries(members));
+                addHitRect(listX, hdrY, listW - selW - fillW - 6, 15, () -> {
                     if (!collapsedClusters.add(cluster.title())) {
                         collapsedClusters.remove(cluster.title());
                     }
-                }));
+                });
             }
             curY += 17;
             totalH += 17;
@@ -768,12 +771,12 @@ public final class BrowserPanel {
         String activeName = MapGroupUtils.getCurrentGroupName();
         int top = startY;
         int bottom = y + h - 4;
-        ctx.enableScissor(x + 1, top, x + w - 1, bottom);
+        beginList(ctx, top, bottom);
 
         if (catalog == null || catalog.groups.isEmpty()) {
             ctx.drawString(tr, "No .group files saved yet.", x + pad, top + 6, 0xFF94A3B8, false);
             contentHeight = 20;
-            ctx.disableScissor();
+            endList(ctx);
             return;
         }
 
@@ -846,7 +849,7 @@ public final class BrowserPanel {
             curY += cardH;
         }
         contentHeight = catalog.groups.size() * cardH;
-        ctx.disableScissor();
+        endList(ctx);
         renderScrollbar(ctx, top, bottom);
     }
 
@@ -880,11 +883,11 @@ public final class BrowserPanel {
         ctx.drawString(tr, "Nearby Item-Frame Walls:", x + pad, curY, 0xFF94A3B8, false);
         curY += 12;
         int bottom = y + h - 4;
-        ctx.enableScissor(x + 1, curY, x + w - 1, bottom);
+        beginList(ctx, curY, bottom);
         if (catalog == null || catalog.walls.isEmpty()) {
             ctx.drawString(tr, "No hung map walls loaded nearby.", x + pad, curY + 4, 0xFF64748B, false);
             contentHeight = 20;
-            ctx.disableScissor();
+            endList(ctx);
             return;
         }
 
@@ -924,19 +927,19 @@ public final class BrowserPanel {
             wy += cardH;
         }
         contentHeight = catalog.walls.size() * cardH;
-        ctx.disableScissor();
+        endList(ctx);
         renderScrollbar(ctx, curY, bottom);
     }
 
     private void renderScrollbar(CompatGraphics ctx, int top, int bottom) {
+        clampScroll();
         int viewH = bottom - top;
         if (contentHeight <= viewH || viewH <= 0)
             return;
         int barX = x + w - 6;
         ctx.fill(barX, top, barX + 4, bottom, 0xFF111319);
-        int thumbH = Math.max(16, (int) ((double) viewH * viewH / contentHeight));
-        int maxScroll = contentHeight - viewH;
-        int thumbY = top + (int) ((double) scrollY / maxScroll * (viewH - thumbH));
+        int thumbH = thumbHeight();
+        int thumbY = top + (int) ((double) scrollY / maxScroll() * (viewH - thumbH));
         ctx.fill(barX, thumbY, barX + 4, thumbY + thumbH, 0xFF475569);
     }
 
@@ -951,8 +954,8 @@ public final class BrowserPanel {
                     return true;
                 }
             }
-            if (mx >= x + w - 10 && mx <= x + w) {
-                draggingScrollbar = true;
+            if (mx >= x + w - 10 && mx <= x + w && my >= listTop && my < listBottom && maxScroll() > 0) {
+                startScrollbarDrag(my);
                 return true;
             }
         }
@@ -1015,12 +1018,7 @@ public final class BrowserPanel {
 
     public boolean mouseDragged(double mx, double my, int button) {
         if (draggingScrollbar && button == InputConstants.MOUSE_BUTTON_LEFT) {
-            int top = y + 48;
-            int bottom = y + h - 20;
-            int viewH = Math.max(1, bottom - top);
-            int maxScroll = Math.max(0, contentHeight - viewH);
-            double frac = Math.clamp((my - top) / viewH, 0.0, 1.0);
-            scrollY = (int) Math.round(frac * maxScroll);
+            dragScrollbarTo(my);
             return true;
         }
         return false;
@@ -1038,22 +1036,69 @@ public final class BrowserPanel {
         return true;
     }
 
+    private int maxScroll() {
+        return Math.max(0, contentHeight - (listBottom - listTop));
+    }
+
+    private int thumbHeight() {
+        int viewH = listBottom - listTop;
+        return Math.max(16, (int) ((double) viewH * viewH / Math.max(1, contentHeight)));
+    }
+
+    /** Grabs the bar where the mouse is; a click beside it first moves its middle to the mouse. */
+    private void startScrollbarDrag(double my) {
+        int thumbH = thumbHeight();
+        double thumbY = listTop + (double) scrollY / maxScroll() * (listBottom - listTop - thumbH);
+        boolean onThumb = my >= thumbY - 1 && my <= thumbY + thumbH;
+        scrollbarGrab = onThumb ? my - thumbY : thumbH / 2.0;
+        draggingScrollbar = true;
+        if (!onThumb)
+            dragScrollbarTo(my);
+    }
+
+    private void dragScrollbarTo(double my) {
+        int track = listBottom - listTop - thumbHeight();
+        if (track <= 0)
+            return;
+        double frac = Math.clamp((my - scrollbarGrab - listTop) / track, 0.0, 1.0);
+        scrollY = (int) Math.round(frac * maxScroll());
+    }
+
     private void clampScroll() {
-        int approxViewH = Math.max(60, h - 110);
-        int maxScroll = Math.max(0, contentHeight - approxViewH);
-        scrollY = Math.clamp(scrollY, 0, maxScroll);
+        scrollY = Math.clamp(scrollY, 0, maxScroll());
+    }
+
+    private void beginList(CompatGraphics ctx, int top, int bottom) {
+        listTop = top;
+        listBottom = bottom;
+        inList = true;
+        ctx.enableScissor(x + 1, top, x + w - 1, bottom);
+    }
+
+    private void endList(CompatGraphics ctx) {
+        inList = false;
+        ctx.disableScissor();
+    }
+
+    /** Rows scrolled out of the list only take clicks on the part that can be seen. */
+    private void addHitRect(int rx, int ry, int rw, int rh, Runnable action) {
+        int y1 = inList ? Math.max(ry, listTop) : ry;
+        int y2 = inList ? Math.min(ry + rh, listBottom) : ry + rh;
+        if (y2 > y1)
+            hitRects.add(new HitRect(rx, y1, rw, y2 - y1, action));
     }
 
     private void drawChip(CompatGraphics ctx, Font tr, int cx, int cy, int cw, int ch, String text,
             boolean active, int mx, int my, Runnable onClick, String hint) {
-        boolean hov = mx >= cx && mx < cx + cw && my >= cy && my < cy + ch;
+        boolean hov = mx >= cx && mx < cx + cw && my >= cy && my < cy + ch
+                && (!inList || (my >= listTop && my < listBottom));
         if (hov)
             hoveredHint = hint;
         ctx.fill(cx, cy, cx + cw, cy + ch, active ? 0xFF0369A1 : (hov ? 0xFF2B3347 : 0xFF202532));
         MapStudioRenderUtils.drawBorder(ctx, cx, cy, cx + cw, cy + ch, active ? 0xFF38BDF8 : 0xFF333C50, 1);
         drawCenteredText(ctx, tr, trimToWidth(tr, text, cw - 4), cx + cw / 2, cy + 3,
                 active ? 0xFFFFFFFF : 0xFFCBD5E1);
-        hitRects.add(new HitRect(cx, cy, cw, ch, onClick));
+        addHitRect(cx, cy, cw, ch, onClick);
     }
 
     private void drawSmallBtn(CompatGraphics ctx, Font tr, int bx, int by, int bw, int bh, String text,

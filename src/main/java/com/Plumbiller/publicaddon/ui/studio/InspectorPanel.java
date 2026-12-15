@@ -67,6 +67,8 @@ public final class InspectorPanel {
     private int previewRot = 0;
     private int scrollY = 0;
     private int contentHeight = 0;
+    private boolean draggingScrollbar = false;
+    private double scrollbarGrab = 0.0;
     private int x, y, w, h;
     private final List<HitRect> hitRects = new ArrayList<>();
     private String hoveredHint;
@@ -425,13 +427,49 @@ public final class InspectorPanel {
 
     private void renderScrollbar(CompatGraphics ctx, int top, int bottom) {
         int viewH = bottom - top;
+        scrollY = Math.clamp(scrollY, 0, maxScroll());
         if (contentHeight <= viewH || viewH <= 0)
             return;
         int barX = x + w - 5;
         ctx.fill(barX, top, barX + 3, bottom, 0xFF111319);
-        int thumbH = Math.max(16, (int) ((double) viewH * viewH / contentHeight));
+        int thumbH = thumbHeight();
         int thumbY = top + (int) ((double) scrollY / (contentHeight - viewH) * (viewH - thumbH));
         ctx.fill(barX, thumbY, barX + 3, thumbY + thumbH, 0xFF475569);
+    }
+
+    private int listTop() {
+        return y + 20;
+    }
+
+    private int viewHeight() {
+        return Math.max(1, h - 24);
+    }
+
+    private int maxScroll() {
+        return Math.max(0, contentHeight - viewHeight());
+    }
+
+    private int thumbHeight() {
+        return Math.max(16, (int) ((double) viewHeight() * viewHeight() / Math.max(1, contentHeight)));
+    }
+
+    private void dragScrollbarTo(double my) {
+        int track = viewHeight() - thumbHeight();
+        if (track <= 0)
+            return;
+        double frac = Math.clamp((my - scrollbarGrab - listTop()) / track, 0.0, 1.0);
+        scrollY = (int) Math.round(frac * maxScroll());
+    }
+
+    public boolean mouseDragged(double my, int button) {
+        if (!draggingScrollbar || button != InputConstants.MOUSE_BUTTON_LEFT)
+            return false;
+        dragScrollbarTo(my);
+        return true;
+    }
+
+    public void mouseReleased() {
+        draggingScrollbar = false;
     }
 
     private int drawSectionHeader(CompatGraphics ctx, Font tr, int hx, int hy, int hw, String title) {
@@ -463,6 +501,19 @@ public final class InspectorPanel {
     public boolean mouseClicked(double mx, double my, int button) {
         if (!contains(mx, my) || button != InputConstants.MOUSE_BUTTON_LEFT)
             return false;
+        // Buttons scrolled out of the panel stay out of reach.
+        if (my < listTop() || my >= listTop() + viewHeight())
+            return true;
+        if (mx >= x + w - 7 && maxScroll() > 0) {
+            int thumbH = thumbHeight();
+            double thumbY = listTop() + (double) scrollY / maxScroll() * (viewHeight() - thumbH);
+            boolean onThumb = my >= thumbY - 1 && my <= thumbY + thumbH;
+            scrollbarGrab = onThumb ? my - thumbY : thumbH / 2.0;
+            draggingScrollbar = true;
+            if (!onThumb)
+                dragScrollbarTo(my);
+            return true;
+        }
         for (int i = hitRects.size() - 1; i >= 0; --i) {
             HitRect hr = hitRects.get(i);
             if (hr.contains(mx, my)) {
@@ -477,8 +528,7 @@ public final class InspectorPanel {
         if (!contains(mx, my))
             return false;
         scrollY -= (int) Math.round(verticalAmount * 24.0);
-        int viewH = Math.max(40, h - 24);
-        scrollY = Math.clamp(scrollY, 0, Math.max(0, contentHeight - viewH));
+        scrollY = Math.clamp(scrollY, 0, maxScroll());
         return true;
     }
 
