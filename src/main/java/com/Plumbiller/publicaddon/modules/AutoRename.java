@@ -73,6 +73,12 @@ public class AutoRename extends Module {
             .visible(() -> !keepOriginal.get())
             .build());
 
+    private final Setting<Boolean> dropRenamed = sgGeneral.add(new BoolSetting.Builder()
+            .name("drop-renamed")
+            .description("Drops renamed items onto the ground instead of returning them to your inventory.")
+            .defaultValue(true)
+            .build());
+
     private final Setting<Integer> delay = sgGeneral.add(new IntSetting.Builder()
             .name("delay")
             .description("The delay in ticks between actions.")
@@ -206,7 +212,9 @@ public class AutoRename extends Module {
 
     private void returnRenamedItem(AnvilMenu handler) {
         click(handler, ANVIL_OUTPUT_SLOT);
-        if (currentTask != null) {
+        if (dropRenamed.get()) {
+            click(handler, -999);
+        } else if (currentTask != null) {
             int handlerSlot = toHandlerSlot(currentTask.slot);
             if (handlerSlot != -1) {
                 click(handler, handlerSlot);

@@ -1,5 +1,7 @@
 # &6Feet Licker
 It follows the nearest player to you and starts to lick their feet.
+Made by &6_SYSTUMMM&r.
+
 [[FeetLicker]]
 
 ## &eBehavior

@@ -1,6 +1,6 @@
 # &6Auto-shoot
 
-Automatically shoots active target blocks in the 6b6t lobby shooting arena with a bow.
+Automatically shoots active target blocks in the 6b6t lobby shooting arena with a bow. Made by &6_SYSTUMMM&r.
 
 [[Auto-shoot]]
 

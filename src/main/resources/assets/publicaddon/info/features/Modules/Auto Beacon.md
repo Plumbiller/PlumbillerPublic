@@ -1,6 +1,8 @@
 # &6Auto-Beacon
 
-Automatically builds the beacon pyramid below the nearest beacon using selected beacon-base blocks.
+Automatically builds the beacon pyramid below the nearest beacon using selected beacon-base blocks. Made by &6_SYSTUMMM&r.
+
+Video tutorial: https://youtu.be/jVnxh0Oo3SQ?si=yG7mfaOrNJnyz-85
 
 [[AutoBeacon]]
 

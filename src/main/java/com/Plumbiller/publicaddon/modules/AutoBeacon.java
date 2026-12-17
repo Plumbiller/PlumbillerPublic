@@ -149,7 +149,7 @@ public final class AutoBeacon extends Module {
     private int warningCooldown;
 
     public AutoBeacon() {
-        super(Main.CATEGORY, "auto-beacon", "Builds the beacon pyramid below the nearest beacon. By _SYSTUMMM");
+        super(Main.CATEGORY, "auto-beacon", "Builds the beacon pyramid below the nearest beacon. Made by _SYSTUMMM");
     }
 
     @Override
@@ -420,7 +420,8 @@ public final class AutoBeacon extends Module {
     }
 
     private static MutableComponent makeCoordsChip(String coordsHoverText) {
-        MutableComponent chip = Component.literal("[Coords]").withStyle(ChatFormatting.YELLOW, ChatFormatting.UNDERLINE);
+        MutableComponent chip = Component.literal("[Coords]").withStyle(ChatFormatting.YELLOW,
+                ChatFormatting.UNDERLINE);
         return chip.withStyle(style -> style
                 .withHoverEvent(new HoverEvent.ShowText(Component.literal(coordsHoverText))));
     }

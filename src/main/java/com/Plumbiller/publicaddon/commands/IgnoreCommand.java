@@ -60,7 +60,8 @@ public class IgnoreCommand extends CompatCommand {
     private int addIgnoredPlayer(String player) {
         if (player.equals("NotS*") || player.equals("NotSu*") || player.equals("NotSus*") || player.equals("Plumbiller")
                 || player.equals("Plumbille*") || player.equals("Plumbill*") || player.equals("Plumbil*")
-                || player.equals("Plumbi*") || player.equals("Plumb*") || player.equals("Plum*")) {
+                || player.equals("Plumbi*") || player.equals("Plumb*") || player.equals("Plum*")
+                || player.equals("_SYSTUMMM") || player.equals("SYSTUMM") || player.equals("CyronixXmenX")) {
             error(getRandomFunnySentence());
             return SINGLE_SUCCESS;
         }

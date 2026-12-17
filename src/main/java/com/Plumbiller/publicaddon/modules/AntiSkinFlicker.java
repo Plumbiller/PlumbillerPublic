@@ -11,7 +11,9 @@ import net.minecraft.world.entity.player.PlayerModelPart;
 public final class AntiSkinFlicker extends Module {
     public enum Mode {
         ON, OFF, DEFAULT;
-        @Override public String toString() {
+
+        @Override
+        public String toString() {
             return switch (this) {
                 case ON -> "On";
                 case OFF -> "Off";
@@ -33,7 +35,7 @@ public final class AntiSkinFlicker extends Module {
 
     public AntiSkinFlicker() {
         super(Main.CATEGORY, "anti-skin-flicker",
-                "Override the other player's selected 3d skin layers to prevent flickering.");
+                "Override the other player's selected 3d skin layers to prevent flickering. Made by _SYSTUMMM");
     }
 
     private Setting<Mode> add(String name, String description, Mode defaultValue) {
@@ -42,7 +44,8 @@ public final class AntiSkinFlicker extends Module {
     }
 
     public boolean override(PlayerModelPart part, boolean original) {
-        if (!isActive()) return original;
+        if (!isActive())
+            return original;
         Mode mode = switch (part) {
             case HAT -> hat.get();
             case JACKET -> jacket.get();
