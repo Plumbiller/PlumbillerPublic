@@ -57,7 +57,7 @@ public final class UpdateManager {
     private static final String USER_AGENT = "PlumbillerPublic-Updater";
 
     private static final Pattern MC_PREFIXED_VERSION_PATTERN = Pattern.compile("^(\\d+\\.\\d+(?:\\.\\d+)?)-(.+)$");
-    private static final Pattern ADDON_VERSION_PATTERN = Pattern.compile("^[vV]?\\d+(?:\\.\\d+)*(?:[-+][A-Za-z0-9._-]+)?$");
+    private static final Pattern ADDON_VERSION_PATTERN = Pattern.compile("^[vV]?\\d+(?:\\.\\d+)*(?:[A-Za-z][A-Za-z0-9._-]*|[-+][A-Za-z0-9._-]+)?$");
     private static final Pattern RELEASE_TAG_URL_PATTERN = Pattern.compile("/releases/tag/([^/?#]+)");
     private static final Pattern EXPANDED_ASSET_HREF_PATTERN = Pattern.compile(
             "href=\"(/Plumbiller/PlumbillerPublic/releases/download/[^\"]+/([^\"/]+\\.jar))\"",
@@ -428,8 +428,8 @@ public final class UpdateManager {
         if (v1 == null) return -1;
         if (v2 == null) return 1;
 
-        String clean1 = stripBuildMetadata(stripLeadingV(v1.trim()));
-        String clean2 = stripBuildMetadata(stripLeadingV(v2.trim()));
+        String clean1 = normalizePreReleaseSeparator(stripBuildMetadata(stripLeadingV(v1.trim())));
+        String clean2 = normalizePreReleaseSeparator(stripBuildMetadata(stripLeadingV(v2.trim())));
 
         String[] split1 = clean1.split("-", 2);
         String[] split2 = clean2.split("-", 2);
@@ -478,6 +478,10 @@ public final class UpdateManager {
             return version.substring(1);
         }
         return version;
+    }
+
+    private static String normalizePreReleaseSeparator(String version) {
+        return version.replaceFirst("^(\\d+(?:\\.\\d+)*)([A-Za-z].*)$", "$1-$2");
     }
 
     private static String stripBuildMetadata(String version) {
