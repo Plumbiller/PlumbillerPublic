@@ -31,8 +31,11 @@ public final class Commands {
         if (rawMessage == null || !rawMessage.startsWith(PREFIX) || rawMessage.length() <= PREFIX.length()) {
             return false;
         }
-        String input = rawMessage.substring(PREFIX.length()).trim();
-        if (input.isEmpty())
+        return tryDispatchCommand(rawMessage.substring(PREFIX.length()).trim());
+    }
+
+    public static boolean tryDispatchCommand(String input) {
+        if (input == null || input.isEmpty())
             return false;
 
         String firstWord = input.split("\\s+", 2)[0];

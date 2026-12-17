@@ -5,7 +5,9 @@
   "name": "Plumbiller Public Mod",
   "description": "Plumbiller Public Mod for Fabric.",
   "authors": [
-    "Plumbiller"
+    "Plumbiller",
+    "SYSTUMM",
+    "CyronixXmenX"
   ],
   "contact": {
     "sources": "https://github.com/Plumbiller/public-addon"
