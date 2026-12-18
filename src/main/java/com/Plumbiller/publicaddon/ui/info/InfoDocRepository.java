@@ -342,7 +342,13 @@ public final class InfoDocRepository {
         for (MutableTab mt : tabs.values()) {
             List<DocSubTab> sortedSubTabs = new ArrayList<>();
             for (MutableSubTab ms : mt.subTabs.values()) {
-                ms.entries.sort(entryComparator());
+                if (ms.id.equals("modules") || ms.id.equals("module")) {
+                    ms.entries.sort(Comparator.comparingInt((DocEntry e) ->
+                            com.Plumbiller.publicaddon.core.util.ModuleOrder.rank(e.title()))
+                            .thenComparing(entryComparator()));
+                } else {
+                    ms.entries.sort(entryComparator());
+                }
                 sortedSubTabs.add(new DocSubTab(
                         ms.id,
                         ms.title,

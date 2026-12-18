@@ -247,6 +247,7 @@ public abstract class BridgedMeteorModule extends Module {
                             } finally {
                                 syncing = false;
                             }
+                            syncSettingFromCore(cs);
                         }
                     });
             if (cs.wide)
@@ -439,6 +440,8 @@ public abstract class BridgedMeteorModule extends Module {
                     }
                 })
                 .build());
+        if (!cs.title.equals(com.Plumbiller.publicaddon.core.util.CoreUtils.nameToTitle(cs.name)))
+            ((com.Plumbiller.publicaddon.mixin.MeteorSettingTitleAccessor) ms).plumbiller$setTitle(cs.title);
         coreToMeteor.put(cs, ms);
         pushCoreToMeteor.put(cs, () -> ms.set(cs.get()));
         pullMeteorToCore.add(() -> cs.set(ms.get()));

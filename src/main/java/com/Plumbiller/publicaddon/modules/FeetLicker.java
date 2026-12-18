@@ -6,6 +6,9 @@ import com.Plumbiller.publicaddon.core.event.EventPriority;
 import com.Plumbiller.publicaddon.core.event.PlayerMoveEvent;
 import com.Plumbiller.publicaddon.core.event.TickEvent;
 import com.Plumbiller.publicaddon.core.systems.Module;
+import com.Plumbiller.publicaddon.core.settings.BoolSetting;
+import com.Plumbiller.publicaddon.core.settings.Setting;
+import com.Plumbiller.publicaddon.core.util.Friends;
 import com.Plumbiller.publicaddon.core.util.CoreRotations;
 import java.util.Comparator;
 import net.minecraft.client.player.LocalPlayer;
@@ -18,6 +21,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class FeetLicker extends Module {
+    private final Setting<Boolean> ignoreFriends = settings.getDefaultGroup().add(new BoolSetting.Builder()
+            .name("ignore-friends").description("Do not follow friends.").defaultValue(true).build());
     private static final double LEAD_TICKS = 2, HEIGHT_ABOVE_FEET = 2, MAX_HORIZONTAL_SPEED = 3,
             MAX_VERTICAL_SPEED = 1.5;
     private static final int LOST_TIMEOUT = 100;
@@ -55,8 +60,9 @@ public final class FeetLicker extends Module {
             return;
         if (!player.isFallFlying())
             takeoff(player);
-        if (target == null || target.isRemoved() || !target.isAlive()) {
-            target = mc.level.players().stream().filter(p -> p != player && p.isAlive() && !p.isRemoved())
+        if (target == null || target.isRemoved() || !target.isAlive() || ignoreFriends.get() && Friends.get().isFriend(target)) {
+            target = mc.level.players().stream().filter(p -> p != player && p.isAlive() && !p.isRemoved()
+                    && (!ignoreFriends.get() || !Friends.get().isFriend(p)))
                     .min(Comparator.comparingDouble(player::distanceToSqr)).orElse(null);
         }
         if (target == null) {

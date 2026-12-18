@@ -108,6 +108,7 @@ java {
 
 tasks {
     processResources {
+        doFirst { delete(destinationDir) }
         val propertyMap = mapOf(
             "version" to project.version,
             "mc_version" to mcVer,

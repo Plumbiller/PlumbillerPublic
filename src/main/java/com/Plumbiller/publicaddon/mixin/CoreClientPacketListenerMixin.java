@@ -34,16 +34,18 @@ public abstract class CoreClientPacketListenerMixin {
 
     @Inject(method = "sendCommand", at = @At("HEAD"), cancellable = true)
     private void plumbiller$onSendCommand(String command, CallbackInfo ci) {
-        if (!MeteorPresence.isMeteorLoaded() && Commands.tryDispatchCommand(command)) {
+        if (!MeteorPresence.isMeteorLoaded()
+                && Commands.tryDispatchCommand(command)) {
             ci.cancel();
         }
     }
 
     @Inject(method = "handleCommands", at = @At("TAIL"))
     private void plumbiller$onHandleCommands(ClientboundCommandsPacket packet, CallbackInfo ci) {
-        if (!MeteorPresence.isMeteorLoaded() && this.commands != null) {
+        if (this.commands != null) {
             for (Command cmd : Commands.getAll()) {
-                cmd.registerTo(this.commands);
+                if (!MeteorPresence.isMeteorLoaded())
+                    cmd.registerTo(this.commands);
             }
         }
     }

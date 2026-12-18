@@ -20,12 +20,21 @@ public abstract class CoreMinecraftMixin {
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void plumbiller$onTickPost(CallbackInfo ci) {
+        var module = com.Plumbiller.publicaddon.core.systems.Modules.get()
+                .get(com.Plumbiller.publicaddon.modules.AntiSkinFlicker.class);
+        if (module != null) module.finishRequestedEditing();
         ConfigStorage.tickSave();
         CoreBus.EVENT_BUS.post(TickEvent.Post.get());
     }
 
     @Inject(method = "setScreen", at = @At("HEAD"), cancellable = true)
     private void plumbiller$onSetScreen(Screen screen, CallbackInfo ci) {
+        Screen previous = Minecraft.getInstance().screen;
+        if (previous != null && previous != screen) {
+            var module = com.Plumbiller.publicaddon.core.systems.Modules.get()
+                    .get(com.Plumbiller.publicaddon.modules.AntiSkinFlicker.class);
+            if (module != null) module.finishEditing();
+        }
         OpenScreenEvent event = CoreBus.EVENT_BUS.post(new OpenScreenEvent(screen));
         if (event != null && event.isCancelled()) {
             ci.cancel();

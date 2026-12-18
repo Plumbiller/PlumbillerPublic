@@ -16,6 +16,12 @@ public abstract class CoreKeyboardMixin {
             CallbackInfo ci) {
         if (keyEvent == null)
             return;
+        if (keyEvent.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && action == org.lwjgl.glfw.GLFW.GLFW_PRESS
+                && net.minecraft.client.Minecraft.getInstance().screen != null) {
+            var module = com.Plumbiller.publicaddon.core.systems.Modules.get()
+                    .get(com.Plumbiller.publicaddon.modules.AntiSkinFlicker.class);
+            if (module != null) module.requestFinishEditing();
+        }
         KeyEvent ev = CoreBus.EVENT_BUS.post(new KeyEvent(keyEvent.key(), keyEvent.modifiers(), KeyAction.get(action)));
         if (ev != null && ev.isCancelled()) {
             ci.cancel();

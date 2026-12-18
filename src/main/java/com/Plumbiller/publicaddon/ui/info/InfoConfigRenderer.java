@@ -235,7 +235,6 @@ public final class InfoConfigRenderer {
 
         for (meteordevelopment.meteorclient.systems.modules.Module module
                 : meteordevelopment.meteorclient.systems.modules.Modules.get().getAll()) {
-            if (!module.getClass().getName().startsWith("com.Plumbiller.publicaddon.meteor.")) continue;
             if (module.name.equalsIgnoreCase(clean) || module.title.equalsIgnoreCase(clean)
                     || normalizeKey(module.name).equals(normQuery) || normalizeKey(module.title).equals(normQuery)
                     || normalizeKey(module.getClass().getSimpleName()).equals(normQuery)) {
@@ -452,7 +451,7 @@ public final class InfoConfigRenderer {
 
         // Label on left (up to ~42% of row width)
         int labelMaxW = Math.max(70, (int) (w * 0.42) - pad);
-        String label = formatSettingName(setting.name);
+        String label = setting.title;
         String clippedLabel = font.plainSubstrByWidth(label, labelMaxW);
         ctx.drawString(font, clippedLabel, x + pad, y + 9, textPrimary(), false);
 

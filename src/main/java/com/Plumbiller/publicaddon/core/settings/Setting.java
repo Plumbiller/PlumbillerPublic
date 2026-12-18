@@ -8,7 +8,7 @@ import java.util.function.Consumer;
 
 public abstract class Setting<T> {
     public final String name;
-    public final String title;
+    public String title;
     public final String description;
     public final IVisible visible;
     protected final T defaultValue;

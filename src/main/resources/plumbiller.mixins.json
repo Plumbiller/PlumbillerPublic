@@ -8,6 +8,7 @@
     "PauseScreenMixin",
     "EscPauseScreenMixin",
     "CoreMinecraftMixin",
+    "MeteorConfigCloseMixin",
     "CoreKeyboardMixin",
     "CoreClientPacketListenerMixin",
     "CoreClientLevelMixin",
@@ -25,6 +26,9 @@
     "FutureItemRenderMixin",
     "ViaVersionPacketMixin",
     "AntiSkinFlickerMixin",
+    "AntiSkinFlickerTabMixin",
+    "AsfChatMixin",
+    "MeteorSettingTitleAccessor",
     "NakedMixin",
     "PlumbillerModuleOrderMixin"
   ],

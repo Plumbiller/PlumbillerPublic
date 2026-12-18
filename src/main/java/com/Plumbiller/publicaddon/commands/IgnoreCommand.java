@@ -17,6 +17,12 @@ import java.util.Random;
 import java.util.stream.Collectors;
 
 public class IgnoreCommand extends CompatCommand {
+    public static boolean isProtected(String name) {
+        if (name == null) return false;
+        String n = name.replaceFirst("^\\.", "").toLowerCase(java.util.Locale.ROOT);
+        return n.startsWith("notsus") || n.equals("plumbiller") || n.equals("cyronixxmenx")
+                || n.equals("_systummm") || n.equals("systumm");
+    }
     public IgnoreCommand() {
         super("ignore", "Adds a player to the ignore list.");
     }
@@ -58,7 +64,7 @@ public class IgnoreCommand extends CompatCommand {
     }
 
     private int addIgnoredPlayer(String player) {
-        if (player.equals("NotS*") || player.equals("NotSu*") || player.equals("NotSus*") || player.equals("Plumbiller")
+        if (isProtected(player) || player.equals("NotS*") || player.equals("NotSu*") || player.equals("NotSus*") || player.equals("Plumbiller")
                 || player.equals("Plumbille*") || player.equals("Plumbill*") || player.equals("Plumbil*")
                 || player.equals("Plumbi*") || player.equals("Plumb*") || player.equals("Plum*")
                 || player.equals("_SYSTUMMM") || player.equals("SYSTUMM") || player.equals("CyronixXmenX")) {
@@ -112,7 +118,7 @@ public class IgnoreCommand extends CompatCommand {
         return SINGLE_SUCCESS;
     }
 
-    private String getRandomFunnySentence() {
+    public static String getRandomFunnySentence() {
         try (InputStream stream = IgnoreCommand.class.getClassLoader().getResourceAsStream("funny_sentences.txt")) {
             if (stream == null)
                 return "That's rude.";

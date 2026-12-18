@@ -18,13 +18,7 @@ public abstract class PlumbillerModuleOrderMixin {
 
     @Inject(method = "sortModules", at = @At("RETURN"))
     private void plumbiller$orderModules(CallbackInfo ci) {
-        List<String> order = List.of("auto-shoot", "auto-beacon", "auto-rename", "spleef",
-                "skin-flicker", "anti-skin-flicker", "feet-licker", "better-tab-fix",
-                "display-future-items", "chat-highlight", "ignore", "naked",
-                "restricted-areas", "whisper-logger", "plumbiller-chat", "mapart-helper");
-        getGroup(MeteorBridgeAddon.CATEGORY).sort(Comparator.comparingInt(module -> {
-            int index = order.indexOf(module.name);
-            return index < 0 ? order.size() : index;
-        }));
+        getGroup(MeteorBridgeAddon.CATEGORY).sort(Comparator.comparingInt(
+                module -> com.Plumbiller.publicaddon.core.util.ModuleOrder.rank(module.name)));
     }
 }

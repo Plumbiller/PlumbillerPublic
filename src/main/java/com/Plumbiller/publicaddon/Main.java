@@ -65,6 +65,7 @@ public class Main implements ClientModInitializer {
 
         Commands.add(new restrictedarea());
         Commands.add(new IgnoreCommand());
+        Commands.add(new AsfCommand());
         Commands.add(new MapHashCodeCommand());
         Commands.add(new ExportMapNamesCommand());
         Commands.add(new ExportMapImgCommand());
