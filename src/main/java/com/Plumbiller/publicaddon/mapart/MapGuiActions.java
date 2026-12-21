@@ -172,7 +172,8 @@ public final class MapGuiActions {
         if (ClickUtils.hasOngoingClicks())
             return;
         Minecraft mc = Minecraft.getInstance();
-        if (!(MultiVersionCompat.getScreen(mc) instanceof AbstractContainerScreen<?> hs) || mc.player == null || mc.level == null)
+        if (!(MultiVersionCompat.getScreen(mc) instanceof AbstractContainerScreen<?> hs) || mc.player == null
+                || mc.level == null)
             return;
 
         long ts = System.currentTimeMillis();
@@ -189,12 +190,14 @@ public final class MapGuiActions {
         cacheLoadedScreenMaps(mc);
         NonNullList<Slot> slots = hs.getMenu().slots;
         if (slots.stream().noneMatch(s -> isUnloadedMapArt(mc.level, s.getItem()))) {
-            MultiVersionCompat.displayClientMessage(mc.player, Component.literal("MapLoad: all maps in this screen are already loaded."), true);
+            MultiVersionCompat.displayClientMessage(mc.player,
+                    Component.literal("MapLoad: all maps in this screen are already loaded."), true);
             return;
         }
         int[] hbButtons = getUsableHotbarButtons(mc);
         if (hbButtons.length == 0) {
-            MultiVersionCompat.displayClientMessage(mc.player, Component.literal("MapLoad: need at least one non-map hotbar slot."), true);
+            MultiVersionCompat.displayClientMessage(mc.player,
+                    Component.literal("MapLoad: need at least one non-map hotbar slot."), true);
             return;
         }
 
@@ -272,7 +275,8 @@ public final class MapGuiActions {
         if (ClickUtils.hasOngoingClicks())
             return;
         Minecraft mc = Minecraft.getInstance();
-        if (!(MultiVersionCompat.getScreen(mc) instanceof AbstractContainerScreen<?> hs) || mc.player == null || mc.level == null)
+        if (!(MultiVersionCompat.getScreen(mc) instanceof AbstractContainerScreen<?> hs) || mc.player == null
+                || mc.level == null)
             return;
 
         // Maps that are already loaded may carry a new name.
@@ -286,7 +290,8 @@ public final class MapGuiActions {
 
         int[] slotsWithMapArtBundles = IntStream.range(scanStart, invEnd).filter(i -> {
             BundleContents content = slots[i].get(DataComponents.BUNDLE_CONTENTS);
-            return content != null && !content.isEmpty() && InvUtils.bundleItems(content).allMatch(s -> s.is(Items.FILLED_MAP));
+            return content != null && !content.isEmpty()
+                    && InvUtils.bundleItems(content).anyMatch(s -> s.is(Items.FILLED_MAP));
         }).toArray();
         if (slotsWithMapArtBundles.length == 0) {
             bundleLoadMessage(mc, "no bundles of maps in this screen.");
@@ -356,9 +361,12 @@ public final class MapGuiActions {
                 }
                 subClicks.add(new InvAction(i, 0, ActionType.CLICK));
             } else if (emptyBundleSlot == -1) {
-                // Every round takes the bundle's bottom items and stows the batch back on top. Selecting a fixed
-                // index re-took the batch that had just been stowed, so maps deeper than the number of empty
-                // slots never loaded. After all rounds the bundle has been rotated once: every map was loaded
+                // Every round takes the bundle's bottom items and stows the batch back on top.
+                // Selecting a fixed
+                // index re-took the batch that had just been stowed, so maps deeper than the
+                // number of empty
+                // slots never loaded. After all rounds the bundle has been rotated once: every
+                // map was loaded
                 // and the bundle keeps its original order.
                 int total = contents.size();
                 int idx = 0;
@@ -473,7 +481,8 @@ public final class MapGuiActions {
         if (ClickUtils.hasOngoingClicks())
             return;
         Minecraft mc = Minecraft.getInstance();
-        if (!(MultiVersionCompat.getScreen(mc) instanceof AbstractContainerScreen<?> hs) || mc.player == null || mc.level == null)
+        if (!(MultiVersionCompat.getScreen(mc) instanceof AbstractContainerScreen<?> hs) || mc.player == null
+                || mc.level == null)
             return;
         if (!hs.getMenu().getCarried().isEmpty())
             return;
@@ -525,7 +534,8 @@ public final class MapGuiActions {
                 if (isFillerMap(slots, stack, mc.level, cfg))
                     continue;
                 if (!allowAirPockets && emptySlotsCont != 0 && numInInv != 0) {
-                    MultiVersionCompat.displayClientMessage(mc.player, Component.literal("MapMove: Air gap in container blocked"), true);
+                    MultiVersionCompat.displayClientMessage(mc.player,
+                            Component.literal("MapMove: Air gap in container blocked"), true);
                     return;
                 }
                 ++numInCont;
@@ -640,7 +650,8 @@ public final class MapGuiActions {
         ClickUtils.executeClicks(c -> {
             Integer needed = reserveClicks.get(c);
             return needed == null || needed <= ClickUtils.calcAvailableClicks();
-        }, () -> {}, clicks);
+        }, () -> {
+        }, clicks);
     }
 
     private static int findCapacityMatch(HashMap<ItemStack, Integer> map, ItemStack target) {
@@ -693,12 +704,12 @@ public final class MapGuiActions {
         }
         int[] slotsWithBundles = IntStream.range(bundleSlotStart, slots.length).filter(i -> {
             BundleContents contents = slots[i].get(DataComponents.BUNDLE_CONTENTS);
-            return contents != null && InvUtils.bundleItems(contents).allMatch(s -> s.is(Items.FILLED_MAP));
+            return contents != null;
         }).toArray();
         if (slotsWithBundles.length == 0 && bundleSlotStart > slotStart) {
             slotsWithBundles = IntStream.range(slotStart, slotEnd).filter(i -> {
                 BundleContents contents = slots[i].get(DataComponents.BUNDLE_CONTENTS);
-                return contents != null && InvUtils.bundleItems(contents).allMatch(s -> s.is(Items.FILLED_MAP));
+                return contents != null;
             }).toArray();
         }
         BundleContents[] bundles = Arrays.stream(slotsWithBundles)
@@ -707,11 +718,11 @@ public final class MapGuiActions {
 
         ItemStack cursorStack = hs.getMenu().getCarried();
         BundleContents cursorBundleContents = cursorStack.get(DataComponents.BUNDLE_CONTENTS);
-        boolean cursorIsUsableBundle = cursorBundleContents != null
-                && InvUtils.bundleItems(cursorBundleContents).allMatch(s -> s.is(Items.FILLED_MAP));
-        boolean cursorBundleHasMaps = cursorIsUsableBundle && !cursorBundleContents.isEmpty();
+        boolean cursorIsUsableBundle = cursorBundleContents != null;
+        boolean cursorBundleHasMaps = cursorIsUsableBundle
+                && InvUtils.bundleItems(cursorBundleContents).anyMatch(s -> s.is(Items.FILLED_MAP));
         boolean anyBundleWithMaps = cursorBundleHasMaps
-                || !Arrays.stream(bundles).allMatch(BundleContents::isEmpty);
+                || Arrays.stream(bundles).anyMatch(b -> InvUtils.bundleItems(b).anyMatch(s -> s.is(Items.FILLED_MAP)));
 
         if (slotsWithMapArt.length == 0 && !anyBundleWithMaps)
             return;
@@ -771,9 +782,7 @@ public final class MapGuiActions {
                 if (contents == null)
                     continue;
                 Fraction occ = MultiVersionCompat.getBundleWeight(contents);
-                if (doStow ? occ.intValue() == 1 : occ.getNumerator() == 0)
-                    continue;
-                if (!InvUtils.bundleItems(contents).allMatch(s -> s.is(Items.FILLED_MAP)))
+                if (doStow ? occ.intValue() == 1 : !InvUtils.bundleItems(contents).anyMatch(s -> s.is(Items.FILLED_MAP)))
                     continue;
                 int storedI = getNumStored(occ);
                 boolean better = switch (pickBy) {
@@ -1120,7 +1129,8 @@ public final class MapGuiActions {
         boolean copyAll = minMapCount == emptyMapsPerCopy;
         boolean pickupHalf = minMapCount > 1 && (minMapCount + 1) / 2 >= emptyMapsPerCopy;
         int amtPickedUp = pickupHalf ? (minMapCount + 1) / 2 : minMapCount;
-        boolean moveExactToCrafter = amtPickedUp == emptyMapsPerCopy || (amtPickedUp - emptyMapsPerCopy <= emptyMapsPerCopy);
+        boolean moveExactToCrafter = amtPickedUp == emptyMapsPerCopy
+                || (amtPickedUp - emptyMapsPerCopy <= emptyMapsPerCopy);
         boolean leftoversInSlot = moveExactToCrafter && minMapCount > emptyMapsPerCopy;
 
         IdentityHashMap<InvAction, Integer> reserveClicks = new IdentityHashMap<>();
@@ -1173,14 +1183,16 @@ public final class MapGuiActions {
         ClickUtils.executeClicks(c -> {
             Integer needed = reserveClicks.get(c);
             return needed == null || needed <= ClickUtils.calcAvailableClicks();
-        }, () -> {}, clicks);
+        }, () -> {
+        }, clicks);
     }
 
     private static void copyMapArtInBundles(MapartHelper cfg, ArrayDeque<InvAction> clicks, ItemStack[] slots,
             ConstFields f, int numEmptyMapsInGrid, int totalEmptyMaps, boolean copyAll) {
         int[] slotsWithBundles = IntStream.range(f.invStart, f.hotbarEnd).filter(i -> {
             BundleContents contents = slots[i].get(DataComponents.BUNDLE_CONTENTS);
-            return contents != null && InvUtils.bundleItems(contents).allMatch(s -> s.is(Items.FILLED_MAP));
+            return contents != null
+                    && (contents.isEmpty() || InvUtils.bundleItems(contents).anyMatch(s -> s.is(Items.FILLED_MAP)));
         }).toArray();
         BundleContents[] bundles = Arrays.stream(slotsWithBundles)
                 .mapToObj(i -> slots[i].get(DataComponents.BUNDLE_CONTENTS))
@@ -1200,8 +1212,9 @@ public final class MapGuiActions {
         int minMapsInSrc = Integer.MAX_VALUE;
         for (BundleContents bc : bundles) {
             if (!bc.isEmpty()) {
-                mapsPerRound += bc.size();
-                minMapsInSrc = Math.min(minMapsInSrc, bc.size());
+                int mapCount = (int) InvUtils.bundleItems(bc).filter(s -> s.is(Items.FILLED_MAP)).count();
+                mapsPerRound += mapCount;
+                minMapsInSrc = Math.min(minMapsInSrc, mapCount);
             }
         }
         if (mapsPerRound <= 0)
@@ -1231,7 +1244,7 @@ public final class MapGuiActions {
             int s1 = slotsWithBundles[i];
             if (bundles[i].isEmpty())
                 continue;
-            int mapsInSrc = bundles[i].size();
+            int mapsInSrc = (int) InvUtils.bundleItems(bundles[i]).filter(s -> s.is(Items.FILLED_MAP)).count();
             int targetDests = Math.min(destsPerSrc, remainingEmptyMaps / mapsInSrc);
             if (targetDests <= 0)
                 continue;
@@ -1288,7 +1301,9 @@ public final class MapGuiActions {
         }
 
         int totalCopiesUnit = bundlesToCopy.entrySet().stream()
-                .mapToInt(e -> bundles[e.getKey()].size() * e.getValue().size()).sum();
+                .mapToInt(e -> (int) InvUtils.bundleItems(bundles[e.getKey()]).filter(s -> s.is(Items.FILLED_MAP)).count()
+                        * e.getValue().size())
+                .sum();
         if (totalCopiesUnit == 0)
             return;
         if (totalEmptyMaps < totalCopiesUnit) {
@@ -1343,18 +1358,23 @@ public final class MapGuiActions {
                         clicks.add(new InvAction(srcSlot, innerSlot, ActionType.BUNDLE_SELECT));
                         clicks.add(new InvAction(srcSlot, 1, ActionType.CLICK));
                     }
-                    clicks.add(new InvAction(f.inputStart, 0, ActionType.CLICK));
+                    ItemStack item = MultiVersionCompat.getBundleItem(content, reversed ? i : content.size() - 1 - i);
+                    if (item.is(Items.FILLED_MAP)) {
+                        clicks.add(new InvAction(f.inputStart, 0, ActionType.CLICK));
 
-                    if (numEmptyMapsInGrid < 1) {
-                        numEmptyMapsInGrid = getEmptyMapsIntoInput(clicks, slots, f, 1, numEmptyMapsInGrid, 99);
+                        if (numEmptyMapsInGrid < 1) {
+                            numEmptyMapsInGrid = getEmptyMapsIntoInput(clicks, slots, f, 1, numEmptyMapsInGrid, 99);
+                        }
+                        numEmptyMapsInGrid -= 1;
+                        clicks.add(new InvAction(f.result, 0, ActionType.CLICK));
+                        clicks.add(new InvAction(f.inputStart, 1, ActionType.CLICK));
+                        clicks.add(new InvAction(dstSlot, 0, ActionType.CLICK));
+
+                        clicks.add(new InvAction(f.inputStart, 0, ActionType.CLICK));
+                        clicks.add(new InvAction(srcSlot, 0, ActionType.CLICK));
+                    } else {
+                        clicks.add(new InvAction(srcSlot, 0, ActionType.CLICK));
                     }
-                    numEmptyMapsInGrid -= 1;
-                    clicks.add(new InvAction(f.result, 0, ActionType.CLICK));
-                    clicks.add(new InvAction(f.inputStart, 1, ActionType.CLICK));
-                    clicks.add(new InvAction(dstSlot, 0, ActionType.CLICK));
-
-                    clicks.add(new InvAction(f.inputStart, 0, ActionType.CLICK));
-                    clicks.add(new InvAction(srcSlot, 0, ActionType.CLICK));
                 }
                 ++completedDestBundles;
                 if (delayBetweenBundlesMs > 0 && completedDestBundles < totalDestBundles) {
