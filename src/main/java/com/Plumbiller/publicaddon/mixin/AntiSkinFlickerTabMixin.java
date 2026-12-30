@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.mixin;
 
+import com.Plumbiller.publicaddon.compat.CompatGraphics;
 import com.Plumbiller.publicaddon.core.systems.Modules;
 import com.Plumbiller.publicaddon.modules.AntiSkinFlicker;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
@@ -13,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(PlayerTabOverlay.class)
 public abstract class AntiSkinFlickerTabMixin {
-    @Redirect(method = {"render", "extractRenderState"}, at = @At(value = "INVOKE",
+    @Redirect(method = CompatGraphics.TAB_RENDER_METHOD, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/multiplayer/PlayerInfo;showHat()Z"), require = 0)
     private boolean plumbiller$tabHat(PlayerInfo info) {
         boolean original = info.showHat();

@@ -140,6 +140,18 @@ tasks {
     }
 }
 
+val capeArtCheck = tasks.register<JavaExec>("capeArtCheck") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.Plumbiller.publicaddon.ui.CapeArtCheck")
+    enableAssertions = true
+}
+
+tasks.test {
+    onlyIf { sourceSets.test.get().allJava.matching { exclude("**/CapeArtCheck.java") }.files.isNotEmpty() }
+    dependsOn(capeArtCheck)
+}
+
 val buildTaskProviders = ArrayList<TaskProvider<Exec>>()
 
 targets.forEach { (mc, cfg) ->

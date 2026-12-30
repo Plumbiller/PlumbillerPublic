@@ -40,6 +40,8 @@ import java.util.function.Consumer;
  * dropdowns, RGBA + Rainbow color picker modal, and searchable Item/Block picker modals.
  */
 public final class InfoConfigRenderer {
+    private static final int RELAY_ROW = 14;
+    private static final int CAPE_PANEL_HEIGHT = 22 + 20 + RELAY_ROW * com.Plumbiller.publicaddon.modules.CustomCapes.RELAY_FIELDS.size() + 26;
     // Active theme palette (updated each frame from ModInfoScreen)
     private Palette pal = PlumbillerChatTheme.preset(Preset.DISCORD_DARK);
 
@@ -342,6 +344,39 @@ public final class InfoConfigRenderer {
         }
 
         curY += headerH;
+        if (module instanceof com.Plumbiller.publicaddon.modules.CustomCapes capes) {
+            ctx.fill(innerX, curY, innerX + innerW, curY + 22, btnBg());
+            ctx.drawString(font, "Open Cape Editor", innerX + 10, curY + 7, textPrimary(), false);
+            registerContentHit(innerX, curY, innerW, 22, clipTop, clipBottom, capes::edit, null);
+            curY += 22;
+            ctx.drawString(font, "Relay Information", innerX + 10, curY + 6, accent(), false);
+            curY += 20;
+            var fields = com.Plumbiller.publicaddon.modules.CustomCapes.RELAY_FIELDS;
+            var values = capes.relayInfo();
+            int column = Math.min(126, innerW * 2 / 5);
+            for (int i = 0; i < fields.size(); i++) {
+                String value = values.get(i);
+                int color = value.equals("Connected") || value.equals("Authenticated") || value.equals("Sharing")
+                        ? success() : textPrimary();
+                if (isVisible(curY, RELAY_ROW, clipTop, clipBottom)) {
+                    ctx.drawString(font, font.plainSubstrByWidth(fields.get(i), column - 12), innerX + 10, curY + 2, textSecondary(), false);
+                    ctx.drawString(font, font.plainSubstrByWidth(value, innerW - column - 8), innerX + column, curY + 2, color, false);
+                    if (allowHover && inClip(mouseY, clipTop, clipBottom) && inRect(mouseX, mouseY, innerX, curY, innerW, RELAY_ROW))
+                        hoveredTooltip = fields.get(i) + ": " + value;
+                }
+                curY += RELAY_ROW;
+            }
+            int width = (innerW - 24) / 2;
+            for (int i = 0; i < 2; i++) {
+                int bx = innerX + 8 + i * (width + 8);
+                String label = i == 0 ? "Reconnect" : "Clear Cache";
+                boolean hover = allowHover && inClip(mouseY, clipTop, clipBottom) && inRect(mouseX, mouseY, bx, curY, width, 20);
+                ctx.fill(bx, curY, bx + width, curY + 20, hover ? btnHover() : btnBg());
+                ctx.drawString(font, label, bx + (width - font.width(label)) / 2, curY + 6, textPrimary(), false);
+                registerContentHit(bx, curY, width, 20, clipTop, clipBottom, i == 0 ? capes::reconnect : capes::clearCache, null);
+            }
+            curY += 26;
+        }
         ctx.fill(innerX, curY, innerX + innerW, curY + 1, cardBorder());
         curY += 1;
 
@@ -397,6 +432,7 @@ public final class InfoConfigRenderer {
 
     private int measureModuleCard(Module module) {
         int h = 1 + 28 + 1; // border + header + divider
+        if (module instanceof com.Plumbiller.publicaddon.modules.CustomCapes) h += CAPE_PANEL_HEIGHT;
         for (SettingGroup group : module.settings) {
             List<Setting<?>> visible = getVisibleSettings(group);
             if (visible.isEmpty()) {

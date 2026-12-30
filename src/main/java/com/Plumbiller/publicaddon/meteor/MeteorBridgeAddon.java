@@ -1,6 +1,9 @@
 package com.Plumbiller.publicaddon.meteor;
 
 import com.Plumbiller.publicaddon.Main;
+import meteordevelopment.meteorclient.gui.widgets.WLabel;
+import meteordevelopment.meteorclient.gui.widgets.containers.WTable;
+import meteordevelopment.meteorclient.gui.renderer.GuiRenderer;
 import com.Plumbiller.publicaddon.compat.BridgedMeteorCommand;
 import com.Plumbiller.publicaddon.core.event.CoreBus;
 import com.Plumbiller.publicaddon.core.event.Render3DEvent;
@@ -15,6 +18,8 @@ import com.Plumbiller.publicaddon.core.util.MeteorPresence;
 import com.Plumbiller.publicaddon.core.util.ShapeMode;
 import com.Plumbiller.publicaddon.modules.AutoBeacon;
 import com.Plumbiller.publicaddon.modules.AutoShoot;
+import com.Plumbiller.publicaddon.modules.CactusNoHurt;
+import com.Plumbiller.publicaddon.modules.CustomCapes;
 import com.Plumbiller.publicaddon.modules.FeetLicker;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -60,6 +65,8 @@ public final class MeteorBridgeAddon extends MeteorAddon {
         registerBridged(new ChatHighlightMeteor(Modules.get().get(com.Plumbiller.publicaddon.modules.ChatHighlight.class)));
         registerBridged(new AutoShootMeteor(Modules.get().get(AutoShoot.class)));
         registerBridged(new FeetLickerMeteor(Modules.get().get(FeetLicker.class)));
+        registerBridged(new CactusNoHurtMeteor(Modules.get().get(CactusNoHurt.class)));
+        registerBridged(new CustomCapesMeteor(Modules.get().get(CustomCapes.class)));
 
         for (Command coreCmd : Commands.getAll()) {
             meteordevelopment.meteorclient.commands.Commands.add(new BridgedMeteorCommand(coreCmd));
@@ -254,5 +261,53 @@ public final class MeteorBridgeAddon extends MeteorAddon {
 
     public static final class FeetLickerMeteor extends BridgedMeteorModule {
         public FeetLickerMeteor(Module core) { super(CATEGORY, core); }
+    }
+
+    public static final class CustomCapesMeteor extends BridgedMeteorModule {
+        public CustomCapesMeteor(Module core) { super(CATEGORY, core); }
+
+        @Override
+        public meteordevelopment.meteorclient.gui.widgets.WWidget getWidget(meteordevelopment.meteorclient.gui.GuiTheme theme) {
+            var capes = (CustomCapes) core;
+            var panel = theme.verticalList();
+            panel.add(theme.button("Open Cape Editor")).expandX().widget().action = capes::edit;
+            panel.add(theme.horizontalSeparator("Relay Information")).expandX();
+            var labels = new WLabel[CustomCapes.RELAY_FIELDS.size()];
+            var table = panel.add(new WTable() {
+                private java.util.List<String> previous;
+
+                @Override
+                public boolean render(GuiRenderer renderer, double x, double y, double delta) {
+                    var values = capes.relayInfo();
+                    if (values != previous) {
+                        for (int i = 0; i < labels.length; i++) {
+                            if (previous == null || !previous.get(i).equals(values.get(i))) labels[i].set(values.get(i));
+                        }
+                        previous = values;
+                    }
+                    return super.render(renderer, x, y, delta);
+                }
+            }).expandX().widget();
+            for (int i = 0; i < labels.length; i++) {
+                table.add(theme.label(CustomCapes.RELAY_FIELDS.get(i)));
+                labels[i] = table.add(theme.label(capes.relayInfo().get(i))).widget();
+                table.row();
+            }
+            var actions = panel.add(theme.horizontalList()).expandX().widget();
+            actions.add(theme.button("Reconnect")).expandX().widget().action = capes::reconnect;
+            actions.add(theme.button("Clear Cache")).expandX().widget().action = capes::clearCache;
+            return panel;
+        }
+    }
+
+    public static final class CactusNoHurtMeteor extends BridgedMeteorModule {
+        public CactusNoHurtMeteor(Module core) {
+            super(CATEGORY, core);
+            settings.getDefaultGroup().add(new meteordevelopment.meteorclient.settings.BoolSetting.Builder()
+                    .name("e")
+                    .description("Meteor dosent like modules without a config so it crashed for some people, so here we go with a config that does absolutely nothing.")
+                    .defaultValue(false)
+                    .build());
+        }
     }
 }

@@ -473,12 +473,14 @@ public class PlumbillerChatScreen extends CompatScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (verticalAmount == 0) return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+        int pixels = (int) Math.copySign(Math.max(1, Math.round(Math.abs(verticalAmount) * 24)), verticalAmount);
         if (showMapPickerModal) {
-            this.mapPickerScrollOffset = Math.max(0, this.mapPickerScrollOffset + (int) (-verticalAmount * 24.0));
+            this.mapPickerScrollOffset = Math.max(0, this.mapPickerScrollOffset - pixels);
             return true;
         }
         if (showGroupMembersModal) {
-            this.groupModalScrollOffset = Math.max(0, this.groupModalScrollOffset + (int) (-verticalAmount * 24.0));
+            this.groupModalScrollOffset = Math.max(0, this.groupModalScrollOffset - pixels);
             return true;
         }
         if (inspectedMapShare != null) {
@@ -490,17 +492,18 @@ public class PlumbillerChatScreen extends CompatScreen {
         int mainX = sideX2;
         int mainW = this.width - mainX;
 
-        int railListY1 = 176;
-        int railListY2 = this.height - 58;
+        int btnSize = railW < 60 ? 38 : 46;
+        int railListY1 = 42 + 3 * btnSize;
+        int railListY2 = this.height - btnSize - 14;
         if (mouseX >= 0 && mouseX <= railW && mouseY >= railListY1 && mouseY <= railListY2) {
-            this.railScrollOffset += (int) (-verticalAmount * 24.0);
+            this.railScrollOffset -= pixels;
             return true;
         }
 
         int dmListY1 = 68;
         int dmListY2 = this.height - 52;
         if (mouseX >= railW && mouseX <= sideX2 && mouseY >= dmListY1 && mouseY <= dmListY2) {
-            this.sidebarScrollOffset += (int) (-verticalAmount * 24.0);
+            this.sidebarScrollOffset -= pixels;
             return true;
         }
 
@@ -509,23 +512,23 @@ public class PlumbillerChatScreen extends CompatScreen {
         int logY2 = this.height - 66 - extraBars;
         if (currentMode == Mode.CHAT_VIEW && mouseX >= mainX && mouseX <= mainX + mainW && mouseY >= logY1 && mouseY <= logY2) {
             if (activeChat != null && !PlumbillerChatManager.getMessagesSnapshot(activeChat.chatId).isEmpty()) {
-                this.chatScrollOffset += (int) (verticalAmount * 24.0);
+                this.chatScrollOffset += pixels;
                 return true;
             }
         }
 
         if (currentMode == Mode.DIRECTORY && mouseX >= mainX && mouseX <= mainX + mainW) {
-            this.directoryScrollOffset += (int) (-verticalAmount * 24.0);
+            this.directoryScrollOffset -= pixels;
             return true;
         }
 
         if (currentMode == Mode.NEW_GROUP && mouseX >= mainX && mouseX <= mainX + mainW) {
-            this.memberListScrollOffset += (int) (-verticalAmount * 24.0);
+            this.memberListScrollOffset -= pixels;
             return true;
         }
 
         if (currentMode == Mode.PROFILE_EDIT && mouseX >= mainX && mouseX <= mainX + mainW) {
-            this.profileScrollOffset += (int) (-verticalAmount * 24.0);
+            this.profileScrollOffset -= pixels;
             return true;
         }
 
@@ -1922,8 +1925,8 @@ public class PlumbillerChatScreen extends CompatScreen {
     @Override
     protected boolean onMouseClickedCompat(double mouseX, double mouseY, int button, boolean doubled) {
         if (this.minecraft == null) return false;
-        int mx = (int) Math.round(mouseX);
-        int my = (int) Math.round(mouseY);
+        int mx = (int) Math.floor(mouseX);
+        int my = (int) Math.floor(mouseY);
         if (button == InputConstants.MOUSE_BUTTON_LEFT) {
             onLeftClick(mx, my);
             return true;

@@ -249,12 +249,17 @@ public class ModInfoScreen extends CompatScreen implements InfoConfigRenderer.Ho
         }
     }
 
-    private PlumbillerChat getChatModule() {
+    private static PlumbillerChat getChatModule() {
         try {
             return Modules.get().get(PlumbillerChat.class);
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    static Palette docsPalette(Screen parent) {
+        if (parent instanceof ModInfoScreen docs) return docs.pal;
+        return PlumbillerChatTheme.resolvePreset(loadSavedThemePreset(), getChatModule());
     }
 
     private void refreshPalette() {

@@ -56,6 +56,8 @@ public class Main implements ClientModInitializer {
         Modules.get().add(new AutoBeacon());
         Modules.get().add(new ChatHighlight());
         Modules.get().add(new FeetLicker());
+        Modules.get().add(new CactusNoHurt());
+        Modules.get().add(new CustomCapes());
         FutureItemRegistry.ensureInitialized();
 
         if (!meteorLoaded) {

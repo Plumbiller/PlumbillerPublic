@@ -49,6 +49,10 @@ public final class VersionCompat {
         }
     }
 
+    public static void addRecentChat(String message) {
+        Minecraft.getInstance().gui.hud.getChat().addRecentChat(message);
+    }
+
     public static Screen getScreen(Minecraft mc) {
         return mc != null && mc.gui != null ? mc.gui.screen() : null;
     }

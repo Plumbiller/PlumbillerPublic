@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.modules;
 
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.Main;
 import com.Plumbiller.publicaddon.core.settings.EnumSetting;
 import com.Plumbiller.publicaddon.core.settings.BoolSetting;
@@ -159,7 +160,7 @@ public final class AntiSkinFlicker extends Module {
 
     private void markEditing() {
         var mc = net.minecraft.client.Minecraft.getInstance();
-        if (mc != null && mc.screen != null) editingNames = true;
+        if (MultiVersionCompat.getScreen(mc) != null) editingNames = true;
     }
 
     public boolean isWhitelist() {

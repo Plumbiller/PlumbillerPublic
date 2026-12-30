@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.mixin;
 
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.core.event.CoreBus;
 import com.Plumbiller.publicaddon.core.event.OpenScreenEvent;
 import com.Plumbiller.publicaddon.core.event.TickEvent;
@@ -29,7 +30,7 @@ public abstract class CoreMinecraftMixin {
 
     @Inject(method = "setScreen", at = @At("HEAD"), cancellable = true)
     private void plumbiller$onSetScreen(Screen screen, CallbackInfo ci) {
-        Screen previous = Minecraft.getInstance().screen;
+        Screen previous = MultiVersionCompat.getScreen();
         if (previous != null && previous != screen) {
             var module = com.Plumbiller.publicaddon.core.systems.Modules.get()
                     .get(com.Plumbiller.publicaddon.modules.AntiSkinFlicker.class);

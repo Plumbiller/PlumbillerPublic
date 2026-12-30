@@ -5,7 +5,7 @@ import java.util.Locale;
 
 public final class ModuleOrder {
     private static final List<String> ORDER = List.of("auto-shoot", "auto-beacon", "auto-rename", "spleef",
-            "skin-flicker", "anti-skin-flicker", "feet-licker", "better-tab-fix",
+            "skin-flicker", "anti-skin-flicker", "feet-licker", "cactus-no-hurt", "custom-capes", "better-tab-fix",
             "display-future-items", "chat-highlight", "ignore", "naked",
             "restricted-areas", "whisper-logger", "plumbiller-chat", "mapart-helper");
 

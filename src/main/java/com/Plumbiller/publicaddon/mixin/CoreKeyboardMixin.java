@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.mixin;
 
+import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import com.Plumbiller.publicaddon.core.event.CoreBus;
 import com.Plumbiller.publicaddon.core.event.KeyEvent;
 import com.Plumbiller.publicaddon.core.util.KeyAction;
@@ -16,8 +17,8 @@ public abstract class CoreKeyboardMixin {
             CallbackInfo ci) {
         if (keyEvent == null)
             return;
-        if (keyEvent.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && action == org.lwjgl.glfw.GLFW.GLFW_PRESS
-                && net.minecraft.client.Minecraft.getInstance().screen != null) {
+        if (keyEvent.key() == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE && KeyAction.get(action) == KeyAction.Press
+                && MultiVersionCompat.getScreen() != null) {
             var module = com.Plumbiller.publicaddon.core.systems.Modules.get()
                     .get(com.Plumbiller.publicaddon.modules.AntiSkinFlicker.class);
             if (module != null) module.requestFinishEditing();

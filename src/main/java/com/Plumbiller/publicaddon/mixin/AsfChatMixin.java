@@ -1,5 +1,6 @@
 package com.Plumbiller.publicaddon.mixin;
 
+import com.Plumbiller.publicaddon.compat.VersionCompat;
 import com.Plumbiller.publicaddon.core.systems.Commands;
 import net.minecraft.client.gui.screens.ChatScreen;
 import org.spongepowered.asm.mixin.Mixin;
@@ -12,7 +13,7 @@ public abstract class AsfChatMixin {
     @Inject(method = "handleChatInput", at = @At("HEAD"), cancellable = true)
     private void plumbiller$asf(String message, boolean addToHistory, CallbackInfo ci) {
         if (message.equals(".asf") || message.startsWith(".asf ")) {
-            if (addToHistory) net.minecraft.client.Minecraft.getInstance().gui.getChat().addRecentChat(message);
+            if (addToHistory) VersionCompat.addRecentChat(message);
             Commands.tryDispatch(message);
             ci.cancel();
         }

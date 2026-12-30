@@ -10,6 +10,8 @@ import net.minecraft.world.item.ItemStack;
 
 
 public final class CompatGraphics {
+    public static final String TAB_RENDER_METHOD = "render";
+
     private final GuiGraphics raw;
 
     public CompatGraphics(GuiGraphics raw) {
@@ -56,5 +58,11 @@ public final class CompatGraphics {
         if (widget != null) {
             widget.render(raw, mouseX, mouseY, delta);
         }
+    }
+
+    public void capePreview(net.minecraft.client.renderer.entity.state.AvatarRenderState state,
+            int x, int y, int w, int h, float scale, org.joml.Vector3f offset, org.joml.Quaternionf rotation) {
+        raw.submitEntityRenderState(state, scale, offset, rotation,
+                new org.joml.Quaternionf(), x, y, x + w, y + h);
     }
 }

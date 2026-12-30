@@ -2237,6 +2237,21 @@ public final class PlumbillerChatManager {
         return null;
     }
 
+    public record CapeTicket(String relay, String token) {}
+
+    public static CapeTicket capeTicket(String publicKey) throws Exception {
+        var current = identity;
+        if (current == null || !publicKey.equals(current.publicKey)) throw new java.io.IOException("Chat identity changed");
+        var response = sendSigned("POST", "/capes/ticket", "{}", current.usernameLower, myPrivateKey);
+        String ticket = response.body().strip();
+        if (response.statusCode() != 200 || !ticket.startsWith("cape1.") || ticket.length() > 160)
+            throw new java.io.IOException("Chat ticket unavailable");
+        String relay = response.headers().firstValue("X-Cape-Relay").orElse("");
+        if (!relay.matches("https://plumbiller-capes[.][a-z0-9-]+[.]workers[.]dev"))
+            throw new java.io.IOException("Invalid cape relay");
+        return new CapeTicket(relay, ticket);
+    }
+
     private static HttpResponse<String> sendSigned(
             String method,
             String pathWithQuery,
