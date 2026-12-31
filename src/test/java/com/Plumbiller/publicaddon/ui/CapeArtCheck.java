@@ -109,6 +109,32 @@ public final class CapeArtCheck {
         assert art.index(0, 800000000L) == 2;
         art.sync = true;
         assert art.index(160, 200000000L) == 1;
+        var exports = Files.createTempDirectory("cape-exports");
+        try {
+            CapeLibrary.export(exports.resolve("first"), art, "Test / Wings");
+            CapeLibrary.export(exports.resolve("second.pixels"), art, "Test / Wings");
+            try {
+                CapeLibrary.export(exports.resolve("first"), new CapeArt(), "Other");
+                throw new AssertionError("Appended extension must not overwrite");
+            } catch (java.nio.file.FileAlreadyExistsException expected) {}
+            assert Files.exists(exports.resolve("first.pixels"));
+            assert Files.exists(exports.resolve("second.pixels"));
+            try (var files = Files.list(exports)) {
+                var paths = files.toList();
+                assert paths.size() == 2;
+                for (var file : paths) {
+                    assert file.toString().endsWith(".pixels");
+                    var imported = CapeLibrary.load(file, 1);
+                    assert imported.name().equals("Test / Wings");
+                    assert Arrays.equals(art.encode(), imported.art().encode());
+                }
+            }
+        } finally {
+            try (var files = Files.list(exports)) {
+                for (var file : files.toList()) Files.delete(file);
+            }
+            Files.delete(exports);
+        }
         assert CapeLibrary.builtins().size() == 456;
         assert CapeLibrary.builtins().stream().filter(p -> p.name().endsWith(" Animated")).count() == 232;
         assert CapeLibrary.builtins().stream().map(CapeLibrary.Preset::genre).filter(g -> !g.isEmpty()).distinct().count() == 20;

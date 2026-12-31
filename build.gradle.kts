@@ -77,6 +77,7 @@ repositories {
 
 sourceSets {
     main {
+        if ("v26_3" !in targetConfig.compatDirs) java.srcDir("src/compat/tinyfd/java")
         targetConfig.compatDirs.forEach { dir ->
             java.srcDir("src/compat/$dir/java")
             resources.srcDir("src/compat/$dir/resources")

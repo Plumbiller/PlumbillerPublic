@@ -8,6 +8,8 @@ import com.Plumbiller.publicaddon.modules.CustomCapes;
 import com.Plumbiller.publicaddon.modules.CapeArt;
 import com.Plumbiller.publicaddon.util.MultiVersionCompat;
 import java.io.IOException;
+import java.nio.file.Path;
+import com.Plumbiller.publicaddon.compat.SaveDialog;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -171,7 +173,15 @@ public final class CapeEditor extends CompatScreen {
     private Hit button(CompatGraphics g, int x, int y, int w, String label, boolean selected, Runnable action) {
         g.fill(x, y, x + w, y + 18, selected ? pal.cardSelectedBg : pal.cardHoverBg);
         if (selected) g.fill(x, y + 16, x + w, y + 18, pal.accent);
-        g.drawString(font, label, x + (w - font.width(label)) / 2, y + 5, pal.textPrimary, false);
+        if (font.width(label) > w - 4 && w > 4) {
+            var matrix = g.unwrap().pose();
+            float scale = (w - 4f) / font.width(label);
+            matrix.pushMatrix();
+            matrix.translate(x + 2f, y + 9f);
+            matrix.scale(scale, scale);
+            g.drawString(font, label, 0, -4, pal.textPrimary, false);
+            matrix.popMatrix();
+        } else g.drawString(font, label, x + (w - font.width(label)) / 2, y + 5, pal.textPrimary, false);
         Hit hit = new Hit(x, y, w, 18, action);
         hits.add(hit);
         return hit;
@@ -197,13 +207,15 @@ public final class CapeEditor extends CompatScreen {
             g.fill(left - 5, top - 3, right + 5, end + 2, pal.mainBg);
             renderLibrary(g, end);
         } else {
-            button(g, left, top - 25, 52, "Cape", start == 0, () -> select(0));
-            button(g, left + 56, top - 25, 66, "Left wing", start == 160, () -> select(160));
-            button(g, left + 126, top - 25, 68, "Right wing", start == 360, () -> select(360));
-            String relayStatus = font.plainSubstrByWidth(module.status(), Math.max(0, right - left - 314));
+            int compact = right - left < 336 ? 14 : 0;
+            button(g, left, top - 25, 52 - compact, "Cape", start == 0, () -> select(0));
+            button(g, left + 56 - compact, top - 25, 66 - compact, "Left wing", start == 160, () -> select(160));
+            button(g, left + 126 - 2 * compact, top - 25, 68 - compact, "Right wing", start == 360, () -> select(360));
+            String relayStatus = font.plainSubstrByWidth(module.status(), Math.max(0, right - left - 342));
             g.drawString(font, relayStatus, left + 199, top - 20, labelColor, false);
-            button(g, right - 109, top - 25, 52, "Import", false, this::pickFile);
-            button(g, right - 54, top - 25, 54, "Library", false, () -> open(0, 0));
+            button(g, right - 139, top - 25, 44, "Export", false, () -> export(art, "Custom Cape"));
+            button(g, right - 93, top - 25, 44, "Import", false, this::pickFile);
+            button(g, right - 47, top - 25, 47, "Library", false, () -> open(0, 0));
             g.fill(left - 5, top - 3, middle - 4, end + 2, pal.mainBg);
             g.fill(panel - 4, top - 3, right + 5, end + 2, pal.mainBg);
             canvas(g);
@@ -269,7 +281,7 @@ public final class CapeEditor extends CompatScreen {
             searchBox.setWidth(right - left - 199);
             input(g, searchBox, "Search capes", mx, my, delta);
             g.drawString(font, (page + 1) + " / " + pages, right - 181, end + 11, pal.textPrimary, false);
-            if (!message.isEmpty()) g.drawString(font, message, left, end + 29, pal.danger, false);
+            if (!message.isEmpty()) g.drawString(font, message, left, end + 29, pal.textPrimary, false);
 
         }
         else if (!message.isEmpty()) {
@@ -427,6 +439,27 @@ public final class CapeEditor extends CompatScreen {
             }
         }
         checkbox(g, x, y + 123, "Onion skin", onion, () -> onion = !onion);
+    }
+
+    private void export(CapeArt design, String name) {
+        var snapshot = design.copy();
+        String stem = name.replaceAll("[^a-zA-Z0-9 _-]", "_").strip();
+        try {
+            SaveDialog.show((stem.isEmpty() ? "Cape" : stem) + ".pixels", selected -> {
+                if (selected == null) return;
+                if (selected.isBlank()) { message = "Save dialog failed"; return; }
+                try {
+                    CapeLibrary.export(Path.of(selected).toAbsolutePath(), snapshot, name);
+                    message = "Cape exported";
+                } catch (java.nio.file.FileAlreadyExistsException e) {
+                    message = "Name taken. Choose another";
+                } catch (IOException | RuntimeException e) {
+                    message = "Export failed";
+                }
+            });
+        } catch (RuntimeException | LinkageError e) {
+            message = "Save dialog unavailable";
+        }
     }
 
     private void pickFile() {
@@ -794,7 +827,7 @@ public final class CapeEditor extends CompatScreen {
             rail = new Hit(right - 10, top, 10, end - top, () -> scrolling = true);
             hits.add(rail);
         }
-        int size = Math.max(1, Math.min((w - 8) / 34, (h - (saved ? 46 : 50)) / 20));
+        int size = Math.max(1, Math.min((w - (saved ? 28 : 8)) / 34, (h - (saved ? 46 : 50)) / 20));
         if (count == 0) g.drawString(font, saved && searchBox.getValue().isBlank() ? "No saved capes yet" : "No matching capes", left, top + 10, pal.textPrimary, false);
         long time = System.nanoTime();
         for (int i = scrollRow * 4; i < Math.min(count, (scrollRow + visible) * 4); i++) {
@@ -805,7 +838,7 @@ public final class CapeEditor extends CompatScreen {
             if (index == thumbnails.size()) thumbnails.add(new Thumbnail(index));
             Thumbnail thumbnail = thumbnails.get(index);
             thumbnail.update(preset.art(), time);
-            g.drawTexture(thumbnail.id, x + (w - 34 * size) / 2, y + 4, 34 * size, 20 * size);
+            g.drawTexture(thumbnail.id, x + (w - (saved ? 20 : 0) - 34 * size) / 2, y + 4, 34 * size, 20 * size);
             int footer = y + h - 24;
             if (pendingDelete != null && pendingDelete.file().equals(preset.file())) {
                 button(g, x + 2, footer, w - 48, "Yes", true, () -> {
@@ -835,10 +868,11 @@ public final class CapeEditor extends CompatScreen {
                 g.drawString(font, font.plainSubstrByWidth(title, w - 14), x + 5, footer - 11, pal.textPrimary, false);
                 if (saved) hits.add(new Hit(x + 2, footer - 18, w - 8, 17, () -> editName(preset)));
             }
-            button(g, x + 2, footer, saved ? w - 8 - Math.min(48, w / 2) : w - 8, "Apply", true, () -> apply(preset.art()));
+            int split = (w - 10) / 2;
+            button(g, x + 2, footer, split, "Apply", true, () -> apply(preset.art()));
+            button(g, x + 4 + split, footer, w - 10 - split, "Export", false, () -> export(preset.art(), preset.name()));
             if (saved) {
-                int del = Math.min(48, w / 2);
-                button(g, x + w - 4 - del, footer, del - 2, del < 42 ? "Del" : "Delete", false, () -> pendingDelete = preset);
+                button(g, x + w - 24, y + 2, 18, "X", false, () -> pendingDelete = preset);
             }
             hits.add(new Hit(x, y, w - 4, h - 42, () -> {
                 remember();

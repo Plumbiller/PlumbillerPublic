@@ -130,7 +130,18 @@ public final class CapeLibrary {
         }
     }
 
+    static void export(Path selected, CapeArt art, String name) throws IOException {
+        String filename = selected.getFileName().toString();
+        boolean exact = filename.toLowerCase(java.util.Locale.ROOT).endsWith(".pixels");
+        // The dialog can only confirm overwrites for the exact path selected.
+        save(exact ? selected : selected.resolveSibling(filename + ".pixels"), art, name, exact);
+    }
+
     static void save(Path file, CapeArt art, String name) throws IOException {
+        save(file, art, name, true);
+    }
+
+    private static void save(Path file, CapeArt art, String name, boolean replace) throws IOException {
         byte[] pixels = art.encode();
         byte[] label = name.getBytes(StandardCharsets.UTF_8);
         byte[] data = Arrays.copyOf(pixels, pixels.length + label.length);
@@ -140,7 +151,8 @@ public final class CapeLibrary {
         try {
             Files.write(temp, data);
             if (file == null) Files.move(temp, dir.resolve(System.currentTimeMillis() + ".pixels"));
-            else Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+            else if (replace) Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+            else Files.move(temp, file);
         } finally {
             Files.deleteIfExists(temp);
         }

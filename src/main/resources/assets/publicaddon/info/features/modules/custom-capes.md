@@ -16,7 +16,9 @@ The cape has its own timeline. Both wings share a second timeline. Click Frames 
 
 Drag the FPS slider from 1 to 30. Playback mode selects Loop, Ping-pong or Random. Sync elytra frame settings with Cape makes the wings use the cape FPS and playback mode. Onion skin shows the previous frame faintly. The timeline play control plays the cape or elytra frames independently from the player animation. Switch to Palette to paint.
 
-## &eImport files
+## &eImport and export files
+Use Export in the editor or on any library card to choose a filename and location in Save As. The .pixels extension is added automatically. It includes all cape faces, both wings, colors, frames and playback settings. You can export unsaved edits without applying them.
+
 Use Import or drop a file into the editor. A .pixels file opens the full saved design, including both timelines. A PNG can fill the selected face of one frame. For a skin PNG, Use skin back copies the torso and jacket. A cape texture (64x32 or 22x17 and scaled versions) can replace all six cape faces in one frame. Choose the layout that matches your file. Undo reverses an import.
 
 ## &eGIF import
@@ -36,7 +38,7 @@ Search filters every page of the current tab. Scroll with the wheel or drag the 
 
 Choose Save current cape, type a name and press Enter or Save. All faces, frames and timing settings are saved together locally. Click artwork to edit it. Apply equips it and closes the editor. Enable the module and switch to third person. Wear elytra to see your wings.
 
-Click a saved name to rename it. Enter or clicking away saves the change. Escape cancels it. Delete and confirm with Yes to remove a preset without changing your equipped design.
+Click a saved name to rename it. Enter or clicking away saves the change. Escape cancels it. Click X and confirm with Yes to remove a preset without changing your equipped design.
 
 ## &eSharing
 Share My Cape and Show Shared Capes default to on. With a Plumbiller Chat account and the module enabled, these publish your equipped design and fetch nearby designs respectively. Chat can stay closed. Apply changes your equipped cape. Saving a library preset stays local. The editor shows the relay status.
